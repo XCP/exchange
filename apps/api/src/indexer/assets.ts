@@ -1,4 +1,4 @@
-import { freshCounterpartyUrl } from "../lib/fresh-read";
+import { readCounterpartyPage } from "../lib/fresh-read";
 /**
  * Indexes asset metadata from Counterparty API into the assets table.
  * Full paginated index on first run, incremental polling after.
@@ -38,19 +38,13 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAssetsPage(cursor?: string): Promise<CpAssetsResponse> {
+async function fetchAssetsPage(cursor?: string, limit = PAGE_LIMIT): Promise<CpAssetsResponse> {
   const url = new URL(`${CP_API_BASE}/v2/assets`);
   url.searchParams.set("verbose", "true");
-  url.searchParams.set("limit", String(PAGE_LIMIT));
+  url.searchParams.set("limit", String(limit));
   if (cursor) url.searchParams.set("cursor", cursor);
 
-  const resp = await fetch(freshCounterpartyUrl(url.toString()), {
-    headers: { Accept: "application/json" },
-  });
-  if (!resp.ok) {
-    throw new Error(`CP API ${resp.status}: ${await resp.text()}`);
-  }
-  return resp.json() as Promise<CpAssetsResponse>;
+  return readCounterpartyPage<CpAssetsResponse>(url, { headers: { Accept: "application/json" } });
 }
 
 function upsertBatch(
@@ -144,7 +138,7 @@ export async function indexAllAssets(
     totalIndexed += data.result.length;
     pages++;
 
-    if (!data.next_cursor) {
+    if (data.next_cursor == null) {
       await saveCursor(db, null);
       return { indexed: totalIndexed, pages, done: true, cursor: null };
     }
@@ -174,7 +168,7 @@ export async function syncNewAssets(
   for (let page = 0; page < maxPages; page++) {
     if (page > 0) await delay(DELAY_MS);
 
-    const data = await fetchAssetsPage(cursor);
+    const data = await fetchAssetsPage(cursor, 50);
     if (data.result.length === 0) break;
 
     // Check which of this page we already know.
@@ -221,7 +215,7 @@ export async function syncNewAssets(
 
     // If most of this page was known, we've caught up
     if (knownCount >= STOP_AFTER_KNOWN) break;
-    if (!data.next_cursor) break;
+    if (data.next_cursor == null) break;
     cursor = data.next_cursor;
   }
 
