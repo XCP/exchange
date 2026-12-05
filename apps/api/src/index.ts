@@ -540,11 +540,8 @@ async function scheduled(env: Env): Promise<void> {
         // upstream page, and the sweep exists to disagree with the event
         // stream rather than to be the primary path. Hourly matches the other
         // stale sweeps here.
-        await sweepGate("pool_snapshot_swept_at", 3600, () =>
-          syncPools(env.DB, env.CP_API_BASE).catch((error) =>
-            logError("POOL_SNAPSHOT_SWEEP_FAILED", { error })
-          )
-        );
+        await sweepGate("pool_snapshot_swept_at", 3600, () => syncPools(env.DB, env.CP_API_BASE))
+          .catch((error) => logError("POOL_SNAPSHOT_SWEEP_FAILED", { error }));
         await sweepGate("pair_stats_1y_swept_at", 86400, () => refreshLongWindowPairStats(env.DB));
         await sweepGate("dispenser_stats_1y_swept_at", 86400, () => refreshLongWindowDispenserStats(env.DB));
         // The full deal re-score exists for time decay; block-driven changes score incrementally in
