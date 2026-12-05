@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readCounterpartyPage } from "../src/lib/fresh-read";
 import { fetchOrderMatches } from "../src/lib/counterparty";
 
 /**
@@ -26,9 +27,11 @@ interface Attempt {
 function stubFetch(attempts: Attempt[]) {
   const real = globalThis.fetch;
   const cancelled: number[] = [];
+  const urls: URL[] = [];
   let call = 0;
 
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input: string) => {
+    urls.push(new URL(input));
     const attempt = attempts[Math.min(call, attempts.length - 1)]!;
     const index = call;
     call += 1;
@@ -54,6 +57,7 @@ function stubFetch(attempts: Attempt[]) {
 
   return {
     cancelled,
+    urls,
     calls: () => call,
     restore: () => {
       globalThis.fetch = real;
@@ -153,5 +157,37 @@ test("an unparseable Retry-After falls back to the loop's own backoff", async ()
     assert.ok(Date.now() - started >= 900, "should have waited the fallback backoff");
   } finally {
     stub.restore();
+  }
+});
+
+test("an oversized page retries the same cursor with fewer enriched rows", async () => {
+  const stub = stubFetch([
+    { status: 422, body: { error: "response_too_large" } },
+    { status: 200, body: { result: ["token"], next_cursor: 12 } },
+  ]);
+  try {
+    const result = await readCounterpartyPage(new URL(API + "/assets?limit=8&cursor=0&verbose=true"));
+    assert.deepEqual(result, { result: ["token"], next_cursor: 12 });
+    assert.deepEqual(stub.urls.map(url => [url.searchParams.get("limit"), url.searchParams.get("cursor"), url.searchParams.get("verbose")]), [["8", "0", "true"], ["4", "0", "true"]]);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("an oversized single row and an unrelated validation error both stop immediately", async () => {
+  for (const [limit, code] of [["1", "response_too_large"], ["8", "invalid_cursor"]]) {
+    const stub = stubFetch([{ status: 422, body: { error: code } }]);
+    try {
+      let failure: unknown;
+      try {
+        await readCounterpartyPage(new URL(API + "/assets?limit=" + limit));
+      } catch (error) {
+        failure = error;
+      }
+      assert.ok(failure instanceof Error);
+      assert.equal(stub.calls(), 1);
+    } finally {
+      stub.restore();
+    }
   }
 });
