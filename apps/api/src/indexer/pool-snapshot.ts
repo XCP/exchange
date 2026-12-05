@@ -1,9 +1,8 @@
-import { freshCounterpartyUrl } from "../lib/fresh-read";
+import { readCounterpartyPage } from "../lib/fresh-read";
 import { API_TIMEOUT_MS } from "../lib/constants";
 import { batchExec } from "../lib/batch";
 import { buildPoolSnapshotStmt, refreshPoolAggregates } from "./pools";
 import { deleteState, getState, setState } from "./state";
-import { discard } from "../lib/net";
 
 interface CounterpartyPoolResponse {
   result: Record<string, unknown>[];
@@ -20,12 +19,7 @@ async function fetchPoolsPage(
   url.searchParams.set("limit", String(limit));
   if (cursor) url.searchParams.set("cursor", cursor);
 
-  const res = await fetch(freshCounterpartyUrl(url.toString()), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
-  if (!res.ok) {
-    await discard(res);
-    throw new Error(`Failed to fetch pools: ${res.status}`);
-  }
-  return res.json();
+  return readCounterpartyPage<CounterpartyPoolResponse>(url, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
 }
 
 export async function syncPools(
@@ -35,7 +29,7 @@ export async function syncPools(
   startCursor: string | null = null
 ): Promise<{ synced: number; pages: number; next_cursor: string | null }> {
   const now = Math.floor(Date.now() / 1000);
-  const limit = 200;
+  const limit = 8;
   let cursor: string | null = startCursor ?? await getState(db, "pool_snapshot_cursor");
   let synced = 0;
   let pages = 0;
@@ -55,7 +49,7 @@ export async function syncPools(
     }));
 
     synced += stmts.length;
-    if (!data.next_cursor || data.result.length === 0) {
+    if (data.next_cursor == null || data.result.length === 0) {
       cursor = null;
       await deleteState(db, "pool_snapshot_cursor");
       break;
