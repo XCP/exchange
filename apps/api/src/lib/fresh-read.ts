@@ -9,3 +9,20 @@ export function freshCounterpartyUrl(input: string): string {
   url.searchParams.append("verbose", crypto.randomUUID());
   return url.toString();
 }
+
+/** Read a paginated Core endpoint, preserving the cursor and enrichment when Core limits the response size. */
+export async function readCounterpartyPage<T>(input: URL, init?: Pick<RequestInit, "headers" | "signal">): Promise<T> {
+  const url = new URL(input);
+  for (;;) {
+    const response = await fetch(freshCounterpartyUrl(url.href), init);
+    if (response.ok) return response.json<T>();
+    if (response.status !== 422) throw new Error(`CP API ${response.status}: ${await response.text()}`);
+
+    const problem = await response.json<{ error?: string; message?: string }>();
+    const limit = Number(url.searchParams.get("limit"));
+    if (problem.error !== "response_too_large" || !Number.isSafeInteger(limit) || limit <= 1) {
+      throw new Error(`CP API 422: ${problem.message ?? problem.error ?? "invalid request"}`);
+    }
+    url.searchParams.set("limit", String(Math.floor(limit / 2)));
+  }
+}
