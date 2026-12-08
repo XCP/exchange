@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 export async function handleOrdersLatest(
   request: Request,
@@ -11,14 +12,8 @@ export async function handleOrdersLatest(
   const quoteAsset = url.searchParams.get("quote_asset");
   const source = url.searchParams.get("source");
   const sort = url.searchParams.get("sort") ?? "block_index:desc";
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "250", 10) || 250,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 250, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   const validStatuses = ["open", "filled", "expired", "cancelled", "invalid"];
   if (status && !validStatuses.includes(status)) {

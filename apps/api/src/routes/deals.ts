@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 
 interface DealRow {
   listing_id: string;
@@ -47,10 +48,7 @@ export async function handleDeals(
 ): Promise<Response> {
   const url = new URL(request.url);
   const quoteFilter = url.searchParams.get("quote");
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "100", 10),
-    500,
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 100, 500);
   const sortCol = url.searchParams.get("sort") ?? "score";
   const allowedSorts: Record<string, string> = {
     score: "score DESC",

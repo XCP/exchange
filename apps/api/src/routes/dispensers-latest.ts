@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 export async function handleDispensersLatest(
   request: Request,
@@ -7,14 +8,8 @@ export async function handleDispensersLatest(
   const url = new URL(request.url);
   const asset = url.searchParams.get("asset");
   const source = url.searchParams.get("source");
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "250", 10) || 250,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 250, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   const status = url.searchParams.get("status");
   const conditions: string[] = [];
@@ -129,14 +124,8 @@ export async function handleDispensesLatest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const asset = url.searchParams.get("asset");
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "250", 10) || 250,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 250, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   const conditions: string[] = ["e.dispense_quantity > 0"];
   const binds: (string | number)[] = [];

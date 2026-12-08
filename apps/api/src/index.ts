@@ -129,7 +129,7 @@ app.use('*', async (c, next) => {
   const cache = caches.default;
   const cacheUrl = new URL(c.req.url);
   cacheUrl.searchParams.set("__accounting", "2");
-  const cacheKey = new Request(cacheUrl.toString(), c.req.raw);
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
@@ -148,7 +148,7 @@ app.use('*', async (c, next) => {
 
   // clone() because a body reads once and the caller still needs it;
   // waitUntil so filling the cache never delays the response that filled it.
-  c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()));
+  c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()).catch(() => undefined));
 });
 
 // Fix scientific notation in JSON responses (e.g. 7.1e-7 -> 0.00000071)
@@ -504,7 +504,14 @@ async function scheduled(env: Env): Promise<void> {
         break;
       }
       case "FOLLOWING": {
-        await syncBlocks(env.DB, env.CP_API_BASE, 10);
+        try {
+          await syncBlocks(env.DB, env.CP_API_BASE, 10);
+        } catch (error) {
+          logError("CRON_SYNC_BLOCKS_FAILED", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          break;
+        }
         const sweepGate = async (key: string, seconds: number, run: () => Promise<unknown>) => {
           const row = await env.DB.prepare(`SELECT value FROM indexer_state WHERE key = ?`)
             .bind(key).first<{ value: string }>();

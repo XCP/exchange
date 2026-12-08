@@ -1,4 +1,74 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
+
+const SUMMARY_TTL_SECONDS = 300;
+
+interface DispenserSummary {
+  total_dispensers: number;
+  total_dispenses: number;
+  total_btc_volume: number;
+  unique_buyers: number;
+}
+
+async function getDispenserSummary(
+  db: D1Database,
+  includeHidden: boolean
+): Promise<DispenserSummary> {
+  const cacheKey = `dispenser-stats/summary/v1/${includeHidden ? "1" : "0"}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const cacheDb =
+    typeof db.withSession === "function" ? db.withSession("first-primary") : db;
+  const hit = await cacheDb
+    .prepare(
+      `SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?`
+    )
+    .bind(cacheKey)
+    .first<{ body: string; expires_at: number }>()
+    .catch(() => null);
+  if (hit && hit.expires_at > nowSec) {
+    try {
+      return JSON.parse(hit.body) as DispenserSummary;
+    } catch {
+      // fall through and rebuild
+    }
+  }
+
+  const hiddenWhere = includeHidden ? "" : " WHERE hidden = 0";
+  const dispHiddenWhere = includeHidden
+    ? ""
+    : " WHERE asset NOT IN (SELECT asset FROM dispenser_stats WHERE hidden = 1)";
+  const [aggRes, buyersRes] = await db.batch([
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(active_dispensers), 0) AS total_dispensers,
+         COALESCE(SUM(total_dispense_count), 0) AS total_dispenses,
+         COALESCE(SUM(total_btc_spent), 0) AS total_btc_volume
+       FROM dispenser_stats${hiddenWhere}`
+    ),
+    db.prepare(
+      `SELECT COUNT(DISTINCT destination) AS unique_buyers FROM dispenses${dispHiddenWhere}`
+    ),
+  ]);
+  const agg = aggRes.results[0] as
+    | { total_dispensers: number; total_dispenses: number; total_btc_volume: number }
+    | undefined;
+  const buyers = buyersRes.results[0] as { unique_buyers: number } | undefined;
+  const summary: DispenserSummary = {
+    total_dispensers: agg?.total_dispensers ?? 0,
+    total_dispenses: agg?.total_dispenses ?? 0,
+    total_btc_volume: agg?.total_btc_volume ?? 0,
+    unique_buyers: buyers?.unique_buyers ?? 0,
+  };
+  await cacheDb
+    .prepare(
+      `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
+       ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`
+    )
+    .bind(cacheKey, JSON.stringify(summary), nowSec + SUMMARY_TTL_SECONDS)
+    .run()
+    .catch(() => {});
+  return summary;
+}
 
 export async function handleDispenserStatsList(
   request: Request,
@@ -14,11 +84,8 @@ export async function handleDispenserStatsList(
     "last_dispense_time", "unique_buyers",
   ];
   const sort = allowedSorts.includes(sortCol) ? sortCol : "volume_24h";
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10),
-    200
-  );
-  const offset = parseInt(url.searchParams.get("offset") ?? "0", 10);
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 200);
+  const offset = parseOffset(url.searchParams.get("offset"));
   const includeHidden = url.searchParams.get("include_hidden") === "1";
   const hiddenFilter = includeHidden ? "" : " AND ds.hidden = 0";
   const hiddenFilterCount = includeHidden ? "" : " AND hidden = 0";
@@ -28,46 +95,36 @@ export async function handleDispenserStatsList(
   const activityFilter = tf === "all" ? ` AND ds.total_dispense_count > 0` : ` AND ds.dispense_count_${tf} > 0`;
   const activityFilterCount = tf === "all" ? ` AND total_dispense_count > 0` : ` AND dispense_count_${tf} > 0`;
 
-  const [countResult, rows, summaryResult] = await db.batch([
-    db.prepare(
-      `SELECT COUNT(*) as total FROM dispenser_stats WHERE active_dispensers > 0${hiddenFilterCount}${activityFilterCount}`
-    ),
-    db.prepare(
-      `SELECT ds.asset, ds.asset_longname, ds.last_dispense_price, ds.last_dispense_time,
-              ds.price_change_24h, ds.price_change_30d, ds.price_change_1y,
-              ds.volume_24h, ds.volume_30d, ds.volume_1y,
-              ds.high_24h, ds.low_24h, ds.high_30d, ds.low_30d, ds.high_1y, ds.low_1y,
-              ds.dispense_count_24h, ds.dispense_count_30d, ds.dispense_count_1y,
-              ds.active_dispensers, ds.total_available,
-              ds.first_dispense_time, ds.updated_at,
-              ds.total_btc_spent, ds.total_dispensed, ds.total_dispense_count,
-              ds.unique_buyers, ds.unique_sellers, ds.total_dispensers_created, ds.avg_dispense_btc,
-              (SELECT MIN(price) FROM dispensers
-               WHERE asset = ds.asset AND status < 10 AND price > 0 AND give_remaining > 0) AS cheapest_price,
-              (SELECT SUM(price * give_remaining) / SUM(give_remaining) FROM dispensers
-               WHERE asset = ds.asset AND status < 10 AND price > 0 AND give_remaining > 0) AS avg_price
-       FROM dispenser_stats ds
-       WHERE ds.active_dispensers > 0${hiddenFilter}${activityFilter}
-       ORDER BY ${sort} ${order}
-       LIMIT ? OFFSET ?`
-    ).bind(limit, offset),
-    db.prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM dispensers d WHERE d.status < 10${includeHidden ? "" : " AND NOT EXISTS (SELECT 1 FROM dispenser_stats s WHERE s.asset = d.asset AND s.hidden = 1)"}) AS total_dispensers,
-         (SELECT COUNT(*) FROM dispenses p${includeHidden ? "" : " WHERE NOT EXISTS (SELECT 1 FROM dispenser_stats s WHERE s.asset = p.asset AND s.hidden = 1)"}) AS total_dispenses,
-         (SELECT COALESCE(SUM(p.quote_volume), 0) FROM dispenses p${includeHidden ? "" : " WHERE NOT EXISTS (SELECT 1 FROM dispenser_stats s WHERE s.asset = p.asset AND s.hidden = 1)"}) AS total_btc_volume,
-         (SELECT COUNT(DISTINCT p.destination) FROM dispenses p${includeHidden ? "" : " WHERE NOT EXISTS (SELECT 1 FROM dispenser_stats s WHERE s.asset = p.asset AND s.hidden = 1)"}) AS unique_buyers`
-    ),
+  const [[countResult, rows], summary] = await Promise.all([
+    db.batch([
+      db.prepare(
+        `SELECT COUNT(*) as total FROM dispenser_stats WHERE active_dispensers > 0${hiddenFilterCount}${activityFilterCount}`
+      ),
+      db.prepare(
+        `SELECT ds.asset, ds.asset_longname, ds.last_dispense_price, ds.last_dispense_time,
+                ds.price_change_24h, ds.price_change_30d, ds.price_change_1y,
+                ds.volume_24h, ds.volume_30d, ds.volume_1y,
+                ds.high_24h, ds.low_24h, ds.high_30d, ds.low_30d, ds.high_1y, ds.low_1y,
+                ds.dispense_count_24h, ds.dispense_count_30d, ds.dispense_count_1y,
+                ds.active_dispensers, ds.total_available,
+                ds.first_dispense_time, ds.updated_at,
+                ds.total_btc_spent, ds.total_dispensed, ds.total_dispense_count,
+                ds.unique_buyers, ds.unique_sellers, ds.total_dispensers_created, ds.avg_dispense_btc,
+                (SELECT MIN(price) FROM dispensers
+                 WHERE asset = ds.asset AND status < 10 AND price > 0 AND give_remaining > 0) AS cheapest_price,
+                (SELECT SUM(price * give_remaining) / SUM(give_remaining) FROM dispensers
+                 WHERE asset = ds.asset AND status < 10 AND price > 0 AND give_remaining > 0) AS avg_price
+         FROM dispenser_stats ds
+         WHERE ds.active_dispensers > 0${hiddenFilter}${activityFilter}
+         ORDER BY ${sort} ${order}
+         LIMIT ? OFFSET ?`
+      ).bind(limit, offset),
+    ]),
+    getDispenserSummary(db, includeHidden),
   ]);
 
   const total =
     (countResult.results[0] as { total: number } | undefined)?.total ?? 0;
-  const summary = summaryResult.results[0] as {
-    total_dispensers: number;
-    total_dispenses: number;
-    total_btc_volume: number;
-    unique_buyers: number;
-  } | undefined;
 
   return Response.json(
     {
@@ -75,12 +132,7 @@ export async function handleDispenserStatsList(
       total,
       limit,
       offset,
-      summary: {
-        total_dispensers: summary?.total_dispensers ?? 0,
-        total_dispenses: summary?.total_dispenses ?? 0,
-        total_btc_volume: summary?.total_btc_volume ?? 0,
-        unique_buyers: summary?.unique_buyers ?? 0,
-      },
+      summary,
     },
     { headers: { "Cache-Control": cacheControl(url, 60) } }
   );

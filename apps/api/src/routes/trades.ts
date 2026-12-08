@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 
 export async function handleTrades(
   request: Request,
@@ -6,10 +7,7 @@ export async function handleTrades(
   pair: string
 ): Promise<Response> {
   const url = new URL(request.url);
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    500
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 500);
   const cursor = url.searchParams.get("cursor");
 
   let query = `SELECT id, block_time, price, amount, volume, side, maker, taker,

@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 /**
  * Active spot markets for the selected window, ordered by traded volume.
@@ -36,14 +37,8 @@ export async function handleMarkets(
   const sortKey = sortParam in SORTS ? sortParam : "volume";
   const order = url.searchParams.get("order") === "asc" ? "ASC" : "DESC";
   const includeHidden = url.searchParams.get("include_hidden") === "1";
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   const volCol = tf === "all" ? "total_volume" : `volume_${tf}`;
   const baseVolCol = tf === "all" ? "total_base_volume" : `base_volume_${tf}`;

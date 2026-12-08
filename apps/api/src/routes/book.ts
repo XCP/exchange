@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 
 export async function handleBook(
   request: Request,
@@ -6,10 +7,7 @@ export async function handleBook(
   pair: string
 ): Promise<Response> {
   const url = new URL(request.url);
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    200
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 200);
 
   const bids = await db
     .prepare(

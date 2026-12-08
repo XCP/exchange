@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 const VALID_SORTS = new Set([
   "volume_24h", "volume_30d", "volume_1y", "total_volume",
@@ -47,20 +48,14 @@ export async function handlePairs(
     ? url.searchParams.get("sort")!
     : "volume_24h";
   const quote = url.searchParams.get("quote");
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    500
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 500);
 
   const base = url.searchParams.get("base");
   const tfParam = url.searchParams.get("timeframe");
   const tf = tfParam === "30d" || tfParam === "1y" || tfParam === "all" ? tfParam : "24h";
   const includeHidden = url.searchParams.get("include_hidden") === "1";
   const order = url.searchParams.get("order") === "asc" ? "ASC" : "DESC";
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   let query = `SELECT pair, base_asset, quote_asset, base_asset_longname, last_price, last_trade_time,
                       last_side, price_change_24h, price_change_30d, price_change_1y,

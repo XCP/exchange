@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 /**
  * Every tradeable asset, aggregated across the markets and dispensers it
@@ -116,14 +117,8 @@ export async function handleAssets(
   // An empty `assets=` is a filter matching nothing, not an absent filter —
   // otherwise asking for none of them returns all of them.
   const assetFilter = assetsParam !== null;
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   const baseVolCol = tf === "all" ? "total_base_volume" : `base_volume_${tf}`;
   const volCol = tf === "all" ? "total_volume" : `volume_${tf}`;
@@ -268,6 +263,34 @@ export async function handleAssets(
     ...(assetFilter ? assetList : []),
   ];
 
+  const cacheKey =
+    !assetFilter && offset === 0
+      ? `assets/v1/${tf}/${sortCol}/${order}/${kind ?? "all"}/${includeHidden ? 1 : 0}/${limit}`
+      : null;
+  const cacheDb =
+    cacheKey && typeof db.withSession === "function"
+      ? db.withSession("first-primary")
+      : db;
+  if (cacheKey) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const hit = await cacheDb
+      .prepare(
+        `SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?`
+      )
+      .bind(cacheKey)
+      .first<{ body: string; expires_at: number }>()
+      .catch(() => null);
+    if (hit && hit.expires_at > nowSec) {
+      return new Response(hit.body, {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": cacheControl(url, Math.min(60, hit.expires_at - nowSec)),
+          "X-Assets-Cache": "HIT",
+        },
+      });
+    }
+  }
+
   const [result, countResult] = await Promise.all([
     db
       .prepare(sql)
@@ -279,14 +302,30 @@ export async function handleAssets(
       .first<{ total: number }>(),
   ]);
 
-  return Response.json(
-    {
-      timeframe: tf,
-      assets: result.results,
-      total: countResult?.total ?? 0,
-      limit,
-      offset,
+  const payload = JSON.stringify({
+    timeframe: tf,
+    assets: result.results,
+    total: countResult?.total ?? 0,
+    limit,
+    offset,
+  });
+
+  if (cacheKey && new TextEncoder().encode(payload).byteLength <= 1_000_000) {
+    const expiresAt = Math.floor(Date.now() / 1000) + 60;
+    await cacheDb
+      .prepare(
+        `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`
+      )
+      .bind(cacheKey, payload, expiresAt)
+      .run()
+      .catch(() => {});
+  }
+
+  return new Response(payload, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": cacheControl(url, 60),
     },
-    { headers: { "Cache-Control": cacheControl(url, 60) } }
-  );
+  });
 }

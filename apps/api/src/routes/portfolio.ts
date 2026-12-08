@@ -2,6 +2,7 @@ import { API_TIMEOUT_MS } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
 import { discard } from "../lib/net";
 import { logError } from "../lib/log";
+import { isValidBitcoinAddress } from "../utils/params";
 
 const BALANCE_CACHE_TTL = 86400; // 1 day in seconds
 
@@ -23,9 +24,12 @@ async function fetchBalances(
   apiBase: string,
   address: string
 ): Promise<string[]> {
-  // Check edge cache first
+  // Check edge cache first (must use a real zone hostname for caches.default)
   const cache = caches.default;
-  const cacheKey = `https://balance-cache/${address}`;
+  const cacheKey = new Request(
+    `https://api.xcpdex.com/__cache/balances/${encodeURIComponent(address)}`,
+    { method: "GET" }
+  );
   const cached = await cache.match(cacheKey);
   if (cached) {
     return await cached.json();
@@ -64,12 +68,14 @@ async function fetchBalances(
   }
 
   // Store in edge cache
-  await cache.put(
-    cacheKey,
-    new Response(JSON.stringify(assets), {
-      headers: { "Cache-Control": `public, max-age=${BALANCE_CACHE_TTL}` },
-    })
-  );
+  await cache
+    .put(
+      cacheKey,
+      new Response(JSON.stringify(assets), {
+        headers: { "Cache-Control": `public, max-age=${BALANCE_CACHE_TTL}` },
+      })
+    )
+    .catch(() => undefined);
 
   return assets;
 }
@@ -80,6 +86,10 @@ export async function handlePortfolioBids(
   apiBase: string,
   address: string
 ): Promise<Response> {
+  if (!isValidBitcoinAddress(address)) {
+    return Response.json({ error: "Invalid Bitcoin address" }, { status: 400 });
+  }
+
   let assets: string[];
   try {
     assets = await fetchBalances(apiBase, address);
@@ -128,6 +138,10 @@ export async function handlePortfolioDispensers(
   db: D1Database,
   address: string
 ): Promise<Response> {
+  if (!isValidBitcoinAddress(address)) {
+    return Response.json({ error: "Invalid Bitcoin address" }, { status: 400 });
+  }
+
   const result = await db
     .prepare(
       `SELECT tx_hash, asset, source, give_quantity, give_remaining,
@@ -150,6 +164,10 @@ export async function handlePortfolioOrders(
   db: D1Database,
   address: string
 ): Promise<Response> {
+  if (!isValidBitcoinAddress(address)) {
+    return Response.json({ error: "Invalid Bitcoin address" }, { status: 400 });
+  }
+
   const result = await db
     .prepare(
       `SELECT pair, base_asset, quote_asset, side, price, amount,
