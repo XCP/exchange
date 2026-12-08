@@ -10,7 +10,7 @@ The connection pilot is opt-in; see the pilot section below.
 
 - Fetch the manifest without cookies and confirm JSON, HTTP 200 and `Access-Control-Allow-Origin: *`.
 - Fetch a missing `/.well-known/` path and a missing `/wallet-app/` image: each must return 404 with CORS, not the homepage.
-- Fetch all three images: 1024×1024 opaque icon, 1200×630 banner, 200×200 splash.
+- Fetch all three images: 1024Ã—1024 opaque icon, 1200Ã—630 banner, 200Ã—200 splash.
 - Open the site in the native Casa Tookan browser, save it and reopen its app card. Check the title, artwork and splash dismissal.
 
 Headers are configured in both Next (SSR/404) and Cloudflare Static Assets (public files). Production framing and CSP policies are unchanged; the development iframe bridge is not installed.
@@ -19,8 +19,7 @@ Format: https://docs.casatookan.com/apps.html
 
 ## Connection pilot
 
-Set `NEXT_PUBLIC_CASATOOKAN_ENABLED=true` **at build time** on a preview build.
-The default build keeps the existing wallet choices. The SDK commit is pinned
+Casa Tookan is enabled by default. Set `NEXT_PUBLIC_CASATOOKAN_ENABLED=false` **at build time** to disable it. The SDK commit is pinned
 in `apps/web/package.json` and the lockfile.
 
 The integration supports mainnet Legacy, Native SegWit and BIP-86 Taproot accounts, verified message proofs, selected-input transactions and batches up to 20. Each PSBT must include prevouts and fit within 64 KiB. Raw compose signing falls back to PSBT. Script-path commit/reveal remains unavailable; Casa does not validate application intents.
@@ -37,7 +36,7 @@ disconnect, competing wallets, late injection, rejection/retry, unsupported
 accounts, profile changes, revocation and mobile layout. It also checks manifest
 and 404 CORS responses. These tests do not run Casa Tookan's installed signer.
 
-## Live development signer check — 2026-10-20
+## Live development signer check â€” 2026-10-20
 
 XCPDEX's production build was also exercised inside Casa Tookan's web development
 app (2.1.0, build `bfbcddd-dirty`) through its official iframe bridge and a
