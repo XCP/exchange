@@ -1,3 +1,4 @@
+import { isValidAssetParam } from "../lib/crawlers";
 import { cacheControl } from "../utils/cache";
 import { orientPoolDisplay } from "../lib/pools";
 import { calculateFeeApy, calculatePoolFeePeriodReturnInQuote } from "../lib/pool-math";
@@ -522,6 +523,9 @@ export async function handlePool(
   db: D1Database,
   lpAsset: string
 ): Promise<Response> {
+  if (!isValidAssetParam(lpAsset)) {
+    return Response.json({ error: "Invalid asset" }, { status: 400 });
+  }
   const asset = lpAsset.toUpperCase();
   const limit = Math.min(
     parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
@@ -742,6 +746,9 @@ export async function handlePoolAddress(
   lpAsset: string,
   address: string
 ): Promise<Response> {
+  if (!isValidAssetParam(lpAsset)) {
+    return Response.json({ error: "Invalid asset" }, { status: 400 });
+  }
   const asset = lpAsset.toUpperCase();
   const pool = await db
     .prepare(
@@ -999,6 +1006,9 @@ export async function handleAssetPoolVenue(
   db: D1Database,
   asset: string
 ): Promise<Response> {
+  if (!isValidAssetParam(asset)) {
+    return Response.json({ error: "Invalid asset" }, { status: 400 });
+  }
   const upper = asset.toUpperCase();
 
   const rows = await db

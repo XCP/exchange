@@ -8,6 +8,7 @@ import { cors } from 'hono/cors';
 import { bearerAuth } from 'hono/bearer-auth';
 
 import { LOCK_TIMEOUT_SECONDS } from "./lib/constants";
+import { isBlockedScraper } from "./lib/crawlers";
 import { fixScientificNotationStream } from "./lib/json";
 import { logError, logInfo } from "./lib/log";
 import { handleOhlc } from "./routes/ohlc";
@@ -76,6 +77,26 @@ const app = new Hono<{ Bindings: Bindings }>();
 // Middleware
 
 app.use('*', cors());
+
+app.use('*', async (c, next) => {
+  if (isBlockedScraper(c.req.header('user-agent'))) {
+    return c.text('Forbidden', 403, { 'Cache-Control': 'public, max-age=86400' });
+  }
+  await next();
+});
+
+app.onError((error, c) => {
+  if (error instanceof Error && /D1 DB is overloaded/i.test(error.message)) {
+    logError('D1_OVERLOADED', { path: new URL(c.req.url).pathname, error });
+    return c.json(
+      { error: 'Database temporarily busy; please retry shortly' },
+      503,
+      { 'Cache-Control': 'no-store', 'Retry-After': '2' }
+    );
+  }
+  logError('UNHANDLED_REQUEST_ERROR', { path: new URL(c.req.url).pathname, error });
+  return c.json({ error: 'Internal server error' }, 500, { 'Cache-Control': 'no-store' });
+});
 
 /**
  * Let the browser report timing for our own responses.

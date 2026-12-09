@@ -1,3 +1,4 @@
+import { isValidAssetParam } from "../lib/crawlers";
 import { cacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
 
@@ -143,6 +144,9 @@ export async function handleDispenserStats(
   db: D1Database,
   asset: string
 ): Promise<Response> {
+  if (!isValidAssetParam(asset)) {
+    return Response.json({ error: "Invalid asset" }, { status: 400 });
+  }
   const row = await db
     .prepare(
       `SELECT ds.asset, ds.last_dispense_price, ds.last_dispense_time,
