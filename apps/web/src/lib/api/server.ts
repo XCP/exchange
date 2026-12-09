@@ -20,8 +20,6 @@ const SSR_FETCH_TIMEOUT_MS = 8_000
 const DEX_API_BASE = process.env.NEXT_PUBLIC_DEX_API_BASE ?? 'https://api.xcpdex.com'
 const COUNTERPARTY_API_BASE = process.env.NEXT_PUBLIC_COUNTERPARTY_API_BASE ?? 'https://api.counterparty.io:4000/v2'
 
-type NextFetchInit = RequestInit & { next?: { revalidate?: number } }
-
 interface WorkerBinding {
   fetch(request: Request): Promise<Response>
 }
@@ -31,8 +29,11 @@ interface InternalApiEnv extends CloudflareEnv {
   XCP_API?: WorkerBinding
 }
 
-/** Use an internal Worker hop during deployed server renders. */
-async function internalFetch(url: string, init: NextFetchInit): Promise<Response> {
+/** Use an internal Worker hop during deployed server renders.
+ * Note: Service Binding `binding.fetch()` bypasses Next.js's patched `fetch`,
+ * so callers must not rely on `next: { revalidate }` here — freshness is
+ * governed by the upstream Worker's own edge `caches.default` TTL. */
+async function internalFetch(url: string, init: RequestInit): Promise<Response> {
   try {
     const { env, cf } = await getCloudflareContext({ async: true })
     if (cf) {
@@ -54,14 +55,15 @@ async function internalFetch(url: string, init: NextFetchInit): Promise<Response
 }
 
 export function fetchDexStatus(): Promise<Response> {
-  return internalFetch(`${DEX_API_BASE}/status`, { next: { revalidate: 600 } })
+  return internalFetch(`${DEX_API_BASE}/status`, {
+    signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS),
+  })
 }
 
 export async function fetchPairStats(pairSlug: string): Promise<PairStats | null> {
   try {
     const res = await internalFetch(`${DEX_API_BASE}/pair/${pairSlug}`, {
       signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS),
-      next: { revalidate: 60 },
     })
     if (!res.ok) return discard(res).then(() => null)
     return res.json()
@@ -83,7 +85,9 @@ export interface PoolMetaResult {
 /** One pool, for generateMetadata. Null on any failure — metadata must never 500 a page. */
 export async function fetchPool(lpAsset: string): Promise<PoolMetaResult | null> {
   try {
-    const res = await internalFetch(`${DEX_API_BASE}/pools/${lpAsset}`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS), next: { revalidate: 300 } })
+    const res = await internalFetch(`${DEX_API_BASE}/pools/${lpAsset}`, {
+      signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS),
+    })
     if (!res.ok) {
       await discard(res)
       return null
@@ -169,7 +173,6 @@ export async function fetchDispenserStats(asset: string): Promise<DispenserStats
   try {
     const res = await internalFetch(`${DEX_API_BASE}/dispenser-stats/${asset}`, {
       signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS),
-      next: { revalidate: 300 },
     })
     if (!res.ok) return discard(res).then(() => null)
     return res.json()

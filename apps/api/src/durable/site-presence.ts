@@ -27,19 +27,24 @@ import { acknowledgeWebSocketClose } from "../utils/websocket-close";
 const MAX_ID_LEN = 64;
 
 export class SitePresence extends DurableObject<Env> {
+  /** In-memory cache of the last broadcast headcount to skip redundant O(N)
+   * broadcasts when a duplicate tab identifies or closes without changing the
+   * distinct visitor count. Resets to null across hibernation safely. */
+  private lastBroadcastCount: number | null = null;
+
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected a websocket upgrade", { status: 426 });
     }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
+    // Compute the room's current size BEFORE accepting the newcomer so a second
+    // tab of an existing visitor does not flash N+1 as an anonymous socket
+    // before its `hello` frame arrives.
+    const currentCount = this.headcount();
     this.ctx.acceptWebSocket(server);
-    // Send the room's current size to the newcomer alone. They are not in it
-    // yet — that happens when their hello arrives — but this means the badge
-    // has a number to render from the first frame instead of waiting a round
-    // trip, and they simply watch themselves join.
     try {
-      server.send(JSON.stringify({ type: "count", count: this.headcount() }));
+      server.send(JSON.stringify({ type: "count", count: currentCount }));
     } catch {
       // A socket that can't be written to will surface as a close event.
     }
@@ -60,18 +65,35 @@ export class SitePresence extends DurableObject<Env> {
     // Never trust the client's shape. An unusable id leaves the socket
     // anonymous, which headcount() still counts — just not deduplicated.
     if (typeof id !== "string" || id.length === 0 || id.length > MAX_ID_LEN) return;
+    const prevId = ws.deserializeAttachment();
+    if (prevId === id) return;
     ws.serializeAttachment(id);
-    this.broadcastCount();
+    const nextCount = this.headcount();
+    if (this.lastBroadcastCount !== null && nextCount === this.lastBroadcastCount) {
+      // Distinct headcount did not change (e.g. second tab of an existing visitor);
+      // update only the identifying socket instead of broadcasting to every tab.
+      try {
+        ws.send(JSON.stringify({ type: "count", count: nextCount }));
+      } catch {
+        // Reaped on the next close/error event.
+      }
+      return;
+    }
+    this.broadcastCount(undefined, nextCount);
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string) {
     acknowledgeWebSocketClose(ws, code, reason);
-    this.broadcastCount();
+    const nextCount = this.headcount(ws);
+    if (this.lastBroadcastCount !== null && nextCount === this.lastBroadcastCount) return;
+    this.broadcastCount(ws, nextCount);
   }
 
   async webSocketError(ws: WebSocket) {
     acknowledgeWebSocketClose(ws, 1011, "WebSocket error");
-    this.broadcastCount();
+    const nextCount = this.headcount(ws);
+    if (this.lastBroadcastCount !== null && nextCount === this.lastBroadcastCount) return;
+    this.broadcastCount(ws, nextCount);
   }
 
   /**
@@ -80,10 +102,11 @@ export class SitePresence extends DurableObject<Env> {
    * rather than being dropped, so the number degrades to the old
    * tab-counting behaviour instead of under-reporting.
    */
-  private headcount(): number {
+  private headcount(exclude?: WebSocket): number {
     const ids = new Set<string>();
     let anonymous = 0;
     for (const ws of this.ctx.getWebSockets()) {
+      if (ws === exclude) continue;
       const id = ws.deserializeAttachment();
       if (typeof id === "string" && id.length > 0) ids.add(id);
       else anonymous += 1;
@@ -91,9 +114,11 @@ export class SitePresence extends DurableObject<Env> {
     return ids.size + anonymous;
   }
 
-  private broadcastCount() {
-    const body = JSON.stringify({ type: "count", count: this.headcount() });
+  private broadcastCount(exclude?: WebSocket, count: number = this.headcount(exclude)) {
+    this.lastBroadcastCount = count;
+    const body = JSON.stringify({ type: "count", count });
     for (const ws of this.ctx.getWebSockets()) {
+      if (ws === exclude) continue;
       try {
         ws.send(body);
       } catch {

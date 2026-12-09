@@ -26,6 +26,16 @@ const UPSTREAM = 'https://api.xcp.io/v2/price'
  * view needs 6 KB of it.
  */
 const MAX_DAYS = 5000
+const ANCHORS_CACHE_CONTROL = 'public, max-age=300, s-maxage=900'
+
+function getEdgeCache(): Cache | null {
+  try {
+    const g = globalThis as unknown as { caches?: { default?: Cache } }
+    return g.caches?.default ?? null
+  } catch {
+    return null
+  }
+}
 
 interface UpstreamRow {
   day: string
@@ -43,6 +53,15 @@ export async function GET(request: Request) {
     Math.max(1, Number(new URL(request.url).searchParams.get('days') ?? 400) || 400),
   )
 
+  const edgeCache = getEdgeCache()
+  const cacheKey = edgeCache
+    ? new Request(`https://xcpdex.com/__cache/usd-anchors/v1?days=${days}`, { method: 'GET' })
+    : null
+  if (edgeCache && cacheKey) {
+    const hit = await edgeCache.match(cacheKey).catch(() => undefined)
+    if (hit) return hit
+  }
+
   try {
     // Same reason as fetchCoinPrices: the revalidate hint routes this through
     // the R2-backed data cache, which held a three-day-old copy of this exact
@@ -55,7 +74,10 @@ export async function GET(request: Request) {
     })
     if (!res.ok) {
       await discard(res)
-      return NextResponse.json({ anchors: [], stats: null })
+      return NextResponse.json(
+        { anchors: [], stats: null },
+        { headers: { 'cache-control': 'no-store' } },
+      )
     }
 
     const data = (await res.json()) as {
@@ -116,13 +138,20 @@ export async function GET(request: Request) {
 
     const anchors = full.slice(-days)
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       { anchors, stats },
-      { headers: { 'cache-control': 'public, max-age=300, s-maxage=900' } },
+      { headers: { 'cache-control': ANCHORS_CACHE_CONTROL } },
     )
+    if (edgeCache && cacheKey && anchors.length > 0) {
+      await edgeCache.put(cacheKey, response.clone()).catch(() => undefined)
+    }
+    return response
   } catch {
     // A chart that cannot price in dollars should fall back to its own quote
     // asset, not error the page.
-    return NextResponse.json({ anchors: [], stats: null })
+    return NextResponse.json(
+      { anchors: [], stats: null },
+      { headers: { 'cache-control': 'no-store' } },
+    )
   }
 }
