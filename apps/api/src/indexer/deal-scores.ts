@@ -191,6 +191,49 @@ function computeScore(
 
 // ===== INCREMENTAL SCORING (called per-block during sync) =====
 
+async function flushBatches(
+  db: D1Database,
+  stmts: D1PreparedStatement[],
+): Promise<void> {
+  for (let i = 0; i < stmts.length; i += BATCH_SIZE) {
+    await db.batch(stmts.slice(i, i + BATCH_SIZE));
+  }
+}
+
+async function deletePairOrderDeals(
+  db: D1Database,
+  asset: string,
+  quote: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM deal_scores
+       WHERE asset = ? AND quote = ? AND listing_type = 'order'`,
+    )
+    .bind(asset, quote)
+    .run();
+}
+
+async function deleteAssetDispenserDeals(
+  db: D1Database,
+  asset: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM deal_scores
+       WHERE asset = ? AND quote = 'BTC' AND listing_type = 'dispenser'`,
+    )
+    .bind(asset)
+    .run();
+}
+
+async function nextRefreshTimestamp(db: D1Database, now: number): Promise<number> {
+  const row = await db
+    .prepare(`SELECT MAX(updated_at) AS max_ts FROM deal_scores`)
+    .first<{ max_ts: number | null }>();
+  return Math.max(now, (row?.max_ts ?? 0) + 1);
+}
+
 /**
  * Score new/changed orders from a single block.
  * Called from syncBlocks() post-processing — only scores affected pairs.
@@ -201,6 +244,7 @@ export async function scoreNewOrders(
 ): Promise<number> {
   if (affectedPairs.length === 0) return 0;
   const now = Math.floor(Date.now() / 1000);
+  const refreshTs = await nextRefreshTimestamp(db, now);
   let scored = 0;
 
   for (const pair of affectedPairs) {
@@ -216,9 +260,18 @@ export async function scoreNewOrders(
       .bind(pair)
       .first<PairStatsRow & { hidden: number }>();
 
-    if (!ps || ps.hidden || ps.total_trade_count < MIN_TRADES_FOR_DEAL) continue;
-    if (EXCLUDED_ASSETS.has(ps.base_asset)) continue;
-    if (!SUPPORTED_QUOTES.has(ps.quote_asset)) continue;
+    const sepIdx = pair.lastIndexOf("_");
+    const pairBase = ps?.base_asset ?? (sepIdx > 0 ? pair.slice(0, sepIdx) : null);
+    const pairQuote = ps?.quote_asset ?? (sepIdx > 0 ? pair.slice(sepIdx + 1) : null);
+
+    if (!ps || ps.hidden || ps.total_trade_count < MIN_TRADES_FOR_DEAL) {
+      if (pairBase && pairQuote) await deletePairOrderDeals(db, pairBase, pairQuote);
+      continue;
+    }
+    if (EXCLUDED_ASSETS.has(ps.base_asset) || !SUPPORTED_QUOTES.has(ps.quote_asset)) {
+      await deletePairOrderDeals(db, ps.base_asset, ps.quote_asset);
+      continue;
+    }
 
     // Only score collectible assets (in an allowed collection, supply < 2k, locked, indivisible)
     const eligible = await db
@@ -230,7 +283,10 @@ export async function scoreNewOrders(
       )
       .bind(ps.base_asset)
       .first<{ supply: number }>();
-    if (!eligible) continue;
+    if (!eligible) {
+      await deletePairOrderDeals(db, ps.base_asset, ps.quote_asset);
+      continue;
+    }
     const assetSupply = eligible.supply;
 
     // Get recent trades for fair value
@@ -248,7 +304,10 @@ export async function scoreNewOrders(
 
     const prices = trades.results.map((t) => t.price);
     const medianPrice = median(prices);
-    if (!medianPrice || medianPrice <= 0) continue;
+    if (!medianPrice || medianPrice <= 0) {
+      await deletePairOrderDeals(db, ps.base_asset, ps.quote_asset);
+      continue;
+    }
 
     // Get ALL open sell orders for this pair
     const orders = await db
@@ -261,15 +320,6 @@ export async function scoreNewOrders(
       )
       .bind(pair)
       .all<{ tx_hash: string; price: number; give_remaining: number; source: string; block_time: number }>();
-
-    // Remove stale deal_scores for this pair's orders
-    await db
-      .prepare(
-        `DELETE FROM deal_scores
-         WHERE asset = ? AND quote = ? AND listing_type = 'order'`,
-      )
-      .bind(ps.base_asset, ps.quote_asset)
-      .run();
 
     // Market supply for this asset (orders + dispensers)
     const mktOrders = await db
@@ -369,7 +419,7 @@ export async function scoreNewOrders(
             Math.round(lastDaysAgo * 10) / 10,
             ps.unique_traders, ps.bid_count,
             dStats?.cheapest_price ?? null, dStats?.active_dispensers ?? 0, dStats?.unique_buyers ?? 0,
-            score, Math.round(requiredEdgePct), collections, now,
+            score, Math.round(requiredEdgePct), collections, refreshTs,
             confidence, warnings.length > 0 ? JSON.stringify(warnings) : null,
             median3Price, Math.round(totalTradeVolume * 1e4) / 1e4,
             marketTotalQty, marketListingCount,
@@ -379,8 +429,18 @@ export async function scoreNewOrders(
     }
 
     if (upserts.length > 0) {
-      await db.batch(upserts);
+      await flushBatches(db, upserts);
     }
+    // Remove stale order deals for this pair only AFTER upserting the fresh
+    // ones so concurrent readers never see an empty window for this pair.
+    await db
+      .prepare(
+        `DELETE FROM deal_scores
+         WHERE asset = ? AND quote = ? AND listing_type = 'order'
+           AND (updated_at IS NULL OR updated_at < ?)`,
+      )
+      .bind(ps.base_asset, ps.quote_asset, refreshTs)
+      .run();
   }
 
   return scored;
@@ -396,10 +456,14 @@ export async function scoreNewDispensers(
 ): Promise<number> {
   if (affectedAssets.length === 0) return 0;
   const now = Math.floor(Date.now() / 1000);
+  const refreshTs = await nextRefreshTimestamp(db, now);
   let scored = 0;
 
   for (const asset of affectedAssets) {
-    if (EXCLUDED_ASSETS.has(asset)) continue;
+    if (EXCLUDED_ASSETS.has(asset)) {
+      await deleteAssetDispenserDeals(db, asset);
+      continue;
+    }
 
     // Only score collectible assets (in an allowed collection, supply < 2k, locked, indivisible)
     const eligible = await db
@@ -411,7 +475,10 @@ export async function scoreNewDispensers(
       )
       .bind(asset)
       .first<{ supply: number }>();
-    if (!eligible) continue;
+    if (!eligible) {
+      await deleteAssetDispenserDeals(db, asset);
+      continue;
+    }
     const assetSupply = eligible.supply;
 
     // Get dispenser stats
@@ -424,7 +491,10 @@ export async function scoreNewDispensers(
       .bind(asset)
       .first<DispStatsRow & { hidden: number }>();
 
-    if (!stats || stats.hidden || stats.total_dispense_count < MIN_TRADES_FOR_DEAL) continue;
+    if (!stats || stats.hidden || stats.total_dispense_count < MIN_TRADES_FOR_DEAL) {
+      await deleteAssetDispenserDeals(db, asset);
+      continue;
+    }
 
     // Get recent dispenses for fair value
     const dispenses = await db
@@ -441,7 +511,10 @@ export async function scoreNewDispensers(
 
     const prices = dispenses.results.map((d) => d.price);
     const medianPrice = median(prices);
-    if (!medianPrice || medianPrice <= 0) continue;
+    if (!medianPrice || medianPrice <= 0) {
+      await deleteAssetDispenserDeals(db, asset);
+      continue;
+    }
     const median3Price = median(prices.slice(0, 3));
     const totalDispVolume = dispenses.results.reduce((s, d) => s + d.dispense_quantity, 0);
     const avgDispVolume = dispenses.results.length > 0 ? totalDispVolume / dispenses.results.length : 1;
@@ -458,15 +531,6 @@ export async function scoreNewDispensers(
       )
       .bind(asset)
       .all<{ tx_hash: string; price: number; give_remaining: number; source: string; block_time: number }>();
-
-    // Remove stale deal_scores for this asset's dispensers
-    await db
-      .prepare(
-        `DELETE FROM deal_scores
-         WHERE asset = ? AND quote = 'BTC' AND listing_type = 'dispenser'`,
-      )
-      .bind(asset)
-      .run();
 
     // Market supply for this asset (orders + dispensers)
     const mktOrders = await db
@@ -553,7 +617,7 @@ export async function scoreNewDispensers(
             Math.round(lastDaysAgo * 10) / 10,
             stats.unique_buyers, 0,
             disp.price, stats.active_dispensers, stats.unique_buyers,
-            score, Math.round(requiredEdgePct), collections, now,
+            score, Math.round(requiredEdgePct), collections, refreshTs,
             confidence, warnings.length > 0 ? JSON.stringify(warnings) : null,
             median3Price, Math.round(totalDispVolume * 1e4) / 1e4,
             marketTotalQty, marketListingCount,
@@ -563,8 +627,16 @@ export async function scoreNewDispensers(
     }
 
     if (upserts.length > 0) {
-      await db.batch(upserts);
+      await flushBatches(db, upserts);
     }
+    await db
+      .prepare(
+        `DELETE FROM deal_scores
+         WHERE asset = ? AND quote = 'BTC' AND listing_type = 'dispenser'
+           AND (updated_at IS NULL OR updated_at < ?)`,
+      )
+      .bind(asset, refreshTs)
+      .run();
   }
 
   return scored;
@@ -605,9 +677,11 @@ export async function pruneClosedDeals(
 
 export async function refreshDealScores(db: D1Database): Promise<{ processed: number }> {
   const now = Math.floor(Date.now() / 1000);
-
-  // Clear old data (full replace each refresh)
-  await db.prepare(`DELETE FROM deal_scores`).run();
+  // Upsert refreshed rows with a strictly newer timestamp, then delete stale
+  // rows at the end. Never truncate deal_scores up front: concurrent /deals
+  // reads would observe and cache an empty table, and a mid-sweep failure would
+  // leave /deals empty until the next daily sweep.
+  const refreshTs = await nextRefreshTimestamp(db, now);
 
   // Get all tags once (small table)
   const allTags = await db
@@ -664,10 +738,16 @@ export async function refreshDealScores(db: D1Database): Promise<{ processed: nu
   }
 
   // ===== Pass A: Open sell orders (XCP/PEPECASH/BITCORN quoted) =====
-  totalProcessed += await processOrderDeals(db, now, tagsByAsset, marketSupply);
+  totalProcessed += await processOrderDeals(db, now, refreshTs, tagsByAsset, marketSupply);
 
   // ===== Pass B: Active dispensers (BTC quoted) =====
-  totalProcessed += await processDispenserDeals(db, now, tagsByAsset, marketSupply);
+  totalProcessed += await processDispenserDeals(db, now, refreshTs, tagsByAsset, marketSupply);
+
+  // Delete listings that were not refreshed during this sweep
+  await db
+    .prepare(`DELETE FROM deal_scores WHERE updated_at IS NULL OR updated_at < ?`)
+    .bind(refreshTs)
+    .run();
 
   return { processed: totalProcessed };
 }
@@ -675,6 +755,7 @@ export async function refreshDealScores(db: D1Database): Promise<{ processed: nu
 async function processOrderDeals(
   db: D1Database,
   now: number,
+  refreshTs: number,
   tagsByAsset: Map<string, { slug: string; name: string }[]>,
   marketSupply: Map<string, { totalQty: number; listingCount: number }>,
 ): Promise<number> {
@@ -847,7 +928,7 @@ async function processOrderDeals(
     upserts.push(
       db
         .prepare(
-          `INSERT INTO deal_scores (
+          `INSERT OR REPLACE INTO deal_scores (
              listing_id, listing_type, asset, quote, asset_longname,
              listing_price, listing_qty, listing_source, listing_block_time,
              fair_value, fair_value_method, discount_pct,
@@ -872,7 +953,7 @@ async function processOrderDeals(
           Math.round(lastTradeDaysAgo * 10) / 10,
           ps.unique_traders, ps.bid_count,
           dStats?.cheapest_price ?? null, dStats?.active_dispensers ?? 0, dStats?.unique_buyers ?? 0,
-          score, Math.round(requiredEdgePct), JSON.stringify(collections), now,
+          score, Math.round(requiredEdgePct), JSON.stringify(collections), refreshTs,
           confidence, warnings.length > 0 ? JSON.stringify(warnings) : null,
           median3Price, Math.round(totalTradeVolume * 1e4) / 1e4,
           mkt?.totalQty ?? null, mkt?.listingCount ?? null,
@@ -898,6 +979,7 @@ async function processOrderDeals(
 async function processDispenserDeals(
   db: D1Database,
   now: number,
+  refreshTs: number,
   tagsByAsset: Map<string, { slug: string; name: string }[]>,
   marketSupply: Map<string, { totalQty: number; listingCount: number }>,
 ): Promise<number> {
@@ -1042,7 +1124,7 @@ async function processDispenserDeals(
     upserts.push(
       db
         .prepare(
-          `INSERT INTO deal_scores (
+          `INSERT OR REPLACE INTO deal_scores (
              listing_id, listing_type, asset, quote, asset_longname,
              listing_price, listing_qty, listing_source, listing_block_time,
              fair_value, fair_value_method, discount_pct,
@@ -1067,7 +1149,7 @@ async function processDispenserDeals(
           Math.round(lastTradeDaysAgo * 10) / 10,
           stats.unique_buyers, 0,
           disp.price, stats.active_dispensers, stats.unique_buyers,
-          score, Math.round(requiredEdgePct), JSON.stringify(collections), now,
+          score, Math.round(requiredEdgePct), JSON.stringify(collections), refreshTs,
           confidence, warnings.length > 0 ? JSON.stringify(warnings) : null,
           median3Price, Math.round(totalDispVolume * 1e4) / 1e4,
           mkt?.totalQty ?? null, mkt?.listingCount ?? null,

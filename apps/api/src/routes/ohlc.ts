@@ -1,7 +1,16 @@
 import { INTERVAL_SECONDS, calendarBucket, nextBucket, walkBack } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 
 export const VALID_INTERVALS = new Set(Object.keys(INTERVAL_SECONDS));
+const MAX_OHLC_LIMIT = 500;
+const MAX_GRID_BUCKETS = 1000;
+
+function parseUnixParam(raw: string | null): number | null {
+  if (raw === null || !/^\d+$/.test(raw.trim())) return null;
+  const parsed = Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
 
 export interface Candle {
   t: number;
@@ -25,26 +34,31 @@ export function resolveWindow(
   interval: string,
   limit: number
 ): { windowStart: number; windowEnd: number } {
-  const fromParam = url.searchParams.get("from");
-  const toParam = url.searchParams.get("to");
+  const fromTs = parseUnixParam(url.searchParams.get("from"));
+  const toTs = parseUnixParam(url.searchParams.get("to"));
+  const safeLimit = Math.max(1, Math.min(Number.isFinite(limit) ? Math.floor(limit) : 300, MAX_OHLC_LIMIT));
   const nowBucket = calendarBucket(Math.floor(Date.now() / 1000), interval);
 
-  if (fromParam && toParam) {
-    const windowEnd = calendarBucket(parseInt(toParam, 10), interval);
+  if (fromTs !== null && toTs !== null) {
+    const windowEnd = calendarBucket(toTs, interval);
     // Clamp start so we don't exceed `limit` buckets
-    const requestedStart = calendarBucket(parseInt(fromParam, 10), interval);
-    const maxStart = walkBack(windowEnd, interval, limit - 1);
+    const requestedStart = calendarBucket(fromTs, interval);
+    const maxStart = walkBack(windowEnd, interval, safeLimit - 1);
     return { windowStart: requestedStart < maxStart ? maxStart : requestedStart, windowEnd };
   }
-  if (fromParam) {
-    return { windowStart: calendarBucket(parseInt(fromParam, 10), interval), windowEnd: nowBucket };
+  if (fromTs !== null) {
+    // Enforce `limit` even when `from` is provided without `to` so a request
+    // like `interval=1h&from=0` cannot allocate hundreds of thousands of buckets.
+    const requestedStart = calendarBucket(fromTs, interval);
+    const maxStart = walkBack(nowBucket, interval, safeLimit - 1);
+    return { windowStart: requestedStart < maxStart ? maxStart : requestedStart, windowEnd: nowBucket };
   }
-  if (toParam) {
-    const windowEnd = calendarBucket(parseInt(toParam, 10), interval);
-    return { windowStart: walkBack(windowEnd, interval, limit - 1), windowEnd };
+  if (toTs !== null) {
+    const windowEnd = calendarBucket(toTs, interval);
+    return { windowStart: walkBack(windowEnd, interval, safeLimit - 1), windowEnd };
   }
   // Default: last `limit` buckets up to now
-  return { windowStart: walkBack(nowBucket, interval, limit - 1), windowEnd: nowBucket };
+  return { windowStart: walkBack(nowBucket, interval, safeLimit - 1), windowEnd: nowBucket };
 }
 
 /**
@@ -65,6 +79,10 @@ export function buildGrid(
   windowEnd: number,
   interval: string
 ): Candle[] {
+  if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || windowStart > windowEnd) {
+    return [];
+  }
+
   const byTime = new Map<number, Candle>();
   for (const c of realCandles) {
     byTime.set(c.t, c);
@@ -72,8 +90,13 @@ export function buildGrid(
 
   const grid: Candle[] = [];
   let lastClose = seedClose;
+  let buckets = 0;
 
-  for (let ts = windowStart; ts <= windowEnd; ts = nextBucket(ts, interval)) {
+  for (
+    let ts = windowStart;
+    ts <= windowEnd && buckets < MAX_GRID_BUCKETS;
+    ts = nextBucket(ts, interval), buckets++
+  ) {
     const real = byTime.get(ts);
     if (real) {
       grid.push(real);
@@ -109,10 +132,7 @@ export async function handleOhlc(
     );
   }
 
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "300", 10) || 300,
-    500
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 300, MAX_OHLC_LIMIT);
   const { windowStart, windowEnd } = resolveWindow(url, interval, limit);
 
   // Two parallel queries:

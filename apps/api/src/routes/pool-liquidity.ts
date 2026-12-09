@@ -1,5 +1,6 @@
 import { calendarBucket, nextBucket } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 import { resolveWindow, VALID_INTERVALS } from "./ohlc";
 
 /**
@@ -54,10 +55,7 @@ export async function handlePoolLiquidity(
   }
 
   const asset = lpAsset.toUpperCase();
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "90", 10) || 90,
-    500
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 90, 500);
   const { windowStart, windowEnd } = resolveWindow(url, interval, limit);
 
   const [meta, rowsResult, seedResult] = await Promise.all([
@@ -104,16 +102,23 @@ export async function handlePoolLiquidity(
   let last: Point | null = seedResult
     ? { t: windowStart, a: seedResult.reserve_a, b: seedResult.reserve_b }
     : null;
-  for (let t = windowStart; t <= windowEnd; t = nextBucket(t, interval)) {
-    const real = byBucket.get(t);
-    if (real) {
-      points.push(real);
-      last = real;
-    } else if (last) {
-      points.push({ t, a: last.a, b: last.b });
+  if (Number.isFinite(windowStart) && Number.isFinite(windowEnd) && windowStart <= windowEnd) {
+    let buckets = 0;
+    for (
+      let t = windowStart;
+      t <= windowEnd && buckets < 1000;
+      t = nextBucket(t, interval), buckets++
+    ) {
+      const real = byBucket.get(t);
+      if (real) {
+        points.push(real);
+        last = real;
+      } else if (last) {
+        points.push({ t, a: last.a, b: last.b });
+      }
+      // Before the pool's first event there is no level to carry, so those
+      // leading buckets are omitted rather than drawn as zero liquidity.
     }
-    // Before the pool's first event there is no level to carry, so those
-    // leading buckets are omitted rather than drawn as zero liquidity.
   }
 
   return Response.json(

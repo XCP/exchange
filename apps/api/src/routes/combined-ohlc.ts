@@ -1,5 +1,6 @@
 import { calendarBucket, nextBucket } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 import { buildGrid, resolveWindow, VALID_INTERVALS, type Candle } from "./ohlc";
 import { rollUp, type DispenseRow } from "./dispense-ohlc";
 
@@ -88,7 +89,7 @@ export async function handleCombinedOhlc(
     );
   }
 
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "300", 10) || 300, 500);
+  const limit = parseLimit(url.searchParams.get("limit"), 300, 500);
   const { windowStart, windowEnd } = resolveWindow(url, interval, limit);
 
   const [bookRows, dispenseRows, bookSeed, dispenseSeed] = await Promise.all([
