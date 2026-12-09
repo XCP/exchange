@@ -59,31 +59,79 @@ export async function refreshPoolAggregates(db: D1Database, lpAsset: string): Pr
     .run();
 }
 
-export async function rebuildPoolFromHistory(db: D1Database, lpAsset: string): Promise<void> {
-  const latest = await db
-    .prepare(
-      `SELECT * FROM pool_updates
-       WHERE lp_asset = ?
-       ORDER BY block_index DESC, id DESC
-       LIMIT 1`
-    )
-    .bind(lpAsset)
-    .first<{
-      tx_hash: string;
-      block_index: number;
-      block_time: number;
-      lp_asset: string;
-      pair: string;
-      asset_a: string;
-      asset_b: string;
-      reserve_a_raw: number;
-      reserve_b_raw: number;
-      reserve_a: number;
-      reserve_b: number;
-    }>();
+function alignPoolSides(rawAssetA: string, rawAssetB: string): {
+  assetA: string;
+  assetB: string;
+  pair: string;
+  swapped: boolean;
+} {
+  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
+  return {
+    assetA,
+    assetB,
+    pair: makePoolPair(assetA, assetB),
+    swapped: assetA !== rawAssetA,
+  };
+}
+
+export async function rebuildPoolFromHistory(
+  db: D1Database,
+  lpAsset: string,
+  options: { rollbackTo?: number } = {}
+): Promise<void> {
+  const [latest, existing] = await Promise.all([
+    db
+      .prepare(
+        `SELECT * FROM pool_updates
+         WHERE lp_asset = ?
+         ORDER BY block_index DESC, id DESC
+         LIMIT 1`
+      )
+      .bind(lpAsset)
+      .first<{
+        tx_hash: string;
+        block_index: number;
+        block_time: number;
+        lp_asset: string;
+        pair: string;
+        asset_a: string;
+        asset_b: string;
+        reserve_a_raw: number;
+        reserve_b_raw: number;
+        reserve_a: number;
+        reserve_b: number;
+      }>(),
+    db
+      .prepare(`SELECT opened_block_index, last_block_index FROM pools WHERE lp_asset = ?`)
+      .bind(lpAsset)
+      .first<{ opened_block_index: number | null; last_block_index: number | null }>(),
+  ]);
 
   if (!latest) {
-    await db.prepare(`DELETE FROM pools WHERE lp_asset = ?`).bind(lpAsset).run();
+    // Pools synced via Counterparty's /pools snapshot have no `pool_updates`
+    // rows until a post-snapshot event lands. Never delete a snapshot-synced
+    // pool on an unrelated LP transfer; only delete during an explicit reorg
+    // rollback when the pool itself was opened after `rollbackTo`.
+    if (
+      options.rollbackTo != null &&
+      existing?.opened_block_index != null &&
+      existing.opened_block_index > options.rollbackTo
+    ) {
+      await db.prepare(`DELETE FROM pools WHERE lp_asset = ?`).bind(lpAsset).run();
+    } else if (existing) {
+      await refreshPoolAggregates(db, lpAsset);
+    }
+    return;
+  }
+
+  // Outside a reorg rollback, never overwrite fresher snapshot-synced reserves
+  // with an older `pool_updates` row (e.g. triggered by an LP token transfer).
+  if (
+    options.rollbackTo == null &&
+    existing?.last_block_index != null &&
+    existing.last_block_index > latest.block_index
+  ) {
+    await refreshPoolAggregates(db, lpAsset);
     return;
   }
 
@@ -157,8 +205,15 @@ export function processOpenPool(
   const txHash = params.tx_hash as string | undefined;
   if (!rawAssetA || !rawAssetB || !lpAsset || !txHash) return null;
 
-  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
-  const pair = makePoolPair(assetA, assetB);
+  const { assetA, assetB, pair, swapped } = alignPoolSides(rawAssetA, rawAssetB);
+  const reserveARaw = parseQuantity(swapped ? params.reserve_b : params.reserve_a);
+  const reserveBRaw = parseQuantity(swapped ? params.reserve_a : params.reserve_b);
+  const reserveA = swapped
+    ? eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info")
+    : eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info");
+  const reserveB = swapped
+    ? eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info")
+    : eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info");
 
   return {
     lpAsset,
@@ -181,10 +236,10 @@ export function processOpenPool(
           pair,
           assetA,
           assetB,
-          parseQuantity(params.reserve_a),
-          parseQuantity(params.reserve_b),
-          eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info"),
-          eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info")
+          reserveARaw,
+          reserveBRaw,
+          reserveA,
+          reserveB
         ),
   };
 }
@@ -198,8 +253,15 @@ export function buildPoolSnapshotStmt(
   const lpAsset = params.lp_asset as string | undefined;
   if (!rawAssetA || !rawAssetB || !lpAsset) return null;
 
-  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
-  const pair = makePoolPair(assetA, assetB);
+  const { assetA, assetB, pair, swapped } = alignPoolSides(rawAssetA, rawAssetB);
+  const reserveARaw = parseQuantity(swapped ? params.reserve_b : params.reserve_a);
+  const reserveBRaw = parseQuantity(swapped ? params.reserve_a : params.reserve_b);
+  const reserveA = swapped
+    ? eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info")
+    : eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info");
+  const reserveB = swapped
+    ? eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info")
+    : eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info");
   const blockIndex = params.block_index != null ? parseQuantity(params.block_index) : null;
   const blockTime = params.block_time != null ? parseQuantity(params.block_time) : null;
   const txHash = (params.tx_hash as string | undefined) ?? null;
@@ -235,10 +297,10 @@ export function buildPoolSnapshotStmt(
           pair,
           assetA,
           assetB,
-          parseQuantity(params.reserve_a),
-          parseQuantity(params.reserve_b),
-          eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info"),
-          eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info"),
+          reserveARaw,
+          reserveBRaw,
+          reserveA,
+          reserveB,
           txHash,
           blockIndex,
           blockTime,
@@ -282,8 +344,15 @@ export function processPoolUpdate(
   const txHash = (params.tx_hash as string | undefined) ?? envelopeTxHash;
   if (!rawAssetA || !rawAssetB || !txHash) return null;
 
-  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
-  const pair = makePoolPair(assetA, assetB);
+  const { assetA, assetB, pair, swapped } = alignPoolSides(rawAssetA, rawAssetB);
+  const reserveARaw = parseQuantity(swapped ? params.reserve_b : params.reserve_a);
+  const reserveBRaw = parseQuantity(swapped ? params.reserve_a : params.reserve_b);
+  const reserveA = swapped
+    ? eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info")
+    : eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info");
+  const reserveB = swapped
+    ? eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info")
+    : eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info");
 
   return {
     lpAsset,
@@ -306,10 +375,10 @@ export function processPoolUpdate(
           pair,
           assetA,
           assetB,
-          parseQuantity(params.reserve_a),
-          parseQuantity(params.reserve_b),
-          eventQuantity(params, "reserve_a_normalized", "reserve_a", "asset_a_info"),
-          eventQuantity(params, "reserve_b_normalized", "reserve_b", "asset_b_info")
+          reserveARaw,
+          reserveBRaw,
+          reserveA,
+          reserveB
         ),
   };
 }
@@ -328,8 +397,15 @@ export function processPoolDeposit(
   const source = params.source as string | undefined;
   if (!rawAssetA || !rawAssetB || !txHash || !source) return null;
 
-  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
-  const pair = makePoolPair(assetA, assetB);
+  const { assetA, assetB, pair, swapped } = alignPoolSides(rawAssetA, rawAssetB);
+  const qtyARaw = parseQuantity(swapped ? params.quantity_b : params.quantity_a);
+  const qtyBRaw = parseQuantity(swapped ? params.quantity_a : params.quantity_b);
+  const qtyA = swapped
+    ? eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info")
+    : eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info");
+  const qtyB = swapped
+    ? eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info")
+    : eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info");
 
   return {
     lpAsset,
@@ -353,11 +429,11 @@ export function processPoolDeposit(
           pair,
           assetA,
           assetB,
-          parseQuantity(params.quantity_a),
-          parseQuantity(params.quantity_b),
+          qtyARaw,
+          qtyBRaw,
           parseQuantity(params.quantity_minted),
-          eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info"),
-          eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info"),
+          qtyA,
+          qtyB,
           eventQuantity(params, "quantity_minted_normalized", "quantity_minted", "lp_asset_info"),
           isRestart ? 1 : 0,
           (params.status as string | undefined) ?? "valid"
@@ -378,8 +454,15 @@ export function processPoolWithdrawal(
   const source = params.source as string | undefined;
   if (!rawAssetA || !rawAssetB || !txHash || !source) return null;
 
-  const [assetA, assetB] = sortPoolAssets(rawAssetA, rawAssetB);
-  const pair = makePoolPair(assetA, assetB);
+  const { assetA, assetB, pair, swapped } = alignPoolSides(rawAssetA, rawAssetB);
+  const qtyARaw = parseQuantity(swapped ? params.quantity_b : params.quantity_a);
+  const qtyBRaw = parseQuantity(swapped ? params.quantity_a : params.quantity_b);
+  const qtyA = swapped
+    ? eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info")
+    : eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info");
+  const qtyB = swapped
+    ? eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info")
+    : eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info");
 
   return {
     lpAsset,
@@ -404,11 +487,11 @@ export function processPoolWithdrawal(
           assetA,
           assetB,
           parseQuantity(params.quantity_destroyed),
-          parseQuantity(params.quantity_a),
-          parseQuantity(params.quantity_b),
+          qtyARaw,
+          qtyBRaw,
           eventQuantity(params, "quantity_destroyed_normalized", "quantity_destroyed", "lp_asset_info"),
-          eventQuantity(params, "quantity_a_normalized", "quantity_a", "asset_a_info"),
-          eventQuantity(params, "quantity_b_normalized", "quantity_b", "asset_b_info"),
+          qtyA,
+          qtyB,
           (params.status as string | undefined) ?? "valid"
         ),
   };

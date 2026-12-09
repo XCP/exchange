@@ -544,6 +544,8 @@ export async function refreshLongWindowDispenserStats(
       `SELECT asset FROM dispenser_stats
        WHERE last_dispense_time IS NOT NULL AND (
          last_dispense_time >= ?1
+         OR dispense_count_24h > 0 OR volume_24h > 0
+         OR dispense_count_30d > 0 OR volume_30d > 0
          OR dispense_count_1y > 0 OR volume_1y > 0
        )`
     )

@@ -58,6 +58,8 @@ import { syncLowQualityAssets } from "./indexer/low-quality";
 import { handleGetSwaps, handleGetSwap, retiredSwapRoutes } from "./routes/swaps";
 import { syncBlocks } from "./indexer/sync-block";
 import { syncPools } from "./indexer/pool-snapshot";
+import { withLease, WRITER_LOCK_KEY } from "./indexer/lock";
+import { clearUndoState, resetUndoBaselineFromCheckpoint } from "./indexer/reorg-undo";
 import { runCatchupAggregation, runCatchupStats, runCatchupDispenserStats, aggregateCandlesForPair } from "./indexer/aggregate";
 import { backfillTrades, backfillDispenses, backfillDispensers, backfillPoolTradesFromIndexedMatches } from "./indexer/backfill";
 import { syncOrders, syncDispensers, runSnapshotStep, reindexOrders } from "./indexer/snapshot";
@@ -291,182 +293,241 @@ app.get('/status', (c) => handleStatus(c.env.DB));
 
 // Indexer Routes (auth handled by middleware)
 
-app.post('/indexer/refresh-deals', async (c) => {
-  const result = await refreshDealScores(c.env.DB);
-  return Response.json({ ok: true, ...result });
-});
+const TRANSIENT_INDEXER_STATE_KEYS = [
+  "trade_backfill_cursor",
+  "trade_backfill_total",
+  "dispense_backfill_cursor",
+  "dispense_backfill_total",
+  "dispenser_backfill_cursor",
+  "dispenser_backfill_total",
+  "pool_snapshot_cursor",
+  "aggregation_cursor",
+  "snapshot_phase",
+  "snapshot_dispenser_cursor_0",
+  "snapshot_dispenser_cursor_1",
+  "stats_cursor",
+  "dispenser_stats_cursor",
+  "rollback_plan",
+  "pending_block",
+  "pending_postprocess",
+  "cron_lock",
+];
 
-app.post('/indexer/sync-assets', async (c) => {
-  const url = new URL(c.req.url);
-  const mode = url.searchParams.get("mode") ?? "incremental";
-  const maxPages = parseInt(url.searchParams.get("pages") ?? (mode === "full" ? "20" : "10"), 10);
-  const reset = url.searchParams.get("reset") === "1";
-  const result = mode === "full"
-    ? await indexAllAssets(c.env.DB, maxPages, reset)
-    : await syncNewAssets(c.env.DB, maxPages);
-  return Response.json({ ok: true, mode, ...result });
-});
-
-app.post('/indexer/start', async (c) => {
-  const mode = await getMode(c.env.DB);
-  if (mode !== "IDLE") {
-    return Response.json({ error: `Cannot start: mode is ${mode}, expected IDLE` }, { status: 409 });
+async function runWithWriterLock(
+  db: D1Database,
+  fn: () => Promise<Response>
+): Promise<Response> {
+  const res = await withLease(db, fn, { key: WRITER_LOCK_KEY, ttlSeconds: LOCK_TIMEOUT_SECONDS });
+  if (!res.acquired) {
+    return Response.json(
+      { error: "Indexer writer lock is currently held; retry shortly" },
+      { status: 409 }
+    );
   }
-  await Promise.all([
-    deleteState(c.env.DB, "trade_backfill_cursor"),
-    deleteState(c.env.DB, "trade_backfill_total"),
-    deleteState(c.env.DB, "dispense_backfill_cursor"),
-    deleteState(c.env.DB, "dispense_backfill_total"),
-    deleteState(c.env.DB, "dispenser_backfill_cursor"),
-    deleteState(c.env.DB, "dispenser_backfill_total"),
-    deleteState(c.env.DB, "pool_snapshot_cursor"),
-    deleteState(c.env.DB, "aggregation_cursor"),
-    deleteState(c.env.DB, "sync_lock"),
-  ]);
-  await setMode(c.env.DB, "BACKFILL_TRADES");
-  return Response.json({ ok: true, mode: "BACKFILL_TRADES" });
-});
+  return res.value;
+}
 
-app.post('/indexer/backfill', async (c) => {
-  const url = new URL(c.req.url);
-  const pages = Math.min(parseInt(url.searchParams.get("pages") ?? "20", 10), 50);
-  const mode = await getMode(c.env.DB);
+app.post('/indexer/refresh-deals', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const result = await refreshDealScores(c.env.DB);
+    return Response.json({ ok: true, ...result });
+  })
+);
 
-  switch (mode) {
-    case "BACKFILL_TRADES": return Response.json(await backfillTrades(c.env.DB, c.env.CP_API_BASE, pages));
-    case "BACKFILL_DISPENSES": return Response.json(await backfillDispenses(c.env.DB, c.env.CP_API_BASE, pages));
-    case "BACKFILL_DISPENSERS": return Response.json(await backfillDispensers(c.env.DB, c.env.CP_API_BASE, pages));
-    case "SNAPSHOT_SYNC": return Response.json({ type: "snapshot", ...await runSnapshotStep(c.env.DB, c.env.CP_API_BASE) });
-    case "BUILD_AGGREGATES": return Response.json({ type: "aggregates", ...await runCatchupAggregation(c.env.DB) });
-    case "FOLLOWING": return Response.json({ done: true, mode: "FOLLOWING" });
-    default: return Response.json({ error: `Cannot backfill in mode: ${mode}` }, { status: 409 });
-  }
-});
+app.post('/indexer/sync-assets', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    const mode = url.searchParams.get("mode") ?? "incremental";
+    const maxPages = parseInt(url.searchParams.get("pages") ?? (mode === "full" ? "20" : "10"), 10);
+    const reset = url.searchParams.get("reset") === "1";
+    const result = mode === "full"
+      ? await indexAllAssets(c.env.DB, maxPages, reset, c.env.CP_API_BASE)
+      : await syncNewAssets(c.env.DB, maxPages, c.env.CP_API_BASE);
+    return Response.json({ ok: true, mode, ...result });
+  })
+);
 
-app.post('/indexer/aggregate', async (c) => {
-  const url = new URL(c.req.url);
-  if (!url.searchParams.has("offset")) {
-    await c.env.DB.prepare(
-      `INSERT INTO indexer_state (key, value) VALUES ('aggregation_cursor', '') ON CONFLICT (key) DO NOTHING`
-    ).run();
-    return Response.json(await runCatchupAggregation(c.env.DB));
-  }
+app.post('/indexer/start', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const mode = await getMode(c.env.DB);
+    if (mode !== "IDLE") {
+      return Response.json({ error: `Cannot start: mode is ${mode}, expected IDLE` }, { status: 409 });
+    }
+    await Promise.all(TRANSIENT_INDEXER_STATE_KEYS.map((k) => deleteState(c.env.DB, k)));
+    await clearUndoState(c.env.DB);
+    await setMode(c.env.DB, "BACKFILL_TRADES");
+    return Response.json({ ok: true, mode: "BACKFILL_TRADES" });
+  })
+);
 
-  const offset = parseInt(url.searchParams.get("offset")!, 10);
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "100", 10), 200);
-  const pairs = await c.env.DB.prepare(
-    `SELECT pair, base_asset, quote_asset, first_trade_time FROM pair_stats ORDER BY pair LIMIT ? OFFSET ?`
-  ).bind(limit, offset).all<{ pair: string; base_asset: string; quote_asset: string; first_trade_time: number | null }>();
+app.post('/indexer/backfill', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    const pages = Math.min(parseInt(url.searchParams.get("pages") ?? "20", 10), 50);
+    const mode = await getMode(c.env.DB);
 
-  for (const p of pairs.results) {
-    await aggregateCandlesForPair(c.env.DB, p.pair, p.first_trade_time ?? 0);
-    await updatePairStats(c.env.DB, p.pair, p.base_asset, p.quote_asset);
-  }
+    switch (mode) {
+      case "BACKFILL_TRADES": return Response.json(await backfillTrades(c.env.DB, c.env.CP_API_BASE, pages));
+      case "BACKFILL_DISPENSES": return Response.json(await backfillDispenses(c.env.DB, c.env.CP_API_BASE, pages));
+      case "BACKFILL_DISPENSERS": return Response.json(await backfillDispensers(c.env.DB, c.env.CP_API_BASE, pages));
+      case "SNAPSHOT_SYNC": return Response.json({ type: "snapshot", ...await runSnapshotStep(c.env.DB, c.env.CP_API_BASE) });
+      case "BUILD_AGGREGATES": return Response.json({ type: "aggregates", ...await runCatchupAggregation(c.env.DB) });
+      case "REFRESH_STATS": {
+        const statResult = await runCatchupStats(c.env.DB);
+        const dispResult = await runCatchupDispenserStats(c.env.DB);
+        const done = statResult.done && dispResult.done;
+        if (done) await setMode(c.env.DB, "FOLLOWING");
+        return Response.json({ type: "refresh_stats", pairs: statResult, dispensers: dispResult, done });
+      }
+      case "FOLLOWING": return Response.json({ done: true, mode: "FOLLOWING" });
+      default: return Response.json({ error: `Cannot backfill in mode: ${mode}` }, { status: 409 });
+    }
+  })
+);
 
-  return Response.json({ aggregated: pairs.results.length, offset, pairs: pairs.results.map((p) => p.pair) });
-});
+app.post('/indexer/aggregate', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    if (!url.searchParams.has("offset")) {
+      await c.env.DB.prepare(
+        `INSERT INTO indexer_state (key, value) VALUES ('aggregation_cursor', '') ON CONFLICT (key) DO NOTHING`
+      ).run();
+      return Response.json(await runCatchupAggregation(c.env.DB));
+    }
 
-app.post('/indexer/sync', async (c) => {
-  const maxBlocks = Math.min(parseInt(new URL(c.req.url).searchParams.get("blocks") ?? "10", 10), 50);
-  return Response.json(await syncBlocks(c.env.DB, c.env.CP_API_BASE, maxBlocks));
-});
-
-app.post('/indexer/sync-pools', async (c) => {
-  const url = new URL(c.req.url);
-  const maxPages = Math.min(parseInt(url.searchParams.get("pages") ?? "10", 10), 50);
-  const cursor = url.searchParams.get("cursor");
-  return Response.json(await syncPools(c.env.DB, c.env.CP_API_BASE, maxPages, cursor));
-});
-
-app.post('/indexer/backfill-pool-trades', async (c) => {
-  const limit = Math.min(parseInt(new URL(c.req.url).searchParams.get("limit") ?? "500", 10), 2000);
-  const result = await backfillPoolTradesFromIndexedMatches(c.env.DB, limit);
-
-  if (result.affected_pairs.length > 0) {
-    const placeholders = result.affected_pairs.map(() => "?").join(",");
-    const pairs = await c.env.DB
-      .prepare(
-        `SELECT pair, base_asset, quote_asset, MIN(block_time) AS first_time
-         FROM trades
-         WHERE pair IN (${placeholders})
-         GROUP BY pair, base_asset, quote_asset`
-      )
-      .bind(...result.affected_pairs)
-      .all<{ pair: string; base_asset: string; quote_asset: string; first_time: number }>();
+    const offset = parseInt(url.searchParams.get("offset")!, 10);
+    const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "100", 10), 200);
+    const pairs = await c.env.DB.prepare(
+      `SELECT pair, base_asset, quote_asset, first_trade_time FROM pair_stats ORDER BY pair LIMIT ? OFFSET ?`
+    ).bind(limit, offset).all<{ pair: string; base_asset: string; quote_asset: string; first_trade_time: number | null }>();
 
     for (const p of pairs.results) {
-      await aggregateCandlesForPair(c.env.DB, p.pair, p.first_time ?? 0);
+      await aggregateCandlesForPair(c.env.DB, p.pair, p.first_trade_time ?? 0);
       await updatePairStats(c.env.DB, p.pair, p.base_asset, p.quote_asset);
     }
-  }
 
-  return Response.json(result);
-});
+    return Response.json({ aggregated: pairs.results.length, offset, pairs: pairs.results.map((p) => p.pair) });
+  })
+);
 
-app.post('/indexer/full-sync', async (c) => {
-  const [orderResult, dispenserResult, poolResult] = await Promise.allSettled([
-    syncOrders(c.env.DB, c.env.CP_API_BASE),
-    syncDispensers(c.env.DB, c.env.CP_API_BASE),
-    syncPools(c.env.DB, c.env.CP_API_BASE),
-  ]);
-  return Response.json({
-    orders: orderResult.status === "fulfilled" ? orderResult.value : { error: String(orderResult.reason) },
-    dispensers: dispenserResult.status === "fulfilled" ? dispenserResult.value : { error: String(dispenserResult.reason) },
-    pools: poolResult.status === "fulfilled" ? poolResult.value : { error: String(poolResult.reason) },
-  });
-});
+app.post('/indexer/sync', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const maxBlocks = Math.min(parseInt(new URL(c.req.url).searchParams.get("blocks") ?? "10", 10), 50);
+    return Response.json(await syncBlocks(c.env.DB, c.env.CP_API_BASE, maxBlocks, { lockHeld: true }));
+  })
+);
 
-app.post('/indexer/reindex-orders', async (c) => {
-  const url = new URL(c.req.url);
-  const status = url.searchParams.get("status") ?? "open";
-  const cursor = url.searchParams.get("cursor") || null;
-  const batch = Math.min(parseInt(url.searchParams.get("batch") ?? "200", 10), 1000);
-  return Response.json(await reindexOrders(c.env.DB, c.env.CP_API_BASE, status, cursor, batch));
-});
+app.post('/indexer/sync-pools', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    const maxPages = Math.min(parseInt(url.searchParams.get("pages") ?? "10", 10), 50);
+    const cursor = url.searchParams.get("cursor");
+    const result = await syncPools(c.env.DB, c.env.CP_API_BASE, maxPages, cursor);
+    await resetUndoBaselineFromCheckpoint(c.env.DB);
+    return Response.json(result);
+  })
+);
 
-app.post('/indexer/reset', async (c) => {
-  await Promise.all([
-    setMode(c.env.DB, "IDLE"),
-    deleteState(c.env.DB, "trade_backfill_cursor"),
-    deleteState(c.env.DB, "trade_backfill_total"),
-    deleteState(c.env.DB, "dispense_backfill_cursor"),
-    deleteState(c.env.DB, "dispense_backfill_total"),
-    deleteState(c.env.DB, "dispenser_backfill_cursor"),
-    deleteState(c.env.DB, "dispenser_backfill_total"),
-    deleteState(c.env.DB, "pool_snapshot_cursor"),
-    deleteState(c.env.DB, "aggregation_cursor"),
-  ]);
-  return Response.json({ ok: true, mode: "IDLE" });
-});
+app.post('/indexer/backfill-pool-trades', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const limit = Math.min(parseInt(new URL(c.req.url).searchParams.get("limit") ?? "500", 10), 2000);
+    const result = await backfillPoolTradesFromIndexedMatches(c.env.DB, limit);
 
-app.post('/indexer/backfill-missing', async (c) => {
-  await Promise.all([
-    deleteState(c.env.DB, "dispense_backfill_cursor"),
-    deleteState(c.env.DB, "dispense_backfill_total"),
-    deleteState(c.env.DB, "dispenser_backfill_cursor"),
-    deleteState(c.env.DB, "dispenser_backfill_total"),
-  ]);
-  await setMode(c.env.DB, "BACKFILL_DISPENSES");
-  return Response.json({ ok: true, mode: "BACKFILL_DISPENSES" });
-});
+    if (result.affected_pairs.length > 0) {
+      const placeholders = result.affected_pairs.map(() => "?").join(",");
+      const pairs = await c.env.DB
+        .prepare(
+          `SELECT pair, base_asset, quote_asset, MIN(block_time) AS first_time
+           FROM trades
+           WHERE pair IN (${placeholders})
+           GROUP BY pair, base_asset, quote_asset`
+        )
+        .bind(...result.affected_pairs)
+        .all<{ pair: string; base_asset: string; quote_asset: string; first_time: number }>();
 
-app.post('/indexer/sync-tags', async (c) => {
-  const tagType = new URL(c.req.url).searchParams.get("type") ?? "collection";
-  const syncFns: Record<string, () => Promise<any>> = {
-    tokenscan: () => syncTokenscanCollections(c.env.DB),
-    pepewtf: () => syncPepeWtfCollections(c.env.DB),
-    stampchain: () => syncStampchainCollection(c.env.DB),
-    scannable: () => syncScannableNfts(c.env.DB),
-    kaleidoscope: () => syncKaleidoscope(c.env.DB),
-  };
-  const fn = syncFns[tagType] ?? (() => syncTags(c.env.DB, tagType));
-  return Response.json({ ok: true, ...await fn() });
-});
+      for (const p of pairs.results) {
+        await aggregateCandlesForPair(c.env.DB, p.pair, p.first_time ?? 0);
+        await updatePairStats(c.env.DB, p.pair, p.base_asset, p.quote_asset);
+      }
+    }
+
+    return Response.json(result);
+  })
+);
+
+app.post('/indexer/full-sync', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const [orderResult, dispenserResult, poolResult] = await Promise.allSettled([
+      syncOrders(c.env.DB, c.env.CP_API_BASE),
+      syncDispensers(c.env.DB, c.env.CP_API_BASE),
+      syncPools(c.env.DB, c.env.CP_API_BASE),
+    ]);
+    await resetUndoBaselineFromCheckpoint(c.env.DB);
+    return Response.json({
+      orders: orderResult.status === "fulfilled" ? orderResult.value : { error: String(orderResult.reason) },
+      dispensers: dispenserResult.status === "fulfilled" ? dispenserResult.value : { error: String(dispenserResult.reason) },
+      pools: poolResult.status === "fulfilled" ? poolResult.value : { error: String(poolResult.reason) },
+    });
+  })
+);
+
+app.post('/indexer/reindex-orders', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    const status = url.searchParams.get("status") ?? "open";
+    const cursor = url.searchParams.get("cursor") || null;
+    const batch = Math.min(parseInt(url.searchParams.get("batch") ?? "200", 10), 1000);
+    const result = await reindexOrders(c.env.DB, c.env.CP_API_BASE, status, cursor, batch);
+    await resetUndoBaselineFromCheckpoint(c.env.DB);
+    return Response.json(result);
+  })
+);
+
+app.post('/indexer/reset', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    await Promise.all([
+      setMode(c.env.DB, "IDLE"),
+      ...TRANSIENT_INDEXER_STATE_KEYS.map((k) => deleteState(c.env.DB, k)),
+    ]);
+    await clearUndoState(c.env.DB);
+    return Response.json({ ok: true, mode: "IDLE" });
+  })
+);
+
+app.post('/indexer/backfill-missing', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    await Promise.all([
+      deleteState(c.env.DB, "dispense_backfill_cursor"),
+      deleteState(c.env.DB, "dispense_backfill_total"),
+      deleteState(c.env.DB, "dispenser_backfill_cursor"),
+      deleteState(c.env.DB, "dispenser_backfill_total"),
+    ]);
+    await setMode(c.env.DB, "BACKFILL_DISPENSES");
+    return Response.json({ ok: true, mode: "BACKFILL_DISPENSES" });
+  })
+);
+
+app.post('/indexer/sync-tags', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const tagType = new URL(c.req.url).searchParams.get("type") ?? "collection";
+    const syncFns: Record<string, () => Promise<any>> = {
+      tokenscan: () => syncTokenscanCollections(c.env.DB),
+      pepewtf: () => syncPepeWtfCollections(c.env.DB),
+      stampchain: () => syncStampchainCollection(c.env.DB),
+      scannable: () => syncScannableNfts(c.env.DB),
+      kaleidoscope: () => syncKaleidoscope(c.env.DB),
+    };
+    const fn = syncFns[tagType] ?? (() => syncTags(c.env.DB, tagType));
+    return Response.json({ ok: true, ...await fn() });
+  })
+);
 
 // Pull xcp.io's low-quality asset list and re-apply the hidden flags. Cron runs it daily; this is
 // the manual trigger for when a market gets flagged upstream and should drop off our lists now.
-app.post('/indexer/sync-low-quality', async (c) =>
-  Response.json({ ok: true, ...await syncLowQualityAssets(c.env.DB) })
+app.post('/indexer/sync-low-quality', (c) =>
+  runWithWriterLock(c.env.DB, async () =>
+    Response.json({ ok: true, ...await syncLowQualityAssets(c.env.DB) })
+  )
 );
 
 // Cron
@@ -474,125 +535,140 @@ app.post('/indexer/sync-low-quality', async (c) =>
 // The scheduled handler is separate from Hono (Workers API requirement)
 async function scheduled(env: Env): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  const lock = await env.DB.prepare(
-    `INSERT INTO indexer_state (key, value) VALUES ('cron_lock', ?)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value
-     WHERE CAST(value AS INTEGER) < ?`
-  ).bind(String(now), now - LOCK_TIMEOUT_SECONDS).run();
-  if (lock.meta.changes === 0) return;
+  await withLease(
+    env.DB,
+    async () => {
+      const mode = await getMode(env.DB);
 
-  try {
-    const mode = await getMode(env.DB);
-
-    switch (mode) {
-      case "IDLE": break;
-      case "BACKFILL_TRADES": {
-        const r = await backfillTrades(env.DB, env.CP_API_BASE, 20);
-        logInfo("CRON_BACKFILL_TRADES", { inserted: r.inserted, progress: r.progress });
-        break;
-      }
-      case "BACKFILL_DISPENSES": {
-        const r = await backfillDispenses(env.DB, env.CP_API_BASE, 20);
-        logInfo("CRON_BACKFILL_DISPENSES", { inserted: r.inserted, progress: r.progress });
-        break;
-      }
-      case "BACKFILL_DISPENSERS": {
-        const r = await backfillDispensers(env.DB, env.CP_API_BASE, 20);
-        logInfo("CRON_BACKFILL_DISPENSERS", { inserted: r.inserted, progress: r.progress });
-        break;
-      }
-      case "SNAPSHOT_SYNC": {
-        const r = await runSnapshotStep(env.DB, env.CP_API_BASE);
-        logInfo("CRON_SNAPSHOT_SYNC", { phase: r.phase, done: r.done });
-        break;
-      }
-      case "BUILD_AGGREGATES": {
-        const r = await runCatchupAggregation(env.DB);
-        logInfo("CRON_AGGREGATION", { done: r.done });
-        break;
-      }
-      case "REFRESH_STATS": {
-        const statResult = await runCatchupStats(env.DB);
-        const dispResult = await runCatchupDispenserStats(env.DB);
-        logInfo("CRON_STATS_REFRESH", {
-          pairs: statResult.processed,
-          dispensers: dispResult.processed,
-        });
-        if (statResult.done && dispResult.done) {
-          await setMode(env.DB, "FOLLOWING");
-        }
-        break;
-      }
-      case "FOLLOWING": {
-        try {
-          await syncBlocks(env.DB, env.CP_API_BASE, 10);
-        } catch (error) {
-          logError("CRON_SYNC_BLOCKS_FAILED", {
-            error: error instanceof Error ? error.message : String(error),
-          });
+      switch (mode) {
+        case "IDLE": break;
+        case "BACKFILL_TRADES": {
+          const r = await backfillTrades(env.DB, env.CP_API_BASE, 20);
+          logInfo("CRON_BACKFILL_TRADES", { inserted: r.inserted, progress: r.progress });
           break;
         }
-        const sweepGate = async (key: string, seconds: number, run: () => Promise<unknown>) => {
-          const row = await env.DB.prepare(`SELECT value FROM indexer_state WHERE key = ?`)
-            .bind(key).first<{ value: string }>();
-          if (now - Number(row?.value ?? 0) < seconds) return;
-          await run();
-          await env.DB.prepare(
-            `INSERT INTO indexer_state (key, value) VALUES (?, ?)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value`
-          ).bind(key, String(now)).run();
-        };
-        // Rolling-window stats drift with TIME, not per block; pairs with fresh trades are already
-        // updated inside syncBlocks. Sweeping every tick rewrote every active pair each 2 minutes
-        // (~4.2M D1 rows/day billed), and half-hourly still repriced every windowed pair whether or
-        // not a trade crossed a window boundary (~1M rows/day). Hourly keeps the stale sweeps a
-        // rounding error; live pairs never wait on it.
-        await sweepGate("pair_stats_swept_at", 3600, () => refreshStalePairStats(env.DB));
-        await sweepGate("dispenser_stats_swept_at", 3600, () => refreshStaleDispenserStats(env.DB));
-        // The year window covers an order of magnitude more rows than the 30-day
-        // one, and a trade only leaves it once it is 365 days old — hourly rewrites
-        // would burn D1 writes to change nothing. Daily is well inside the drift a
-        // 365-day total can tolerate.
-        // Reconcile pool reserves against Counterparty's own snapshot.
-        //
-        // Reserves were reaching this database ONLY through POOL_UPDATE events
-        // in syncBlocks, with nothing ever checking the result against the
-        // authoritative figure. When those events stopped being recorded, every
-        // pool silently froze at its opening balances and no count looked wrong
-        // -- match_count kept climbing the whole time, because it is derived
-        // from a different table. That went unnoticed until someone read the
-        // page and said the number looked off.
-        //
-        // Cheap enough to be unconditional insurance: 4 pools today, one
-        // upstream page, and the sweep exists to disagree with the event
-        // stream rather than to be the primary path. Hourly matches the other
-        // stale sweeps here.
-        await sweepGate("pool_snapshot_swept_at", 3600, () => syncPools(env.DB, env.CP_API_BASE))
-          .catch((error) => logError("POOL_SNAPSHOT_SWEEP_FAILED", { error }));
-        await sweepGate("pair_stats_1y_swept_at", 86400, () => refreshLongWindowPairStats(env.DB));
-        await sweepGate("dispenser_stats_1y_swept_at", 86400, () => refreshLongWindowDispenserStats(env.DB));
-        // The full deal re-score exists for time decay; block-driven changes score incrementally in
-        // syncBlocks. The unconditional call wiped and rebuilt the whole table every tick.
-        await sweepGate("deal_scores_refreshed_at", 86400, () => refreshDealScores(env.DB));
-        // xcp.io's low-quality list moves when a human reviews a ring-trade candidate — days apart,
-        // not minutes. Daily, and a throw here must not take the rest of the tick down with it.
-        await sweepGate("low_quality_synced_at", 86400, () =>
-          syncLowQualityAssets(env.DB).catch((error) =>
-            logError("LOW_QUALITY_SYNC_FAILED", { error })
-          )
-        );
-        await sweepGate("analytics_cache_pruned_at", 3600, () => pruneExpiredD1Cache(env.DB))
-          .catch((error) => logError("ANALYTICS_CACHE_PRUNE_FAILED", { error }));
-        await syncNewAssets(env.DB, 2);
-        await backfillMissingLongnames(env.DB, 10);
-        break;
+        case "BACKFILL_DISPENSES": {
+          const r = await backfillDispenses(env.DB, env.CP_API_BASE, 20);
+          logInfo("CRON_BACKFILL_DISPENSES", { inserted: r.inserted, progress: r.progress });
+          break;
+        }
+        case "BACKFILL_DISPENSERS": {
+          const r = await backfillDispensers(env.DB, env.CP_API_BASE, 20);
+          logInfo("CRON_BACKFILL_DISPENSERS", { inserted: r.inserted, progress: r.progress });
+          break;
+        }
+        case "SNAPSHOT_SYNC": {
+          const r = await runSnapshotStep(env.DB, env.CP_API_BASE);
+          logInfo("CRON_SNAPSHOT_SYNC", { step: r.step, done: r.done });
+          break;
+        }
+        case "BUILD_AGGREGATES": {
+          const r = await runCatchupAggregation(env.DB);
+          logInfo("CRON_AGGREGATION", { done: r.done });
+          break;
+        }
+        case "REFRESH_STATS": {
+          const statResult = await runCatchupStats(env.DB);
+          const dispResult = await runCatchupDispenserStats(env.DB);
+          logInfo("CRON_STATS_REFRESH", {
+            pairs: statResult.processed,
+            dispensers: dispResult.processed,
+          });
+          if (statResult.done && dispResult.done) {
+            await setMode(env.DB, "FOLLOWING");
+          }
+          break;
+        }
+        case "FOLLOWING": {
+          let syncResult: { last_block: number };
+          try {
+            syncResult = await syncBlocks(env.DB, env.CP_API_BASE, 10, { lockHeld: true });
+          } catch (error) {
+            logError("CRON_SYNC_BLOCKS_FAILED", {
+              error: error instanceof Error ? error.message : String(error),
+            });
+            break;
+          }
+          const stampGate = async (key: string) => {
+            await env.DB.prepare(
+              `INSERT INTO indexer_state (key, value) VALUES (?, ?)
+               ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+            ).bind(key, String(now)).run();
+          };
+          const sweepGate = async (
+            key: string,
+            seconds: number,
+            run: () => Promise<unknown>,
+            alsoStampKeys: string[] = []
+          ): Promise<boolean> => {
+            const row = await env.DB.prepare(`SELECT value FROM indexer_state WHERE key = ?`)
+              .bind(key).first<{ value: string }>();
+            if (now - Number(row?.value ?? 0) < seconds) return false;
+            await run();
+            await stampGate(key);
+            for (const extraKey of alsoStampKeys) await stampGate(extraKey);
+            return true;
+          };
+
+          // Run daily 1y sweeps BEFORE hourly 30d sweeps: the 1y sweep is a strict
+          // superset of the 30d window and stamps both gates on success, avoiding
+          // duplicate recomputation of every 30d-active row on the daily tick.
+          const pair1yRan = await sweepGate(
+            "pair_stats_1y_swept_at",
+            86400,
+            () => refreshLongWindowPairStats(env.DB),
+            ["pair_stats_swept_at"]
+          ).catch((error) => {
+            logError("PAIR_STATS_1Y_SWEEP_FAILED", { error });
+            return false;
+          });
+          if (!pair1yRan) {
+            await sweepGate("pair_stats_swept_at", 3600, () => refreshStalePairStats(env.DB))
+              .catch((error) => logError("PAIR_STATS_SWEEP_FAILED", { error }));
+          }
+
+          const disp1yRan = await sweepGate(
+            "dispenser_stats_1y_swept_at",
+            86400,
+            () => refreshLongWindowDispenserStats(env.DB),
+            ["dispenser_stats_swept_at"]
+          ).catch((error) => {
+            logError("DISPENSER_STATS_1Y_SWEEP_FAILED", { error });
+            return false;
+          });
+          if (!disp1yRan) {
+            await sweepGate("dispenser_stats_swept_at", 3600, () => refreshStaleDispenserStats(env.DB))
+              .catch((error) => logError("DISPENSER_STATS_SWEEP_FAILED", { error }));
+          }
+
+          // Reconcile pool reserves against Counterparty's own snapshot, recording
+          // reorg_undo before-images at the current verified block checkpoint.
+          const undoBlock = syncResult.last_block > 0 ? syncResult.last_block : undefined;
+          await sweepGate("pool_snapshot_swept_at", 3600, () =>
+            syncPools(env.DB, env.CP_API_BASE, 10, null, { undoBlock })
+          ).catch((error) => logError("POOL_SNAPSHOT_SWEEP_FAILED", { error }));
+
+          await sweepGate("deal_scores_refreshed_at", 86400, () => refreshDealScores(env.DB))
+            .catch((error) => logError("DEAL_SCORES_SWEEP_FAILED", { error }));
+
+          // Failure must NOT advance low_quality_synced_at so transient xcp.io
+          // errors retry on the next tick instead of waiting 24 hours.
+          await sweepGate("low_quality_synced_at", 86400, () => syncLowQualityAssets(env.DB))
+            .catch((error) => logError("LOW_QUALITY_SYNC_FAILED", { error }));
+
+          await sweepGate("analytics_cache_pruned_at", 3600, () => pruneExpiredD1Cache(env.DB))
+            .catch((error) => logError("ANALYTICS_CACHE_PRUNE_FAILED", { error }));
+
+          await syncNewAssets(env.DB, 2, env.CP_API_BASE)
+            .catch((error) => logError("SYNC_NEW_ASSETS_FAILED", { error }));
+          await backfillMissingLongnames(env.DB, 10, { apiBase: env.CP_API_BASE })
+            .catch((error) => logError("BACKFILL_LONGNAMES_FAILED", { error }));
+          break;
+        }
       }
-    }
-  } finally {
-    await env.DB.prepare(
-      `UPDATE indexer_state SET value = '0' WHERE key = 'cron_lock'`
-    ).run();
-  }
+    },
+    { key: WRITER_LOCK_KEY, ttlSeconds: LOCK_TIMEOUT_SECONDS, now }
+  );
 }
 
 export { SitePresence } from "./durable/site-presence";

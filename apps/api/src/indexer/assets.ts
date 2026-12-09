@@ -1,3 +1,4 @@
+import { API_TIMEOUT_MS } from "../lib/constants";
 import { readCounterpartyPage } from "../lib/fresh-read";
 /**
  * Indexes asset metadata from Counterparty API into the assets table.
@@ -9,7 +10,7 @@ import { readCounterpartyPage } from "../lib/fresh-read";
  * where it left off. Safe to call repeatedly until done=true.
  */
 
-const CP_API_BASE = "https://api.counterparty.io:4000";
+const DEFAULT_CP_API_BASE = "https://api.counterparty.io:4000/v2";
 const PAGE_LIMIT = 1000;
 const STOP_AFTER_KNOWN = 10; // Stop incremental after seeing this many known assets
 /** D1 allows 100 bound parameters per statement; 95 leaves room for other binds. */
@@ -38,13 +39,26 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAssetsPage(cursor?: string, limit = PAGE_LIMIT): Promise<CpAssetsResponse> {
-  const url = new URL(`${CP_API_BASE}/v2/assets`);
+function normalizeAssetCursor(cursor: string | number): string {
+  const n = Number(cursor);
+  return Number.isFinite(n) ? String(Math.floor(n)) : String(cursor);
+}
+
+async function fetchAssetsPage(
+  cursor?: string,
+  limit = PAGE_LIMIT,
+  apiBase: string = DEFAULT_CP_API_BASE
+): Promise<CpAssetsResponse> {
+  const base = apiBase.replace(/\/+$/, "");
+  const url = new URL(`${base}/assets`);
   url.searchParams.set("verbose", "true");
   url.searchParams.set("limit", String(limit));
   if (cursor) url.searchParams.set("cursor", cursor);
 
-  return readCounterpartyPage<CpAssetsResponse>(url, { headers: { Accept: "application/json" } });
+  return readCounterpartyPage<CpAssetsResponse>(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
 }
 
 function upsertBatch(
@@ -109,6 +123,7 @@ export async function indexAllAssets(
   db: D1Database,
   maxPages: number = 20,
   reset: boolean = false,
+  apiBase: string = DEFAULT_CP_API_BASE,
 ): Promise<{ indexed: number; pages: number; done: boolean; cursor: string | null }> {
   const now = Math.floor(Date.now() / 1000);
 
@@ -123,7 +138,7 @@ export async function indexAllAssets(
   for (let page = 0; page < maxPages; page++) {
     if (page > 0) await delay(DELAY_MS);
 
-    const data = await fetchAssetsPage(cursor ?? undefined);
+    const data = await fetchAssetsPage(cursor ?? undefined, PAGE_LIMIT, apiBase);
     if (data.result.length === 0) {
       // Done — clear cursor
       await saveCursor(db, null);
@@ -144,7 +159,7 @@ export async function indexAllAssets(
     }
 
     // CP API returns cursor as float sometimes — ensure integer string
-    cursor = String(Math.floor(Number(data.next_cursor)));
+    cursor = normalizeAssetCursor(data.next_cursor);
     await saveCursor(db, cursor);
   }
 
@@ -159,6 +174,7 @@ export async function indexAllAssets(
 export async function syncNewAssets(
   db: D1Database,
   maxPages: number = 10,
+  apiBase: string = DEFAULT_CP_API_BASE,
 ): Promise<{ indexed: number; pages: number }> {
   const now = Math.floor(Date.now() / 1000);
   let cursor: string | undefined;
@@ -168,7 +184,7 @@ export async function syncNewAssets(
   for (let page = 0; page < maxPages; page++) {
     if (page > 0) await delay(DELAY_MS);
 
-    const data = await fetchAssetsPage(cursor, 50);
+    const data = await fetchAssetsPage(cursor, 50, apiBase);
     if (data.result.length === 0) break;
 
     // Check which of this page we already know.
@@ -216,7 +232,7 @@ export async function syncNewAssets(
     // If most of this page was known, we've caught up
     if (knownCount >= STOP_AFTER_KNOWN) break;
     if (data.next_cursor == null) break;
-    cursor = data.next_cursor;
+    cursor = normalizeAssetCursor(data.next_cursor);
   }
 
   return { indexed: totalIndexed, pages };

@@ -1,6 +1,7 @@
 import { batchExec } from "../lib/batch";
 import { discard } from "../lib/net";
 import { logInfo } from "../lib/log";
+import { writeWithUndo } from "./reorg-undo";
 
 /** Max items per SQL chunk - constrained by D1's 100 bound params per statement */
 const BULK_CHUNK = 95;
@@ -513,6 +514,40 @@ export async function updatePairStats(
     .run();
 }
 
+async function closeExpiredOrdersWithPairs(
+  db: D1Database,
+  now: number
+): Promise<{ closed: number; pairs: string[] }> {
+  const lastBlockRow = await db
+    .prepare(`SELECT value FROM indexer_state WHERE key = 'last_block_index'`)
+    .first<{ value: string }>();
+  if (!lastBlockRow) return { closed: 0, pairs: [] };
+
+  const lastBlock = parseInt(lastBlockRow.value, 10);
+  if (!Number.isSafeInteger(lastBlock)) return { closed: 0, pairs: [] };
+
+  const expiring = await db
+    .prepare(
+      `SELECT DISTINCT pair FROM orders
+       WHERE status = 'open' AND expire_index IS NOT NULL AND expire_index <= ?`
+    )
+    .bind(lastBlock)
+    .all<{ pair: string }>();
+  if (expiring.results.length === 0) return { closed: 0, pairs: [] };
+
+  // Record before-images in reorg_undo at `lastBlock` so a rollback restores
+  // orders that were closed by this safety net.
+  const stmt = db
+    .prepare(
+      `UPDATE orders SET status = 'expired', closed_at = ?
+       WHERE status = 'open' AND expire_index IS NOT NULL AND expire_index <= ?`
+    )
+    .bind(now, lastBlock);
+  await writeWithUndo(db, [{ block: lastBlock, statement: stmt }]);
+
+  return { closed: expiring.results.length, pairs: expiring.results.map((r) => r.pair) };
+}
+
 /**
  * Close orders that have expired (expire_index <= current chain tip).
  * These should be caught by ORDER_EXPIRATION events during block sync,
@@ -522,35 +557,118 @@ export async function closeExpiredOrders(
   db: D1Database,
   now: number
 ): Promise<number> {
-  const lastBlockRow = await db
-    .prepare(`SELECT value FROM indexer_state WHERE key = 'last_block_index'`)
-    .first<{ value: string }>();
-  if (!lastBlockRow) return 0;
-
-  const lastBlock = parseInt(lastBlockRow.value, 10);
-  const result = await db
-    .prepare(
-      `UPDATE orders SET status = 'expired', closed_at = ?
-       WHERE status = 'open' AND expire_index IS NOT NULL AND expire_index <= ?`
-    )
-    .bind(now, lastBlock)
-    .run();
-
-  return result.meta.changes ?? 0;
+  const res = await closeExpiredOrdersWithPairs(db, now);
+  return res.closed;
 }
 
 /**
  * Update pair_stats with order book metrics (bid/ask counts, best prices, spread).
- * First closes any expired orders, then recalculates for pairs with open orders.
+ * First closes any expired orders, then recalculates for open pairs.
+ * When `affectedPairs` is supplied (normal per-block sync), scopes all reads
+ * and writes to those pairs (plus any pairs with newly expired orders) instead
+ * of scanning all open orders and all pair_stats rows globally.
  */
 export async function updateOrderBookStats(
   db: D1Database,
-  now: number
+  now: number,
+  affectedPairs?: string[]
 ): Promise<void> {
   // Close expired orders before computing stats
-  const expired = await closeExpiredOrders(db, now);
-  if (expired > 0) {
-    logInfo("EXPIRED_ORDERS_CLOSED", { count: expired });
+  const expired = await closeExpiredOrdersWithPairs(db, now);
+  if (expired.closed > 0) {
+    logInfo("EXPIRED_ORDERS_CLOSED", { count: expired.closed });
+  }
+
+  if (affectedPairs !== undefined) {
+    const scopedPairs = [...new Set([...affectedPairs, ...expired.pairs])];
+    if (scopedPairs.length === 0) return;
+
+    for (let i = 0; i < scopedPairs.length; i += BULK_CHUNK) {
+      const chunk = scopedPairs.slice(i, i + BULK_CHUNK);
+      const ph = chunk.map(() => "?").join(",");
+
+      const pairsWithOrders = await db
+        .prepare(
+          `SELECT pair, base_asset, quote_asset,
+                  COUNT(*) as open_orders,
+                  SUM(CASE WHEN side = 'bid' THEN 1 ELSE 0 END) as bid_count,
+                  SUM(CASE WHEN side = 'ask' THEN 1 ELSE 0 END) as ask_count,
+                  MAX(CASE WHEN side = 'bid' THEN price END) as best_bid,
+                  MIN(CASE WHEN side = 'ask' THEN price END) as best_ask
+           FROM orders WHERE status = 'open' AND pair IN (${ph})
+           GROUP BY pair`
+        )
+        .bind(...chunk)
+        .all<{
+          pair: string;
+          base_asset: string;
+          quote_asset: string;
+          open_orders: number;
+          bid_count: number;
+          ask_count: number;
+          best_bid: number | null;
+          best_ask: number | null;
+        }>();
+
+      const stmts = pairsWithOrders.results.map((p) => {
+        const spread =
+          p.best_bid && p.best_ask
+            ? Math.max(0, ((p.best_ask - p.best_bid) / p.best_ask) * 100)
+            : null;
+
+        return db
+          .prepare(
+            `INSERT INTO pair_stats (pair, base_asset, quote_asset, open_orders, bid_count, ask_count, best_bid, best_ask, spread, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (pair) DO UPDATE SET
+               open_orders = excluded.open_orders,
+               bid_count = excluded.bid_count,
+               ask_count = excluded.ask_count,
+               best_bid = excluded.best_bid,
+               best_ask = excluded.best_ask,
+               spread = excluded.spread,
+               updated_at = excluded.updated_at
+             WHERE pair_stats.open_orders IS NOT excluded.open_orders
+                OR pair_stats.bid_count   IS NOT excluded.bid_count
+                OR pair_stats.ask_count   IS NOT excluded.ask_count
+                OR pair_stats.best_bid    IS NOT excluded.best_bid
+                OR pair_stats.best_ask    IS NOT excluded.best_ask
+                OR pair_stats.spread      IS NOT excluded.spread`
+          )
+          .bind(
+            p.pair, p.base_asset, p.quote_asset,
+            p.open_orders, p.bid_count, p.ask_count,
+            p.best_bid, p.best_ask, spread, now
+          );
+      });
+
+      await batchExec(db, stmts);
+
+      await db.batch([
+        db
+          .prepare(
+            `UPDATE pair_stats SET
+              base_asset_longname = COALESCE(pair_stats.base_asset_longname, (SELECT asset_longname FROM assets WHERE asset = pair_stats.base_asset)),
+              quote_asset_longname = COALESCE(pair_stats.quote_asset_longname, (SELECT asset_longname FROM assets WHERE asset = pair_stats.quote_asset))
+            WHERE pair IN (${ph})
+              AND ((pair_stats.base_asset_longname IS NULL
+                    AND (SELECT asset_longname FROM assets WHERE asset = pair_stats.base_asset) IS NOT NULL)
+                OR (pair_stats.quote_asset_longname IS NULL
+                    AND (SELECT asset_longname FROM assets WHERE asset = pair_stats.quote_asset) IS NOT NULL))`
+          )
+          .bind(...chunk),
+        db
+          .prepare(
+            `UPDATE pair_stats SET open_orders = 0, bid_count = 0, ask_count = 0,
+             best_bid = NULL, best_ask = NULL, spread = NULL
+             WHERE pair IN (${ph}) AND open_orders > 0 AND NOT EXISTS (
+               SELECT 1 FROM orders WHERE orders.pair = pair_stats.pair AND orders.status = 'open'
+             )`
+          )
+          .bind(...chunk),
+      ]);
+    }
+    return;
   }
 
   const pairsWithOrders = await db
@@ -718,6 +836,8 @@ export async function refreshLongWindowPairStats(
       `SELECT pair, base_asset, quote_asset FROM pair_stats
        WHERE last_trade_time IS NOT NULL AND (
          last_trade_time >= ?1
+         OR trade_count_24h > 0 OR volume_24h > 0
+         OR trade_count_30d > 0 OR volume_30d > 0
          OR trade_count_1y > 0 OR volume_1y > 0
        )`
     )
@@ -741,10 +861,11 @@ export async function refreshLongWindowPairStats(
 export async function backfillMissingLongnames(
   db: D1Database,
   batchSize: number = 10,
-  options: { now?: number; fetcher?: typeof fetch } = {},
+  options: { now?: number; fetcher?: typeof fetch; apiBase?: string } = {},
 ): Promise<number> {
   const now = options.now ?? Math.floor(Date.now() / 1000);
   const fetcher = options.fetcher ?? fetch;
+  const apiBase = (options.apiBase ?? "https://api.counterparty.io:4000/v2").replace(/\/+$/, "");
   const missing = await db
     .prepare(
       `SELECT DISTINCT pairs.base_asset FROM pair_stats pairs
@@ -767,7 +888,7 @@ export async function backfillMissingLongnames(
     let retryAfter = now + 120;
     try {
       const resp = await fetcher(
-        `https://api.counterparty.io:4000/v2/assets/${row.base_asset}`,
+        `${apiBase}/assets/${row.base_asset}`,
         { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10_000) }
       );
       if (!resp.ok) await discard(resp);

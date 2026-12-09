@@ -4,6 +4,44 @@ export async function initializeUndo(db: D1Database, height: number): Promise<vo
   await db.prepare("INSERT OR IGNORE INTO reorg_undo_state(singleton,floor) VALUES(1,?)").bind(height).run();
 }
 
+/** Establish a fresh verified baseline after a snapshot/admin rebuild (with
+ * the block writer locked/paused) so pre-rebuild undo entries cannot replay
+ * over the new state. See docs/replay-integrity.md. */
+export async function resetUndoBaseline(db: D1Database, height: number): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM reorg_undo_context"),
+    db.prepare("DELETE FROM reorg_undo"),
+    db.prepare(
+      `INSERT INTO reorg_undo_state(singleton,floor) VALUES(1,?)
+       ON CONFLICT(singleton) DO UPDATE SET floor=excluded.floor`
+    ).bind(height),
+  ]);
+}
+
+/** Clear all undo state during a full indexer reset/start before any verified
+ * checkpoint exists. */
+export async function clearUndoState(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM reorg_undo_context"),
+    db.prepare("DELETE FROM reorg_undo"),
+    db.prepare("DELETE FROM reorg_undo_state"),
+  ]);
+}
+
+/** Reset the undo journal to the current stored checkpoint height (or clear it
+ * if no checkpoint exists yet). */
+export async function resetUndoBaselineFromCheckpoint(db: D1Database): Promise<void> {
+  const row = await db
+    .prepare("SELECT value FROM indexer_state WHERE key = 'last_block_index'")
+    .first<{ value: string }>();
+  const height = row ? Number(row.value) : Number.NaN;
+  if (Number.isSafeInteger(height) && height >= 0) {
+    await resetUndoBaseline(db, height);
+  } else {
+    await clearUndoState(db);
+  }
+}
+
 export async function pruneUndo(db: D1Database, height: number): Promise<void> {
   const floor = Math.max(0, height - 24);
   await db.batch([

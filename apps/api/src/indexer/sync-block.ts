@@ -1,5 +1,6 @@
 import { freshCounterpartyUrl } from "../lib/fresh-read";
 import { initializeUndo, pruneUndo, restoreUndo, writeWithUndo } from "./reorg-undo";
+import { acquireLease, WRITER_LOCK_KEY } from "./lock";
 import { accountDispensesInBlock } from "../lib/dispense-accounting";
 import { repairUnaccountedDispenses } from "./dispense-accounting-repair";
 import { OrderMatch, Order, CounterpartyDispenser, fetchOrderByHash } from "../lib/counterparty";
@@ -76,13 +77,13 @@ interface RollbackPlan {
   assets: { asset: string }[];
   pools: string[];
   earliestTime: number | null;
-  closureCutoff: number;
 }
 
 interface PostprocessPlan {
   pairs: [string, { base: string; quote: string; baseLongname: string | null; quoteLongname: string | null; earliestTime: number }][];
   assets: [string, string | null][];
   orderPairs: string[];
+  orderBookPairs?: string[];
   pools: string[];
   ordersChanged: boolean;
   listingsClosed: boolean;
@@ -618,7 +619,8 @@ function processDispense(
 export async function syncBlocks(
   db: D1Database,
   apiBase: string,
-  maxBlocks: number = 10
+  maxBlocks: number = 10,
+  options: { lockHeld?: boolean } = {}
 ): Promise<SyncResult> {
   const noopResult: SyncResult = {
     blocks_processed: 0,
@@ -644,17 +646,12 @@ export async function syncBlocks(
 
   const now = Math.floor(Date.now() / 1000);
 
-  // Advisory lock: prevent concurrent syncBlocks (cron overlap or cron + manual)
-  // Acquire only if no lock exists or the configured lease has expired.
-  const lockResult = await db
-    .prepare(
-      `INSERT INTO indexer_state (key, value) VALUES ('sync_lock', ?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value
-       WHERE CAST(value AS INTEGER) < ?`
-    )
-    .bind(String(now), now - LOCK_TIMEOUT_SECONDS)
-    .run();
-  if (lockResult.meta.changes === 0) return noopResult;
+  // Advisory lock: prevent concurrent syncBlocks (cron overlap or cron + manual).
+  // When called from scheduled(), the caller already holds the shared writer lease.
+  const lease = options.lockHeld
+    ? null
+    : await acquireLease(db, WRITER_LOCK_KEY, LOCK_TIMEOUT_SECONDS, now);
+  if (!options.lockHeld && !lease) return noopResult;
 
   try {
   // Get our last processed block + stored hash (for reorg detection)
@@ -707,11 +704,22 @@ export async function syncBlocks(
 
   // A hash first observed after a reorg is not evidence of the old chain.
   // Seed retained history only after verifying the existing checkpoint.
+  // On a caught-up 0-block tick whose stored checkpoint already carries the
+  // verified protocol identity, skip the redundant checkpoint write batch.
   if (!rollbackCheckpoint && lastHashRow) {
     const header = lastBlock === currentBlock.block_index ? currentBlock : await fetchBlockInfo(apiBase, lastBlock);
-    if (header.block_hash !== lastHashRow.value || (previousIdentity && !sameBlockIdentity(previousIdentity,header)))
+    if (header.block_hash !== lastHashRow.value || (previousIdentity && !sameBlockIdentity(previousIdentity, header)))
       throw new Error("Checkpoint changed during verification");
-    await db.batch(checkpointStatements(db, { ...header, block_index: lastBlock }));
+    const caughtUpUnchanged =
+      lastBlock === currentBlock.block_index &&
+      previousIdentity !== null &&
+      previousIdentity.block_hash === header.block_hash &&
+      previousIdentity.block_time === header.block_time &&
+      previousIdentity.ledger_hash === header.ledger_hash &&
+      previousIdentity.messages_hash === header.messages_hash;
+    if (!caughtUpUnchanged) {
+      await db.batch(checkpointStatements(db, { ...header, block_index: lastBlock }));
+    }
     previousIdentity = header;
   }
   if (!rollbackCheckpoint && pendingRow) {
@@ -725,9 +733,9 @@ export async function syncBlocks(
 
   // A deployment may introduce last_block_time while the indexer is already
   // caught up, leaving no new block to populate it in the processing loop.
-  // The current tip was just fetched and its checkpoint hash verified above,
-  // so initialize/update the timestamp without waiting for another block.
-  if (rollbackTo === null && lastBlock === currentBlock.block_index) {
+  // Skip when previousIdentity already holds the verified timestamp.
+  if (rollbackTo === null && lastBlock === currentBlock.block_index &&
+      previousIdentity?.block_time !== currentBlock.block_time) {
     await db.prepare(
       `INSERT INTO indexer_state (key, value) VALUES ('last_block_time', ?)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value
@@ -800,20 +808,10 @@ export async function syncBlocks(
       .bind(rollbackTo)
       .first<{ t: number | null }>();
 
-    // Candle deletes scoped to affected pairs, bucket-aligned to smallest interval
-    // Compute the wall-clock time threshold for identifying closures from this run.
-    // syncBlocks is called by cron (every 10 min). Orders/dispensers closed with
-    // closed_at >= this threshold were likely closed by events in the now-invalid blocks.
-    // Use last_run_time as lower bound; any closure after that came from this or recent runs.
-    const lastRunRow = await db
-      .prepare(`SELECT value FROM indexer_state WHERE key = 'last_run_time'`)
-      .first<{ value: string }>();
-    const closureCutoff = lastRunRow ? parseInt(lastRunRow.value, 10) : now - 1200;
-
     const plan: RollbackPlan = savedRollback ?? {
       checkpoint: rollbackCheckpoint!, pairs: affectedReorgPairs.results,
       assets: affectedReorgAssets.results, pools: [...affectedReorgPools],
-      earliestTime: rollbackBlock?.t ?? null, closureCutoff,
+      earliestTime: rollbackBlock?.t ?? null,
     };
     if (!savedRollback) {
       await db.prepare(`INSERT INTO indexer_state(key, value) VALUES ('rollback_plan', ?)
@@ -857,7 +855,7 @@ export async function syncBlocks(
       await updateDispenserStats(db, a.asset);
     }
     for (const lpAsset of plan.pools) {
-      await rebuildPoolFromHistory(db, lpAsset);
+      await rebuildPoolFromHistory(db, lpAsset, { rollbackTo });
       // The event-delete trigger reversed exactly the orphan deltas. A full
       // LP history rebuild would erase opening balances missing from history.
       await refreshPoolFeeTotals(db, lpAsset);
@@ -913,6 +911,10 @@ export async function syncBlocks(
   /** Pairs whose BOOK changed this run — a new listing to deal-score even
    *  when nothing traded in that pair (affectedPairs only sees fills). */
   const newOrderPairs = new Set<string>(previousPostprocess?.orderPairs);
+  const changedOrderBookPairs = new Set<string>(previousPostprocess?.orderBookPairs);
+  const changedOrderHashes = new Set<string>();
+  const needsGlobalOrderBookRefresh =
+    !!previousPostprocess?.ordersChanged && previousPostprocess.orderBookPairs === undefined;
   const affectedPools = new Set<string>(previousPostprocess?.pools);
   const knownPoolLpByPair = new Map<string, string>();
   const knownPoolPairByLp = new Map<string, string>();
@@ -1035,6 +1037,7 @@ export async function syncBlocks(
             // The dispenser arm registers its asset on OPEN_DISPENSER for
             // exactly this reason; this is the order-book half of that.
             newOrderPairs.add(opened.pair);
+            changedOrderBookPairs.add(opened.pair);
             break;
           }
 
@@ -1044,6 +1047,7 @@ export async function syncBlocks(
             const knownStatus = ["open", "expired", "filled", "cancelled"].includes(orderStatus);
             if (knownStatus) {
               const txHash = params.tx_hash as string;
+              if (txHash) changedOrderHashes.add(txHash);
               if (orderStatus === "open" || params.give_remaining != null || params.get_remaining != null) {
                 // Current-state quantities may describe a later block. Only use
                 // the lookup's immutable divisibility; replay the event's amounts.
@@ -1067,6 +1071,8 @@ export async function syncBlocks(
                 result.orders_closed++;
               }
             } else if (orderStatus.toLowerCase().startsWith("invalid")) {
+              const txHash = (params.tx_hash ?? params.offer_hash ?? params.order_hash) as string | undefined;
+              if (txHash) changedOrderHashes.add(txHash);
               stmts.push(processOrderClose(params, now, "invalid"));
               result.orders_closed++;
             } else throw new Error(`Unknown order update status: ${orderStatus}`);
@@ -1078,6 +1084,7 @@ export async function syncBlocks(
             if (params.status !== "filled" || typeof params.tx_hash !== "string") {
               throw new Error("Invalid ORDER_FILLED event");
             }
+            changedOrderHashes.add(params.tx_hash);
             stmts.push(processOrderClose(params, now, "filled"));
             result.orders_closed++;
             break;
@@ -1086,6 +1093,8 @@ export async function syncBlocks(
           case "CANCEL_ORDER": {
             const cancelStatus = params.status as string;
             if (cancelStatus === "valid") {
+              const txHash = (params.tx_hash ?? params.offer_hash ?? params.order_hash) as string | undefined;
+              if (txHash) changedOrderHashes.add(txHash);
               stmts.push(processOrderClose(params, now, "cancelled"));
               result.orders_closed++;
             }
@@ -1093,6 +1102,8 @@ export async function syncBlocks(
           }
 
           case "ORDER_EXPIRATION": {
+            const txHash = (params.tx_hash ?? params.offer_hash ?? params.order_hash) as string | undefined;
+            if (txHash) changedOrderHashes.add(txHash);
             stmts.push(processOrderClose(params, now, "expired"));
             result.orders_closed++;
             break;
@@ -1396,9 +1407,27 @@ export async function syncBlocks(
       || (previousIdentity && parent && !sameBlockIdentity(previousIdentity,parent)))) {
       throw new Error(`Applied chain changed before block ${blockIdx}`);
     }
+    // Resolve pairs for updated/closed orders so post-processing can scope
+    // updateOrderBookStats to touched pairs rather than scanning the full book.
+    if (changedOrderHashes.size > 0) {
+      const hashes = [...changedOrderHashes];
+      for (let i = 0; i < hashes.length; i += 95) {
+        const chunk = hashes.slice(i, i + 95);
+        const ph = chunk.map(() => "?").join(",");
+        const resolved = await db
+          .prepare(`SELECT DISTINCT pair FROM orders WHERE tx_hash IN (${ph})`)
+          .bind(...chunk)
+          .all<{ pair: string }>();
+        for (const r of resolved.results) changedOrderBookPairs.add(r.pair);
+      }
+      changedOrderHashes.clear();
+    }
+
     const checkpoint = { ...header, block_index: blockIdx };
     const postprocess: PostprocessPlan = {
-      pairs: [...affectedPairs], assets: [...affectedDispenseAssets], orderPairs: [...newOrderPairs], pools: [...affectedPools],
+      pairs: [...affectedPairs], assets: [...affectedDispenseAssets], orderPairs: [...newOrderPairs],
+      orderBookPairs: needsGlobalOrderBookRefresh ? undefined : [...changedOrderBookPairs],
+      pools: [...affectedPools],
       ordersChanged: !!previousPostprocess?.ordersChanged || result.orders_upserted > 0 || result.orders_closed > 0,
       listingsClosed: !!previousPostprocess?.listingsClosed || result.orders_closed > 0 || result.dispensers_updated > 0,
     };
@@ -1462,7 +1491,11 @@ export async function syncBlocks(
 
   // Update order book stats for pairs with changed orders
   if (previousPostprocess?.ordersChanged || result.orders_upserted > 0 || result.orders_closed > 0) {
-    await updateOrderBookStats(db, now);
+    if (needsGlobalOrderBookRefresh) {
+      await updateOrderBookStats(db, now);
+    } else {
+      await updateOrderBookStats(db, now, [...changedOrderBookPairs]);
+    }
   }
 
   // Incremental deal scoring for affected orders/dispensers. Fills AND fresh
@@ -1492,8 +1525,7 @@ export async function syncBlocks(
   // Save run time plus a transition-only caught-up flag. last_run_time already
   // existed; indexer_caught_up changes only when lag state changes, not on
   // every cron, event, trade, or pair.
-  await db.batch([
-    db.prepare(`DELETE FROM indexer_state WHERE key = 'pending_postprocess'`),
+  const finalizeStmts: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO indexer_state (key, value) VALUES ('last_run_time', ?)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`
@@ -1503,7 +1535,13 @@ export async function syncBlocks(
        ON CONFLICT (key) DO UPDATE SET value = excluded.value
        WHERE value != excluded.value`
     ).bind(lastBlock === currentBlock.block_index ? "1" : "0"),
-  ]);
+  ];
+  if (previousPostprocess !== null || result.blocks_processed > 0) {
+    finalizeStmts.unshift(
+      db.prepare(`DELETE FROM indexer_state WHERE key = 'pending_postprocess'`)
+    );
+  }
+  await db.batch(finalizeStmts);
 
   if (result.blocks_processed > 0) {
     await prunePoolBalanceSnapshots(db, lastBlock);
@@ -1513,7 +1551,7 @@ export async function syncBlocks(
   return result;
 
   } finally {
-    // Always release advisory lock, even on error
-    await db.prepare(`DELETE FROM indexer_state WHERE key = 'sync_lock' AND value = ?`).bind(String(now)).run();
+    // Always release our owned advisory lease, even on error
+    await lease?.release();
   }
 }

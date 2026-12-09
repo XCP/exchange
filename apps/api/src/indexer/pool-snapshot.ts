@@ -2,6 +2,7 @@ import { readCounterpartyPage } from "../lib/fresh-read";
 import { API_TIMEOUT_MS } from "../lib/constants";
 import { batchExec } from "../lib/batch";
 import { buildPoolSnapshotStmt, refreshPoolAggregates } from "./pools";
+import { writeWithUndo } from "./reorg-undo";
 import { deleteState, getState, setState } from "./state";
 
 interface CounterpartyPoolResponse {
@@ -26,7 +27,8 @@ export async function syncPools(
   db: D1Database,
   apiBase: string,
   maxPages: number = 10,
-  startCursor: string | null = null
+  startCursor: string | null = null,
+  options: { undoBlock?: number } = {}
 ): Promise<{ synced: number; pages: number; next_cursor: string | null }> {
   const now = Math.floor(Date.now() / 1000);
   const limit = 8;
@@ -43,10 +45,18 @@ export async function syncPools(
       .map((pool) => buildPoolSnapshotStmt(pool, now))
       .filter((pool): pool is NonNullable<typeof pool> => pool != null);
 
-    await batchExec(db, stmts.map((pool) => {
+    const prepared = stmts.map((pool) => {
       affected.add(pool.lpAsset);
       return pool.stmt(db);
-    }));
+    });
+    if (options.undoBlock != null) {
+      await writeWithUndo(
+        db,
+        prepared.map((statement) => ({ block: options.undoBlock, statement }))
+      );
+    } else {
+      await batchExec(db, prepared);
+    }
 
     synced += stmts.length;
     if (data.next_cursor == null || data.result.length === 0) {
