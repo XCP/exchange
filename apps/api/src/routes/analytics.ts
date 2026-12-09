@@ -119,13 +119,11 @@ async function buildAnalytics(
       tradeTagBinds.push(tag); // open_orders oPairTagFilt
       tradeTagBinds.push(tag); // tf_orders pairTagFilt
       tradeTagBinds.push(tag, tag); // tf_unique_traders pairTagFilt x2
-      if (cutoff > 0) tradeTagBinds.push(tag); // new_pairs pairTagFilt
       tradeTagBinds.push(tag); // main WHERE psTagFilt
 
       dispTagBinds.push(tag); // open_dispensers ddTagFilt
       dispTagBinds.push(tag); // tf_dispensers_created rawDispTagFilt
       dispTagBinds.push(tag); // tf_unique_buyers rawDispTagFilt
-      if (cutoff > 0) dispTagBinds.push(tag); // new_assets rawDispTagFilt
       dispTagBinds.push(tag); // main WHERE dsTagFilt
     }
 
@@ -139,7 +137,7 @@ async function buildAnalytics(
           (SELECT COUNT(*) FROM orders o WHERE o.status = 'open'${includeHidden ? "" : " AND o.pair NOT IN (SELECT pair FROM pair_stats WHERE hidden = 1)"}${oPairTagFilt}) AS open_orders,
           ${tfOrdersExpr} AS tf_orders,
           (SELECT COUNT(*) FROM (SELECT maker AS a FROM trades WHERE 1=1${timeFilt}${tradeHidden}${pairTagFilt} UNION SELECT taker FROM trades WHERE 1=1${timeFilt}${tradeHidden}${pairTagFilt})) AS tf_unique_traders,
-          ${cutoff > 0 ? `(SELECT COUNT(*) FROM (SELECT pair FROM trades WHERE 1=1${tradeHidden}${pairTagFilt} GROUP BY pair HAVING MIN(block_time) >= ${cutoff}))` : "0"} AS new_pairs
+          ${cutoff > 0 ? `COALESCE(SUM(CASE WHEN first_trade_time >= ${cutoff} THEN 1 ELSE 0 END), 0)` : "0"} AS new_pairs
          FROM pair_stats
          WHERE 1=1${pairHidden}${psTagFilt}`;
 
@@ -153,7 +151,7 @@ async function buildAnalytics(
           COUNT(*) AS total_assets,
           ${tfDispCreatedExpr} AS tf_dispensers_created,
           (SELECT COUNT(DISTINCT destination) FROM dispenses WHERE 1=1${timeFilt}${dispenseHidden}${rawDispTagFilt}) AS tf_unique_buyers,
-          ${cutoff > 0 ? `(SELECT COUNT(*) FROM (SELECT asset FROM dispenses WHERE 1=1${dispenseHidden}${rawDispTagFilt} GROUP BY asset HAVING MIN(block_time) >= ${cutoff}))` : "0"} AS new_assets
+          ${cutoff > 0 ? `COALESCE(SUM(CASE WHEN first_dispense_time >= ${cutoff} THEN 1 ELSE 0 END), 0)` : "0"} AS new_assets
          FROM dispenser_stats ds
          WHERE 1=1${dispHidden}${dsTagFilt}`;
 
