@@ -1,4 +1,4 @@
-import { setState } from "./state";
+import { API_TIMEOUT_MS } from "../lib/constants";
 import { discard } from "../lib/net";
 import { logInfo } from "../lib/log";
 
@@ -40,6 +40,7 @@ async function fetchLowQualityAssets(): Promise<string[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const res = await fetch(`${LOW_QUALITY_TAG_URL}?limit=${PAGE_SIZE}&offset=${offset}`, {
       headers: { "User-Agent": "xcpdex-indexer", accept: "application/json" },
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
     if (!res.ok) {
       await discard(res);
@@ -105,8 +106,6 @@ export async function syncLowQualityAssets(
          AND asset IN (SELECT asset FROM low_quality_assets)`
     ),
   ]);
-
-  await setState(db, "last_low_quality_sync", String(now));
 
   const pairsHidden = pairs.meta.changes ?? 0;
   const dispensersHidden = dispensers.meta.changes ?? 0;

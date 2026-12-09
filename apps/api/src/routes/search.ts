@@ -27,7 +27,7 @@ export async function handleSearch(
   db: D1Database
 ): Promise<Response> {
   const url = new URL(request.url);
-  const q = (url.searchParams.get("q") ?? "").trim();
+  const q = (url.searchParams.get("q") ?? "").trim().slice(0, 64);
 
   const empty = { pairs: [], dispensers: [], pools: [], assets: [] };
   if (q.length < 2) {

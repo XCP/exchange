@@ -2,7 +2,9 @@ import { freshCounterpartyUrl } from "../lib/fresh-read";
 import { fetchOrders, fetchOrderByHash, fetchDispensers } from "../lib/counterparty";
 import { API_TIMEOUT_MS, MAX_PAGINATION_PAGES } from "../lib/constants";
 import { batchExec } from "../lib/batch";
+import { checkpointStatements } from "./block-checkpoint";
 import { normalizeOrder, NormalizedOrder, normalizeDispenser, NormalizedDispenser, buildOrderUpsertStmt, buildDispenserUpsertStmt } from "./normalize";
+import { resetUndoBaseline } from "./reorg-undo";
 import { updateOrderBookStats } from "./stats";
 import { upsertDispenserAggregates } from "./dispenser-stats";
 import { setState, deleteState } from "./state";
@@ -12,6 +14,7 @@ import { logError } from "../lib/log";
 interface OrderSnapshotAnchor {
   block_index: number;
   block_hash: string;
+  block_time: number;
   ledger_hash: string;
   messages_hash: string;
 }
@@ -32,10 +35,10 @@ async function orderSnapshotAnchor(apiBase: string): Promise<OrderSnapshotAnchor
   return result;
 }
 
-export async function syncOrders(
+async function syncOrdersWithAnchor(
   db: D1Database,
   apiBase: string
-): Promise<{ synced: number; closed: number }> {
+): Promise<{ synced: number; closed: number; anchor: OrderSnapshotAnchor }> {
   const now = Math.floor(Date.now() / 1000);
   const anchor = await orderSnapshotAnchor(apiBase);
   const allOrders: NormalizedOrder[] = [];
@@ -96,7 +99,15 @@ export async function syncOrders(
   await batchExec(db, allOrders.map(order => buildOrderUpsertStmt(db, order, now)));
   await batchExec(db, closeStmts);
   await updateOrderBookStats(db, now);
-  return { synced: allOrders.length, closed: toClose.length };
+  return { synced: allOrders.length, closed: toClose.length, anchor: end };
+}
+
+export async function syncOrders(
+  db: D1Database,
+  apiBase: string
+): Promise<{ synced: number; closed: number }> {
+  const { synced, closed } = await syncOrdersWithAnchor(db, apiBase);
+  return { synced, closed };
 }
 
 export async function syncDispensers(
@@ -170,28 +181,36 @@ export async function runSnapshotStep(
     .first<{ value: string }>())?.value ?? "orders";
 
   if (phase === "orders") {
-    // Fetch chain tip first, but only persist AFTER syncOrders succeeds
-    const res = await fetch(freshCounterpartyUrl(`${apiBase}/blocks/last`), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
-    if (!res.ok) {
-      await discard(res);
-      throw new Error(`Failed to fetch last block: ${res.status}`);
-    }
-    const data: { result: { block_index: number } } = await res.json();
+    // Use the exact verified anchor that fenced syncOrders so height, block_hash,
+    // block_time, protocol hashes, and reorg_undo floor all describe the same block.
+    const { synced, closed, anchor } = await syncOrdersWithAnchor(db, apiBase);
 
-    const result = await syncOrders(db, apiBase);
+    const checkpointStmts =
+      Number.isSafeInteger(anchor.block_time) &&
+      anchor.block_time > 0 &&
+      /^[a-f0-9]{64}$/i.test(anchor.block_hash)
+        ? checkpointStatements(db, anchor)
+        : [
+            db.prepare(
+              `INSERT INTO indexer_state (key, value) VALUES ('last_block_index', ?)
+               ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+            ).bind(String(anchor.block_index)),
+            db.prepare(
+              `INSERT INTO indexer_state (key, value) VALUES ('last_block_hash', ?)
+               ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+            ).bind(anchor.block_hash),
+          ];
 
-    // Atomic: persist block index + phase transition together
+    // Atomic: persist verified checkpoint + phase transition together
     await db.batch([
-      db.prepare(
-        `INSERT INTO indexer_state (key, value) VALUES ('last_block_index', ?)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
-      ).bind(String(data.result.block_index)),
+      ...checkpointStmts,
       db.prepare(
         `INSERT INTO indexer_state (key, value) VALUES ('snapshot_phase', 'dispensers_0')
          ON CONFLICT (key) DO UPDATE SET value = excluded.value`
       ),
     ]);
-    return { step: "orders", ...result };
+    await resetUndoBaseline(db, anchor.block_index);
+    return { step: "orders", synced, closed };
   }
 
   // Paginated dispenser sync: dispensers_0 (status=0) then dispensers_1 (status=1)
@@ -210,7 +229,10 @@ export async function runSnapshotStep(
 
     while (pages < maxPages) {
       const { dispensers, nextCursor } = await fetchDispensers(apiBase, openStatus, currentCursor);
-      if (dispensers.length === 0) break;
+      if (dispensers.length === 0) {
+        currentCursor = null;
+        break;
+      }
 
       const chunk: NormalizedDispenser[] = [];
       for (const d of dispensers) {
@@ -256,6 +278,16 @@ export async function runSnapshotStep(
 
     // Aggregate per-asset counts into dispenser_stats
     await upsertDispenserAggregates(db, now);
+
+    // Seed dispenser_stats for ALL dispensed assets (including assets whose
+    // dispensers are now closed) so runCatchupDispenserStats populates their
+    // totals and site-wide dispenser summaries never undercount closed assets.
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO dispenser_stats (asset)
+         SELECT DISTINCT asset FROM dispenses`
+      )
+      .run();
 
     // Seed pair_stats for ALL traded pairs
     await db

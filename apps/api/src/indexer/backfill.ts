@@ -146,7 +146,10 @@ export async function backfillTrades(
       BATCH_SIZE
     );
 
-    if (matches.length === 0) break;
+    if (matches.length === 0) {
+      cursor = null;
+      break;
+    }
 
     const trades: NormalizedTrade[] = [];
     for (const match of matches) {
@@ -258,7 +261,10 @@ export async function backfillDispenses(
       BATCH_SIZE
     );
 
-    if (dispenses.length === 0) break;
+    if (dispenses.length === 0) {
+      cursor = null;
+      break;
+    }
 
     const normalized = dispenses.map((d) => {
       const qty = parseFloat(d.dispense_quantity_normalized);
@@ -368,7 +374,10 @@ export async function backfillDispensers(
       BATCH_SIZE
     );
 
-    if (dispensers.length === 0) break;
+    if (dispensers.length === 0) {
+      cursor = null;
+      break;
+    }
 
     const stmts: D1PreparedStatement[] = [];
     for (const raw of dispensers) {
