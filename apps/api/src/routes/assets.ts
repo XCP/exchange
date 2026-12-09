@@ -1,3 +1,4 @@
+import { readD1Cache, writeD1Cache } from "../lib/d1-cache";
 import { cacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
 
@@ -82,6 +83,12 @@ const KINDS = new Set(["currency", "token", "edition", "one_of_one"]);
 
 /** Upper bound on `assets=`; well past any real list, short of a DoS. */
 const MAX_ASSET_FILTER = 200;
+
+/** Bounded D1 cache limit buckets (matches asset-select=8, explore/assets=50,
+ * and standard API page sizes). Arbitrary `limit` values still work and use
+ * edge `caches.default`, but never create unbounded rows in D1. */
+const D1_CACHE_LIMITS = new Set([8, 20, 25, 50, 100, 200]);
+const ASSETS_CACHE_TTL_SECONDS = 60;
 
 export async function handleAssets(
   request: Request,
@@ -264,33 +271,23 @@ export async function handleAssets(
   ];
 
   const cacheKey =
-    !assetFilter && offset === 0
+    !assetFilter && offset === 0 && D1_CACHE_LIMITS.has(limit)
       ? `assets/v1/${tf}/${sortCol}/${order}/${kind ?? "all"}/${includeHidden ? 1 : 0}/${limit}`
       : null;
-  const cacheDb =
-    cacheKey && typeof db.withSession === "function"
-      ? db.withSession("first-primary")
-      : db;
   if (cacheKey) {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const hit = await cacheDb
-      .prepare(
-        `SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?`
-      )
-      .bind(cacheKey)
-      .first<{ body: string; expires_at: number }>()
-      .catch(() => null);
-    if (hit && hit.expires_at > nowSec) {
+    const hit = await readD1Cache(db, cacheKey);
+    if (hit) {
       return new Response(hit.body, {
         headers: {
           "Content-Type": "application/json",
-          "Cache-Control": cacheControl(url, Math.min(60, hit.expires_at - nowSec)),
+          "Cache-Control": cacheControl(url, Math.min(ASSETS_CACHE_TTL_SECONDS, hit.remaining)),
           "X-Assets-Cache": "HIT",
         },
       });
     }
   }
 
+  const startedAt = Math.floor(Date.now() / 1000);
   const [result, countResult] = await Promise.all([
     db
       .prepare(sql)
@@ -310,22 +307,14 @@ export async function handleAssets(
     offset,
   });
 
-  if (cacheKey && new TextEncoder().encode(payload).byteLength <= 1_000_000) {
-    const expiresAt = Math.floor(Date.now() / 1000) + 60;
-    await cacheDb
-      .prepare(
-        `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
-         ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`
-      )
-      .bind(cacheKey, payload, expiresAt)
-      .run()
-      .catch(() => {});
+  if (cacheKey) {
+    await writeD1Cache(db, cacheKey, payload, startedAt + ASSETS_CACHE_TTL_SECONDS);
   }
 
   return new Response(payload, {
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": cacheControl(url, 60),
+      "Cache-Control": cacheControl(url, ASSETS_CACHE_TTL_SECONDS),
     },
   });
 }

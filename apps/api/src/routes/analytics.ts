@@ -1,16 +1,41 @@
+import { API_TIMEOUT_MS } from "../lib/constants";
+import { discard } from "../lib/net";
 import { cacheControl } from "../utils/cache";
 import { cachedAnalytics } from "../lib/analytics-cache";
 
+const DEFAULT_CP_API_BASE = "https://api.counterparty.io:4000/v2";
+
+async function fetchCounterpartyCount(url: string): Promise<number | null> {
+  try {
+    const res = await fetch(url, {
+      cf: { cacheTtl: 21600 },
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await discard(res);
+      return null;
+    }
+    const body = (await res.json()) as { result_count?: unknown };
+    return typeof body?.result_count === "number" && Number.isFinite(body.result_count)
+      ? body.result_count
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleAnalytics(
   request: Request,
-  db: D1Database
+  db: D1Database,
+  cpApiBase: string = DEFAULT_CP_API_BASE
 ): Promise<Response> {
-  return cachedAnalytics(request, db, () => buildAnalytics(request, db));
+  return cachedAnalytics(request, db, () => buildAnalytics(request, db, cpApiBase));
 }
 
 async function buildAnalytics(
   request: Request,
-  db: D1Database
+  db: D1Database,
+  cpApiBase: string
 ): Promise<Response> {
   const url = new URL(request.url);
   const tfParam = url.searchParams.get("timeframe");
@@ -83,6 +108,7 @@ async function buildAnalytics(
   let topTakersResults: unknown[] = [];
   let topBtcBuyersResults: unknown[] = [];
   let topBtcSellersResults: unknown[] = [];
+  let upstreamTotalsIncomplete = false;
 
   // Section: summary: counter cards + leaderboards (all from pre-computed stats tables, fast).
   if (!section || section === "summary") {
@@ -188,7 +214,7 @@ async function buildAnalytics(
          FROM tags t
          CROSS JOIN tag_assets ta ON t.id = ta.tag_id
          CROSS JOIN pair_stats ps ON ta.asset = ps.base_asset
-         WHERE t.tag_type = 'collection' AND ps.hidden = 0
+         WHERE t.tag_type = 'collection'${includeHidden ? "" : " AND ps.hidden = 0"}
          GROUP BY t.id, t.slug, t.name
          HAVING trade_count > 0
          ORDER BY volume DESC LIMIT 10`
@@ -203,7 +229,7 @@ async function buildAnalytics(
          FROM tags t
          CROSS JOIN tag_assets ta ON t.id = ta.tag_id
          CROSS JOIN dispenser_stats ds ON ta.asset = ds.asset
-         WHERE t.tag_type = 'collection' AND ds.hidden = 0
+         WHERE t.tag_type = 'collection'${includeHidden ? "" : " AND ds.hidden = 0"}
          GROUP BY t.id, t.slug, t.name
          HAVING volume > 0
          ORDER BY volume DESC LIMIT 10`
@@ -212,11 +238,10 @@ async function buildAnalytics(
 
     // For "all" timeframe, fetch true all-time totals from Counterparty API in parallel
     // cf.cacheTtl caches at the Cloudflare edge for 6 hours
-    const cpFetchOpts = { cf: { cacheTtl: 21600 } };
     const cpPromise = tf === "all" && !tag
       ? Promise.all([
-          fetch("https://api.counterparty.io:4000/v2/orders?limit=1", cpFetchOpts).then(r => r.json()).catch(() => null),
-          fetch("https://api.counterparty.io:4000/v2/dispensers?limit=1", cpFetchOpts).then(r => r.json()).catch(() => null),
+          fetchCounterpartyCount(`${cpApiBase}/orders?limit=1`),
+          fetchCounterpartyCount(`${cpApiBase}/dispensers?limit=1`),
         ])
       : null;
 
@@ -226,12 +251,16 @@ async function buildAnalytics(
     dispenseSummaryData = dispenseSummary.results[0] as Record<string, number> | undefined;
 
     if (cpPromise) {
-      const [cpOrders, cpDispensers] = await cpPromise as [{ result_count?: number } | null, { result_count?: number } | null];
-      if (tradeSummaryData && cpOrders?.result_count != null) {
-        tradeSummaryData.tf_orders = cpOrders.result_count;
+      const [cpOrdersCount, cpDispensersCount] = await cpPromise;
+      if (tradeSummaryData && cpOrdersCount != null) {
+        tradeSummaryData.tf_orders = cpOrdersCount;
+      } else {
+        upstreamTotalsIncomplete = true;
       }
-      if (dispenseSummaryData && cpDispensers?.result_count != null) {
-        dispenseSummaryData.tf_dispensers_created = cpDispensers.result_count;
+      if (dispenseSummaryData && cpDispensersCount != null) {
+        dispenseSummaryData.tf_dispensers_created = cpDispensersCount;
+      } else {
+        upstreamTotalsIncomplete = true;
       }
     }
 
@@ -366,7 +395,10 @@ async function buildAnalytics(
       top_btc_sellers: topBtcSellersResults,
     },
     {
-      headers: { "Cache-Control": cacheControl(url, 3600) },
+      headers: {
+        // Do not cache degraded 0 totals for 1h when upstream Counterparty counts failed.
+        "Cache-Control": upstreamTotalsIncomplete ? "no-store" : cacheControl(url, 3600),
+      },
     }
   );
 }

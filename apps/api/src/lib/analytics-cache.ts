@@ -1,5 +1,6 @@
+import { MAX_D1_CACHE_BODY_BYTES, readD1Cache, writeD1Cache } from "./d1-cache";
+
 const TTL_SECONDS = 3600;
-const MAX_BODY_BYTES = 1_000_000;
 
 /** Canonical, bounded public variants only. Arbitrary tags/quote assets never
  * create database cache entries. Raw URL ordering, aliases and unused params
@@ -33,30 +34,29 @@ export async function cachedAnalytics(
 ): Promise<Response> {
   const key = analyticsCacheKey(request);
   if (key === null) return producer();
-  const cacheDb = typeof db.withSession === "function" ? db.withSession("first-primary") : db;
-  const hit = await cacheDb.prepare(
-    `SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?`
-  ).bind(key).first<{ body: string; expires_at: number }>().catch(() => null);
-  const remaining = hit ? hit.expires_at - now() : 0;
-  if (hit && remaining > 0) {
+  const hit = await readD1Cache(db, key, now);
+  if (hit) {
     return new Response(hit.body, { headers: {
       "content-type": "application/json",
-      "cache-control": `public, max-age=${Math.min(TTL_SECONDS, remaining)}`,
+      "cache-control": `public, max-age=${Math.min(TTL_SECONDS, hit.remaining)}`,
       "x-analytics-cache": "HIT",
     } });
   }
   const startedAt = now();
   const response = await producer();
   if (!response.ok) return response;
+  // Never persist or edge-pin degraded responses that opted out of caching
+  // (e.g., when upstream all-time Counterparty totals failed).
+  const producerControl = response.headers.get("cache-control");
+  if (producerControl && /\bno-store\b/i.test(producerControl)) {
+    const uncached = new Response(response.body, response);
+    uncached.headers.set("x-analytics-cache", "BYPASS");
+    return uncached;
+  }
   const body = await response.clone().text();
   // Preserve response availability if D1 cache writes fail or a future
   // response becomes too large for a practical D1 row.
-  if (new TextEncoder().encode(body).byteLength <= MAX_BODY_BYTES) {
-    await cacheDb.prepare(
-      `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
-       ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`
-    ).bind(key, body, startedAt + TTL_SECONDS).run().catch(() => {});
-  }
+  await writeD1Cache(db, key, body, startedAt + TTL_SECONDS, MAX_D1_CACHE_BODY_BYTES);
   const result = new Response(response.body, response);
   result.headers.set("cache-control", `public, max-age=${Math.max(0, startedAt + TTL_SECONDS - now())}`);
   result.headers.set("x-analytics-cache", "MISS");

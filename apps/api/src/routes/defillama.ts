@@ -30,10 +30,6 @@ interface VolumeRow {
   trades: number;
 }
 
-interface WaitUntilContext {
-  waitUntil(promise: Promise<unknown>): void;
-}
-
 function requiredTimestamp(url: URL, name: string): number | null {
   const raw = url.searchParams.get(name);
   if (raw == null || !/^\d+$/.test(raw)) return null;
@@ -43,8 +39,7 @@ function requiredTimestamp(url: URL, name: string): number | null {
 
 export async function handleDefiLlamaVolume(
   request: Request,
-  db: D1Database,
-  executionCtx?: WaitUntilContext
+  db: D1Database
 ): Promise<Response> {
   const url = new URL(request.url);
   const now = Math.floor(Date.now() / 1000);
@@ -66,16 +61,6 @@ export async function handleDefiLlamaVolume(
   if (endTimestamp > now + 60) {
     return Response.json({ error: "end_timestamp cannot be in the future" }, { status: 400 });
   }
-
-  // Normalize away unrelated query parameters so every caller requesting the
-  // same immutable window shares one cache entry and one D1 aggregation.
-  const cacheUrl = new URL(url.origin + url.pathname);
-  cacheUrl.searchParams.set("start_timestamp", String(startTimestamp));
-  cacheUrl.searchParams.set("end_timestamp", String(endTimestamp));
-  cacheUrl.searchParams.set("__accounting", "2");
-  const cacheKey = new Request(cacheUrl.toString());
-  const cached = await caches.default.match(cacheKey);
-  if (cached) return cached;
 
   const stateResult = await db.prepare(
     `SELECT key, value FROM indexer_state
@@ -122,7 +107,7 @@ export async function handleDefiLlamaVolume(
   const cache = endTimestamp <= now - 86400
     ? "public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400"
     : "public, max-age=60, s-maxage=120, stale-while-revalidate=60";
-  const response = Response.json(
+  return Response.json(
     {
       start_timestamp: startTimestamp,
       end_timestamp: endTimestamp,
@@ -137,8 +122,4 @@ export async function handleDefiLlamaVolume(
     },
     { headers: { "Cache-Control": cache } }
   );
-  if (executionCtx) {
-    executionCtx.waitUntil(caches.default.put(cacheKey, response.clone()));
-  }
-  return response;
 }

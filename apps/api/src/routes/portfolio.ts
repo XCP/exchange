@@ -4,7 +4,7 @@ import { discard } from "../lib/net";
 import { logError } from "../lib/log";
 import { isValidBitcoinAddress } from "../utils/params";
 
-const BALANCE_CACHE_TTL = 86400; // 1 day in seconds
+const BALANCE_CACHE_TTL = 300; // 5 minutes in seconds (short enough to reflect recent trades)
 
 interface Balance {
   asset: string;
@@ -18,7 +18,8 @@ interface CounterpartyBalanceResponse {
 
 /**
  * Fetch all assets with a positive balance for an address.
- * Results are cached at the edge for 1 day (balances change slowly).
+ * Non-empty results are cached at the edge briefly to collapse repeat polls
+ * without pinning stale or empty balances across trades.
  */
 async function fetchBalances(
   apiBase: string,
@@ -67,15 +68,18 @@ async function fetchBalances(
     if (!cursor || data.result.length === 0) break;
   }
 
-  // Store in edge cache
-  await cache
-    .put(
-      cacheKey,
-      new Response(JSON.stringify(assets), {
-        headers: { "Cache-Control": `public, max-age=${BALANCE_CACHE_TTL}` },
-      })
-    )
-    .catch(() => undefined);
+  // Store non-empty balances in edge cache; avoid pinning empty [] results
+  // after a user has just received or purchased an asset.
+  if (assets.length > 0) {
+    await cache
+      .put(
+        cacheKey,
+        new Response(JSON.stringify(assets), {
+          headers: { "Cache-Control": `public, max-age=${BALANCE_CACHE_TTL}` },
+        })
+      )
+      .catch(() => undefined);
+  }
 
   return assets;
 }

@@ -1,5 +1,9 @@
 import { cacheControl } from "../utils/cache";
 import { discard } from "../lib/net";
+import { parseLimit } from "../utils/params";
+
+const MEMPOOL_SNAPSHOT_TTL_SECONDS = 10;
+const MEMPOOL_SNAPSHOT_CACHE_KEY = "https://api.xcpdex.com/__cache/mempool/v1";
 
 /**
  * The unconfirmed side of the DEX, normalised and served from our own edge.
@@ -118,13 +122,24 @@ async function normalizeQuantities(db: D1Database, entries: MempoolEntry[]): Pro
   }
 }
 
-export async function handleMempool(
-  request: Request,
+async function fetchMempoolSnapshot(
   env: { CP_API_BASE: string; DB: D1Database }
-): Promise<Response> {
-  const url = new URL(request.url);
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "100", 10) || 100, 500);
-  const kindFilter = url.searchParams.get("kind");
+): Promise<{ entries: MempoolEntry[]; upstreamOk: boolean }> {
+  const edgeCache = typeof caches !== "undefined" ? caches.default : undefined;
+  const snapshotKey = edgeCache
+    ? new Request(MEMPOOL_SNAPSHOT_CACHE_KEY, { method: "GET" })
+    : null;
+  if (edgeCache && snapshotKey) {
+    const cached = await edgeCache.match(snapshotKey).catch(() => undefined);
+    if (cached) {
+      try {
+        const entries = (await cached.json()) as MempoolEntry[];
+        return { entries, upstreamOk: true };
+      } catch {
+        // fall through and refetch
+      }
+    }
+  }
 
   let raw: MempoolEvent[] = [];
   let upstreamOk = true;
@@ -182,21 +197,58 @@ export async function handleMempool(
     });
   }
 
-  let entries = [...byTx.values()];
+  const entries = [...byTx.values()];
+  // Newest first — a feed reads top-down. Entries with no timestamp sort last
+  // rather than jumping to the top on a falsy comparison.
+  entries.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+
+  if (upstreamOk) {
+    await normalizeQuantities(env.DB, entries).catch(() => {});
+    if (edgeCache && snapshotKey) {
+      await edgeCache
+        .put(
+          snapshotKey,
+          new Response(JSON.stringify(entries), {
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": `public, max-age=${MEMPOOL_SNAPSHOT_TTL_SECONDS}`,
+            },
+          })
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  return { entries, upstreamOk };
+}
+
+export async function handleMempool(
+  request: Request,
+  env: { CP_API_BASE: string; DB: D1Database }
+): Promise<Response> {
+  const url = new URL(request.url);
+  const limit = parseLimit(url.searchParams.get("limit"), 100, 500);
+  const kindFilter = url.searchParams.get("kind");
+
+  const { entries: snapshot, upstreamOk } = await fetchMempoolSnapshot(env);
+
+  let entries = snapshot;
   if (kindFilter) {
     const wanted = new Set(kindFilter.split(",").map((k) => k.trim()).filter(Boolean));
     entries = entries.filter((e) => wanted.has(e.kind));
   }
-  // Newest first — a feed reads top-down. Entries with no timestamp sort last
-  // rather than jumping to the top on a falsy comparison.
-  entries.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
   entries = entries.slice(0, limit);
-
-  // After slicing, so divisibility is only looked up for rows actually served.
-  await normalizeQuantities(env.DB, entries).catch(() => {});
 
   return Response.json(
     { entries, count: entries.length, upstream_ok: upstreamOk },
-    { headers: { "Cache-Control": cacheControl(url, 10) } }
+    {
+      headers: {
+        // Never edge-cache empty upstream error fallbacks: buyers rely on
+        // pending mempool dispenses to avoid draining an already-claimed lot.
+        "Cache-Control": upstreamOk
+          ? cacheControl(url, MEMPOOL_SNAPSHOT_TTL_SECONDS)
+          : "no-store",
+      },
+    }
   );
 }

@@ -1,3 +1,5 @@
+import { readD1Cache, writeD1Cache } from "../lib/d1-cache";
+
 const COUNTS_TTL_SECONDS = 300;
 const COUNTS_KEY = "status/counts/v1";
 const COUNTS_SQL = {
@@ -31,12 +33,9 @@ export async function handleStatus(
   db: D1Database,
   now: () => number = () => Math.floor(Date.now() / 1000),
 ): Promise<Response> {
-  const cacheDb = typeof db.withSession === "function" ? db.withSession("first-primary") : db;
-  const hit = await cacheDb.prepare(
-    "SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?",
-  ).bind(COUNTS_KEY).first<{ body: string; expires_at: number }>().catch(() => null);
-  const cachedCounts = hit && hit.expires_at > now() ? parseCounts(hit.body) : null;
-  let expiresAt = hit?.expires_at ?? 0;
+  const hit = await readD1Cache(db, COUNTS_KEY, now);
+  const cachedCounts = hit ? parseCounts(hit.body) : null;
+  let expiresAt = hit?.expiresAt ?? 0;
   let counts: Counts;
   if (cachedCounts) {
     counts = cachedCounts;
@@ -49,10 +48,7 @@ export async function handleStatus(
     ])) as Counts;
     // Reuse the existing small response-cache table. A storage failure must
     // not prevent status from returning or suppress a subsequent retry.
-    await cacheDb.prepare(
-      `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
-       ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`,
-    ).bind(COUNTS_KEY, JSON.stringify(counts), expiresAt).run().catch(() => {});
+    await writeD1Cache(db, COUNTS_KEY, JSON.stringify(counts), expiresAt);
   }
 
   const state = await db.prepare("SELECT key, value FROM indexer_state")

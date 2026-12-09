@@ -9,8 +9,10 @@ import { bearerAuth } from 'hono/bearer-auth';
 
 import { LOCK_TIMEOUT_SECONDS } from "./lib/constants";
 import { isBlockedScraper } from "./lib/crawlers";
+import { pruneExpiredD1Cache } from "./lib/d1-cache";
 import { fixScientificNotationStream } from "./lib/json";
 import { logError, logInfo } from "./lib/log";
+import { canonicalEdgeCacheUrl, isCacheableControl } from "./utils/cache";
 import { handleOhlc } from "./routes/ohlc";
 import { handleDispenseOhlc } from "./routes/dispense-ohlc";
 import { handleCombinedOhlc } from "./routes/combined-ohlc";
@@ -148,9 +150,7 @@ app.use('*', async (c, next) => {
   if (c.req.header('Upgrade') === 'websocket') return next();
 
   const cache = caches.default;
-  const cacheUrl = new URL(c.req.url);
-  cacheUrl.searchParams.set("__accounting", "2");
-  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
+  const cacheKey = new Request(canonicalEdgeCacheUrl(c.req.url), { method: 'GET' });
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
@@ -162,10 +162,9 @@ app.use('*', async (c, next) => {
   const res = c.res;
   if (!res.ok) return;
 
-  // Store only what asked to be stored — a route that omits cache-control is
-  // asking to stay fresh, and this must not invent a TTL on its behalf.
-  const control = res.headers.get('Cache-Control');
-  if (!control || !/max-age=\d+/.test(control)) return;
+  // Store only what explicitly asked for shared caching with a positive TTL —
+  // skip missing headers, `no-store`, `private`, and `max-age=0`.
+  if (!isCacheableControl(res.headers.get('Cache-Control'))) return;
 
   // clone() because a body reads once and the caller still needs it;
   // waitUntil so filling the cache never delays the response that filled it.
@@ -230,7 +229,7 @@ app.get('/dispenses/latest', (c) => handleDispensesLatest(c.req.raw, c.env.DB));
 // Same response shape as /ohlc/:pair, but priced in BTC — see dispense-ohlc.ts.
 app.get('/dispenses/ohlc/:asset', (c) => handleDispenseOhlc(c.req.raw, c.env.DB, c.req.param('asset')));
 app.get('/search', (c) => handleSearch(c.req.raw, c.env.DB));
-app.get('/analytics', (c) => handleAnalytics(c.req.raw, c.env.DB));
+app.get('/analytics', (c) => handleAnalytics(c.req.raw, c.env.DB, c.env.CP_API_BASE));
 app.get('/block', (c) => handleBlock(c.env.DB));
 app.get('/tags', (c) => handleTags(c.req.raw, c.env.DB));
 app.get('/tags/asset/:asset', (c) => handleAssetTags(c.req.raw, c.env.DB, c.req.param('asset')));
@@ -275,7 +274,7 @@ app.get('/coinmarketcap/orderbook/:marketPair', (c) =>
   handleCmcOrderbook(c.req.raw, c.env.DB, c.req.param('marketPair')));
 app.get('/coinmarketcap/trades/:marketPair', (c) =>
   handleCmcTrades(c.req.raw, c.env.DB, c.req.param('marketPair')));
-app.get('/defillama/volume', (c) => handleDefiLlamaVolume(c.req.raw, c.env.DB, c.executionCtx));
+app.get('/defillama/volume', (c) => handleDefiLlamaVolume(c.req.raw, c.env.DB));
 app.get('/catalog/pairs', (c) => handleCatalogPairs(c.req.raw, c.env.DB));
 app.get('/openapi.json', () =>
   Response.json(openapi, { headers: { 'Cache-Control': 'public, max-age=3600' } }));
@@ -582,6 +581,8 @@ async function scheduled(env: Env): Promise<void> {
             logError("LOW_QUALITY_SYNC_FAILED", { error })
           )
         );
+        await sweepGate("analytics_cache_pruned_at", 3600, () => pruneExpiredD1Cache(env.DB))
+          .catch((error) => logError("ANALYTICS_CACHE_PRUNE_FAILED", { error }));
         await syncNewAssets(env.DB, 2);
         await backfillMissingLongnames(env.DB, 10);
         break;

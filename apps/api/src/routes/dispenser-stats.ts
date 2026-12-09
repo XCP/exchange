@@ -1,4 +1,5 @@
 import { isValidAssetParam } from "../lib/crawlers";
+import { readD1Cache, writeD1Cache } from "../lib/d1-cache";
 import { cacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
 
@@ -16,17 +17,8 @@ async function getDispenserSummary(
   includeHidden: boolean
 ): Promise<DispenserSummary> {
   const cacheKey = `dispenser-stats/summary/v1/${includeHidden ? "1" : "0"}`;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const cacheDb =
-    typeof db.withSession === "function" ? db.withSession("first-primary") : db;
-  const hit = await cacheDb
-    .prepare(
-      `SELECT body, expires_at FROM analytics_response_cache WHERE cache_key = ?`
-    )
-    .bind(cacheKey)
-    .first<{ body: string; expires_at: number }>()
-    .catch(() => null);
-  if (hit && hit.expires_at > nowSec) {
+  const hit = await readD1Cache(db, cacheKey);
+  if (hit) {
     try {
       return JSON.parse(hit.body) as DispenserSummary;
     } catch {
@@ -34,6 +26,7 @@ async function getDispenserSummary(
     }
   }
 
+  const startedAt = Math.floor(Date.now() / 1000);
   const hiddenWhere = includeHidden ? "" : " WHERE hidden = 0";
   const dispHiddenWhere = includeHidden
     ? ""
@@ -60,14 +53,7 @@ async function getDispenserSummary(
     total_btc_volume: agg?.total_btc_volume ?? 0,
     unique_buyers: buyers?.unique_buyers ?? 0,
   };
-  await cacheDb
-    .prepare(
-      `INSERT INTO analytics_response_cache(cache_key, body, expires_at) VALUES (?, ?, ?)
-       ON CONFLICT(cache_key) DO UPDATE SET body=excluded.body, expires_at=excluded.expires_at`
-    )
-    .bind(cacheKey, JSON.stringify(summary), nowSec + SUMMARY_TTL_SECONDS)
-    .run()
-    .catch(() => {});
+  await writeD1Cache(db, cacheKey, JSON.stringify(summary), startedAt + SUMMARY_TTL_SECONDS);
   return summary;
 }
 
@@ -207,6 +193,6 @@ export async function handleDispenserStats(
   }
 
   return Response.json(row, {
-    headers: { "Cache-Control": "public, max-age=300" },
+    headers: { "Cache-Control": cacheControl(url, 300) },
   });
 }

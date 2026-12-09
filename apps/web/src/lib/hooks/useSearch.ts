@@ -1,5 +1,5 @@
-import { dexUrl } from '@/lib/api/client'
-import { useDexSWR } from '@/lib/api/use-dex-swr'
+import useSWR from 'swr'
+import { dexUrl, fetcher } from '@/lib/api/client'
 
 export interface SearchPairResult {
   pair: string
@@ -56,8 +56,9 @@ const EMPTY: SearchResponse = { pairs: [], dispensers: [], pools: [], assets: []
 export function useSearch(query: string, category?: string) {
   const params = new URLSearchParams({ q: query })
   if (category && category !== 'all') params.set('category', category)
-  const { data, isLoading } = useDexSWR<SearchResponse>(
+  const { data, isLoading } = useSWR<SearchResponse>(
     query.length >= 2 ? dexUrl(`/search?${params.toString()}`) : null,
+    fetcher,
     { dedupingInterval: 300, keepPreviousData: true },
   )
 
