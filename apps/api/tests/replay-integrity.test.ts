@@ -218,6 +218,103 @@ test("a dropped event-page body resumes the same cursor without restarting sync 
   } finally { globalThis.fetch = original; h.sqlite.close(); }
 });
 
+test("422 response_too_large shrinks block event page size without dropping events or stalling the indexer", async () => {
+  const h = fixture();
+  h.sqlite.exec("INSERT OR REPLACE INTO indexer_state VALUES('indexer_mode','FOLLOWING')");
+  await h.db.batch(checkpointStatements(h.db, block(1)));
+  const original = globalThis.fetch;
+  const attempts: { cursor: string | null; limit: number; verbose: string | null }[] = [];
+  const allEvents = [
+    { event: "ENHANCED_SEND", event_index: 101, tx_hash: "huge1", block_index: 2,
+      params: { status: "valid", asset: "A_HUGE", source: "alice", destination: "bob", quantity: 1, tx_hash: "huge1" } },
+    { event: "ENHANCED_SEND", event_index: 102, tx_hash: "small2", block_index: 2,
+      params: { status: "valid", asset: "XCP", source: "alice", destination: "bob", quantity: 5, tx_hash: "small2" } },
+  ];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/last")) return Response.json({ result: block(2) });
+    if (url.pathname.endsWith("/events")) {
+      const cursor = url.searchParams.get("cursor");
+      const limit = Number(url.searchParams.get("limit"));
+      const verbose = url.searchParams.get("verbose");
+      attempts.push({ cursor, limit, verbose });
+      // Simulate a 7.9 MiB first event that exceeds Core's 8 MiB response cap whenever limit > 1.
+      if (!cursor && limit > 1) {
+        return Response.json({ error: "response_too_large", message: "Request a smaller page.", limit_bytes: 8388608 }, { status: 422 });
+      }
+      const start = cursor ? 1 : 0;
+      const slice = allEvents.slice(start, start + limit);
+      const next = start + slice.length < allEvents.length ? 102 : null;
+      return Response.json({ result: slice, next_cursor: next });
+    }
+    return Response.json({ result: block(Number(url.pathname.split("/")[2])) });
+  };
+  try {
+    const res = await syncBlocks(h.db, "https://core.test", 10);
+    assert.equal(res.last_block, 2);
+    assert.equal(res.sends_inserted, 2);
+    same(attempts.map(a => `${a.cursor ?? "start"}:${a.limit}:${a.verbose}`), [
+      "start:100:true", "start:50:true", "start:25:true", "start:12:true",
+      "start:6:true", "start:3:true", "start:1:true", "102:2:true",
+    ]);
+    same(h.sqlite.prepare("SELECT COUNT(*) n FROM sends").get(), { n: 2 });
+  } finally { globalThis.fetch = original; h.sqlite.close(); }
+});
+
+test("single event exceeding 8 MiB at limit=1&verbose=true falls back to verbose=false", async () => {
+  const h = fixture();
+  h.sqlite.exec("INSERT OR REPLACE INTO indexer_state VALUES('indexer_mode','FOLLOWING')");
+  await h.db.batch(checkpointStatements(h.db, block(1)));
+  const original = globalThis.fetch;
+  const attempts: string[] = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/last")) return Response.json({ result: block(2) });
+    if (url.pathname.endsWith("/events")) {
+      const limit = Number(url.searchParams.get("limit"));
+      const verbose = url.searchParams.get("verbose");
+      attempts.push(`${limit}:${verbose}`);
+      if (verbose === "true") {
+        return Response.json({ error: "response_too_large", message: "Request a smaller page." }, { status: 422 });
+      }
+      return Response.json({
+        result: [{ event: "ENHANCED_SEND", event_index: 201, tx_hash: "giant1", block_index: 2,
+          params: { status: "valid", asset: "A_GIANT", source: "alice", destination: "bob", quantity: 1, tx_hash: "giant1" } }],
+        next_cursor: null,
+      });
+    }
+    return Response.json({ result: block(Number(url.pathname.split("/")[2])) });
+  };
+  try {
+    const res = await syncBlocks(h.db, "https://core.test", 10);
+    assert.equal(res.last_block, 2);
+    assert.equal(res.sends_inserted, 1);
+    assert.equal(attempts[attempts.length - 2], "1:true");
+    assert.equal(attempts[attempts.length - 1], "1:false");
+  } finally { globalThis.fetch = original; h.sqlite.close(); }
+});
+
+test("non-response_too_large 422 still fails the block instead of retrying or stripping verbose", async () => {
+  const h = fixture();
+  h.sqlite.exec("INSERT OR REPLACE INTO indexer_state VALUES('indexer_mode','FOLLOWING')");
+  await h.db.batch(checkpointStatements(h.db, block(1)));
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/last")) return Response.json({ result: block(2) });
+    if (url.pathname.endsWith("/events")) {
+      calls++;
+      return Response.json({ error: "invalid_cursor", message: "bad cursor" }, { status: 422 });
+    }
+    return Response.json({ result: block(Number(url.pathname.split("/")[2])) });
+  };
+  try {
+    await rejects(() => syncBlocks(h.db, "https://core.test", 10), "422");
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; h.sqlite.close(); }
+});
+
 test("persistent event transport failure stops after one retry and preserves the committed checkpoint", async () => {
   const h = fixture(); await h.db.batch(checkpointStatements(h.db, block(1)));
   h.sqlite.exec("INSERT OR REPLACE INTO indexer_state VALUES('indexer_mode','FOLLOWING')");

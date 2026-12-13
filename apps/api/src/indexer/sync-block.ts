@@ -213,15 +213,58 @@ interface BlockEventPage {
   next_cursor: number | null;
 }
 
-async function fetchBlockEventPage(url: URL, blockIndex: number): Promise<BlockEventPage> {
-  for (let attempt = 0; ; attempt++) {
+async function fetchBlockEventPage(
+  url: URL,
+  blockIndex: number
+): Promise<{ page: BlockEventPage; usedLimit: number }> {
+  const attemptUrl = new URL(url.toString());
+  let transportAttempts = 0;
+
+  while (true) {
     try {
-      const res = await fetch(freshCounterpartyUrl(url.toString()), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+      const res = await fetch(freshCounterpartyUrl(attemptUrl.toString()), {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      });
       if (!res.ok) {
+        if (res.status === 422) {
+          let problem: { error?: string; message?: string } | null = null;
+          try {
+            problem = await res.json<{ error?: string; message?: string }>();
+          } catch {
+            // Non-JSON 422 falls through to the standard error below.
+          }
+          if (problem?.error === "response_too_large") {
+            const currentLimit = Number(attemptUrl.searchParams.get("limit"));
+            if (Number.isSafeInteger(currentLimit) && currentLimit > 1) {
+              const nextLimit = Math.max(1, Math.floor(currentLimit / 2));
+              attemptUrl.searchParams.set("limit", String(nextLimit));
+              transportAttempts = 0;
+              logInfo("BLOCK_EVENT_PAGE_SHRUNK", {
+                block_index: blockIndex,
+                cursor: attemptUrl.searchParams.get("cursor"),
+                from_limit: currentLimit,
+                to_limit: nextLimit,
+              });
+              continue;
+            }
+            if (attemptUrl.searchParams.get("verbose") === "true") {
+              attemptUrl.searchParams.set("verbose", "false");
+              transportAttempts = 0;
+              logInfo("BLOCK_EVENT_VERBOSE_FALLBACK", {
+                block_index: blockIndex,
+                cursor: attemptUrl.searchParams.get("cursor"),
+              });
+              continue;
+            }
+          }
+          throw new Error(`Failed to fetch events for block ${blockIndex}: 422`);
+        }
         await discard(res);
         throw new Error(`Failed to fetch events for block ${blockIndex}: ${res.status}`);
       }
-      return await res.json();
+      const page = await res.json<BlockEventPage>();
+      const usedLimit = Number(attemptUrl.searchParams.get("limit")) || 100;
+      return { page, usedLimit };
     } catch (error) {
       // workerd can receive response headers and then lose the connection while
       // reading JSON. Retry this read-only page once, before any events or cursor
@@ -229,8 +272,12 @@ async function fetchBlockEventPage(url: URL, blockIndex: number): Promise<BlockE
       // HTTP throttling, invalid JSON and other application errors still fail.
       const transportFailure = error instanceof Error &&
         ["Network connection lost.", "fetch failed", "terminated"].includes(error.message);
-      if (attempt !== 0 || !transportFailure) throw error;
-      logInfo("BLOCK_EVENT_PAGE_RETRY", { block_index: blockIndex, cursor: url.searchParams.get("cursor") });
+      if (transportAttempts !== 0 || !transportFailure) throw error;
+      transportAttempts++;
+      logInfo("BLOCK_EVENT_PAGE_RETRY", {
+        block_index: blockIndex,
+        cursor: attemptUrl.searchParams.get("cursor"),
+      });
       await new Promise<void>(resolve => setTimeout(resolve, 250));
     }
   }
@@ -244,6 +291,7 @@ async function fetchBlockEvents(
   let cursor: string | null = null;
   const seenCursors = new Set<string>();
   let pages = 0;
+  let pageLimit = 100;
 
   // Paginate through all events in the block
   while (true) {
@@ -253,10 +301,10 @@ async function fetchBlockEvents(
     );
     url.searchParams.set("event_name", DEX_EVENTS);
     url.searchParams.set("verbose", "true");
-    url.searchParams.set("limit", "100");
+    url.searchParams.set("limit", String(pageLimit));
     if (cursor) url.searchParams.set("cursor", cursor);
 
-    const data = await fetchBlockEventPage(url, blockIndex);
+    const { page: data, usedLimit } = await fetchBlockEventPage(url, blockIndex);
 
     events.push(...data.result);
 
@@ -264,6 +312,10 @@ async function fetchBlockEvents(
     cursor = String(data.next_cursor);
     if (seenCursors.has(cursor)) throw new Error(`Repeated event cursor for block ${blockIndex}`);
     seenCursors.add(cursor);
+
+    // Ramp page size back up after a shrunken page so a single oversized
+    // event does not keep the rest of the block pinned at limit=1.
+    pageLimit = Math.min(100, Math.max(1, usedLimit * 2));
   }
 
   return events;
