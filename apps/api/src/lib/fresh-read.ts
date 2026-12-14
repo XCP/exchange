@@ -1,3 +1,5 @@
+import { observeProtocolHeaders, throwIfProtocolBlocking } from "./protocol-status";
+
 /** Core caches by URL across rollbacks. Its scalar arguments and verbose
  * enrichment use the first value; the second value only changes the cache key.
  * Keep pagination, limits and enrichment identical on every attempt. */
@@ -15,7 +17,9 @@ export async function readCounterpartyPage<T>(input: URL, init?: Pick<RequestIni
   const url = new URL(input);
   for (;;) {
     const response = await fetch(freshCounterpartyUrl(url.href), init);
+    observeProtocolHeaders(response);
     if (response.ok) return response.json<T>();
+    await throwIfProtocolBlocking(response);
     if (response.status !== 422) throw new Error(`CP API ${response.status}: ${await response.text()}`);
 
     const problem = await response.json<{ error?: string; message?: string }>();

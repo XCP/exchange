@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { handleStatus } from "../src/routes/status";
+import { observeProtocolHeaders, resetUpstreamProtocolStatus } from "../src/lib/protocol-status";
 
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
@@ -147,4 +148,35 @@ test("slow counter scans consume freshness rather than granting extra TTL", asyn
   assert.equal(response.headers.get("cache-control"), "public, max-age=294");
   assert.equal((h.sqlite.prepare("SELECT expires_at FROM analytics_response_cache").get() as { expires_at: number }).expires_at, 1300);
   h.sqlite.close();
+});
+
+test("status exposes upstream_protocol as null until observed, then reports latest observation", async () => {
+  resetUpstreamProtocolStatus();
+  const h = fixture();
+  try {
+    const before = await (await handleStatus(h.db, () => 1000)).json() as { upstream_protocol: unknown };
+    assert.equal(before.upstream_protocol, null);
+
+    observeProtocolHeaders(
+      new Response(null, {
+        status: 200,
+        headers: {
+          "X-COUNTERPARTY-PROTOCOL-STATUS": "upgrade_pending",
+          "X-COUNTERPARTY-REQUIRED-VERSION": "11.7.0",
+        },
+      }),
+      () => new Date("2026-12-14T00:00:00.000Z")
+    );
+    const after = await (await handleStatus(h.db, () => 1001)).json() as {
+      upstream_protocol: { status: string; requiredVersion: string | null; observedAt: string } | null;
+    };
+    assert.deepEqual(after.upstream_protocol, {
+      status: "upgrade_pending",
+      requiredVersion: "11.7.0",
+      observedAt: "2026-12-14T00:00:00.000Z",
+    });
+  } finally {
+    resetUpstreamProtocolStatus();
+    h.sqlite.close();
+  }
 });

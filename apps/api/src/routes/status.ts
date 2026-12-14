@@ -1,4 +1,5 @@
 import { readD1Cache, writeD1Cache } from "../lib/d1-cache";
+import { getUpstreamProtocolStatus } from "../lib/protocol-status";
 
 const COUNTS_TTL_SECONDS = 300;
 const COUNTS_KEY = "status/counts/v1";
@@ -68,6 +69,7 @@ export async function handleStatus(
     indexer_age_seconds: age,
     ...counts,
     indexer,
+    upstream_protocol: getUpstreamProtocolStatus(),
   }, { headers: {
     "Cache-Control": `public, max-age=${Math.max(0, Math.min(COUNTS_TTL_SECONDS, expiresAt - now()))}`,
     "X-Status-Counts-Cache": cachedCounts ? "HIT" : "MISS",

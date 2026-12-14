@@ -1,4 +1,6 @@
 import { freshCounterpartyUrl } from "../lib/fresh-read";
+import { discard } from "../lib/net";
+import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol-status";
 import { normalizeOrderMatch, NormalizedTrade, normalizeDispensePrice, normalizeDispenser, normalizePoolMatch, buildDispenserUpsertStmt } from "./normalize";
 import { fetchOrderMatches, fetchDispenses, fetchDispensers } from "../lib/counterparty";
 import { API_TIMEOUT_MS } from "../lib/constants";
@@ -128,7 +130,10 @@ export async function backfillTrades(
     probeUrl.searchParams.set("status", "completed");
     probeUrl.searchParams.set("limit", "1");
     const probeRes = await fetch(freshCounterpartyUrl(probeUrl.toString()), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    observeProtocolHeaders(probeRes);
     if (!probeRes.ok) {
+      await throwIfProtocolBlocking(probeRes);
+      await discard(probeRes);
       throw new Error(`Counterparty API probe error: ${probeRes.status} ${probeRes.statusText}`);
     }
     const probeData: { result_count: number } = await probeRes.json();
@@ -243,7 +248,10 @@ export async function backfillDispenses(
     const probeUrl = new URL(`${apiBase}/dispenses`);
     probeUrl.searchParams.set("limit", "1");
     const probeRes = await fetch(freshCounterpartyUrl(probeUrl.toString()), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    observeProtocolHeaders(probeRes);
     if (!probeRes.ok) {
+      await throwIfProtocolBlocking(probeRes);
+      await discard(probeRes);
       throw new Error(`Counterparty API probe error: ${probeRes.status} ${probeRes.statusText}`);
     }
     const probeData: { result_count: number } = await probeRes.json();
@@ -354,7 +362,10 @@ export async function backfillDispensers(
     const probeUrl = new URL(`${apiBase}/dispensers`);
     probeUrl.searchParams.set("limit", "1");
     const probeRes = await fetch(freshCounterpartyUrl(probeUrl.toString()), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    observeProtocolHeaders(probeRes);
     if (!probeRes.ok) {
+      await throwIfProtocolBlocking(probeRes);
+      await discard(probeRes);
       throw new Error(`Counterparty API probe error: ${probeRes.status} ${probeRes.statusText}`);
     }
     const probeData: { result_count: number } = await probeRes.json();

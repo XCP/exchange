@@ -1,5 +1,6 @@
 import { cacheControl } from "../utils/cache";
 import { discard } from "../lib/net";
+import { observeProtocolHeaders } from "../lib/protocol-status";
 import { parseLimit } from "../utils/params";
 
 const MEMPOOL_SNAPSHOT_TTL_SECONDS = 10;
@@ -149,6 +150,7 @@ async function fetchMempoolSnapshot(
     const res = await fetch(`${env.CP_API_BASE}/mempool/events?limit=500`, {
       signal: AbortSignal.timeout(6000),
     });
+    observeProtocolHeaders(res);
     if (!res.ok) {
       await discard(res);
       throw new Error(`upstream ${res.status}`);

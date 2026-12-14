@@ -1,6 +1,7 @@
 import { API_TIMEOUT_MS } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
 import { discard } from "../lib/net";
+import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol-status";
 import { logError } from "../lib/log";
 import { isValidBitcoinAddress } from "../utils/params";
 
@@ -49,7 +50,9 @@ async function fetchBalances(
     const res = await fetch(url.toString(), {
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
+    observeProtocolHeaders(res);
     if (!res.ok) {
+      await throwIfProtocolBlocking(res);
       await discard(res);
       throw new Error(`Counterparty API error: ${res.status}`);
     }

@@ -12,6 +12,7 @@ import { isBlockedScraper } from "./lib/crawlers";
 import { pruneExpiredD1Cache } from "./lib/d1-cache";
 import { fixScientificNotationStream } from "./lib/json";
 import { logError, logInfo } from "./lib/log";
+import { CounterpartyProtocolError } from "./lib/protocol-status";
 import { canonicalEdgeCacheUrl, isCacheableControl } from "./utils/cache";
 import { handleOhlc } from "./routes/ohlc";
 import { handleDispenseOhlc } from "./routes/dispense-ohlc";
@@ -90,6 +91,23 @@ app.use('*', async (c, next) => {
 });
 
 app.onError((error, c) => {
+  if (error instanceof CounterpartyProtocolError) {
+    logError('COUNTERPARTY_PROTOCOL_BLOCKED', {
+      path: new URL(c.req.url).pathname,
+      protocol_status: error.protocolStatus,
+      required_version: error.requiredVersion,
+      error,
+    });
+    return c.json(
+      {
+        error: error.message,
+        protocol_status: error.protocolStatus,
+        required_version: error.requiredVersion,
+      },
+      503,
+      { 'Cache-Control': 'no-store' }
+    );
+  }
   if (error instanceof Error && /D1 DB is overloaded/i.test(error.message)) {
     logError('D1_OVERLOADED', { path: new URL(c.req.url).pathname, error });
     return c.json(
@@ -586,6 +604,12 @@ async function scheduled(env: Env): Promise<void> {
           } catch (error) {
             logError("CRON_SYNC_BLOCKS_FAILED", {
               error: error instanceof Error ? error.message : String(error),
+              ...(error instanceof CounterpartyProtocolError
+                ? {
+                    protocol_status: error.protocolStatus,
+                    required_version: error.requiredVersion,
+                  }
+                : {}),
             });
             break;
           }

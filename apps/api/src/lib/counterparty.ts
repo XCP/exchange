@@ -1,5 +1,23 @@
 import { freshCounterpartyUrl } from "./fresh-read";
 import { API_TIMEOUT_MS } from "./constants";
+import {
+  CounterpartyProtocolError,
+  getUpstreamProtocolStatus,
+  isProtocolBlockingResponse,
+  observeProtocolHeaders,
+  throwIfProtocolBlocking,
+  type CounterpartyProtocolStatus,
+  type UpstreamProtocolObservation,
+} from "./protocol-status";
+
+export {
+  CounterpartyProtocolError,
+  getUpstreamProtocolStatus,
+  isProtocolBlockingResponse,
+  observeProtocolHeaders,
+  type CounterpartyProtocolStatus,
+  type UpstreamProtocolObservation,
+};
 
 /** The longest we will wait on a node that asked us to come back later. */
 const MAX_RETRY_DELAY_MS = 10_000;
@@ -11,7 +29,12 @@ async function fetchWithRetry(
 ): Promise<Response> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     const res = await fetch(freshCounterpartyUrl(url), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    observeProtocolHeaders(res);
     if (res.ok) return res;
+
+    // A protocol-compatibility 503 (incompatible/unknown) will not clear on
+    // immediate retry; cancel the body and fail fast so we do not burn slots.
+    await throwIfProtocolBlocking(res);
 
     // 429 is the one status this loop used to treat as fatal, which is exactly
     // backwards: it is the node asking to be retried, and it is what a public
@@ -195,7 +218,8 @@ export async function fetchOrderByHash(
     const res = await fetchWithRetry(`${apiBase}/orders/${txHash}?verbose=true`);
     const data: { result: Order } = await res.json();
     return data.result ?? null;
-  } catch {
+  } catch (error) {
+    if (error instanceof CounterpartyProtocolError) throw error;
     return null;
   }
 }

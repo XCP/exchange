@@ -37,6 +37,7 @@ import {
   type PendingPoolBalances,
 } from "./pool-accounting";
 import { discard } from "../lib/net";
+import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol-status";
 
 // Event types we care about for DEX indexing
 const DEX_EVENTS = [
@@ -183,7 +184,9 @@ async function fetchCurrentBlock(
   apiBase: string
 ): Promise<BlockCheckpoint> {
   const res = await fetch(freshCounterpartyUrl(`${apiBase}/blocks/last`), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+  observeProtocolHeaders(res);
   if (!res.ok) {
+    await throwIfProtocolBlocking(res);
     await discard(res);
     throw new Error(`Failed to fetch last block: ${res.status}`);
   }
@@ -198,7 +201,9 @@ async function fetchBlockInfo(
   blockIndex: number
 ): Promise<BlockCheckpoint & { previous_block_hash: string }> {
   const res = await fetch(freshCounterpartyUrl(`${apiBase}/blocks/${blockIndex}`), { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+  observeProtocolHeaders(res);
   if (!res.ok) {
+    await throwIfProtocolBlocking(res);
     await discard(res);
     throw new Error(`Failed to fetch block ${blockIndex}: ${res.status}`);
   }
@@ -225,7 +230,9 @@ async function fetchBlockEventPage(
       const res = await fetch(freshCounterpartyUrl(attemptUrl.toString()), {
         signal: AbortSignal.timeout(API_TIMEOUT_MS),
       });
+      observeProtocolHeaders(res);
       if (!res.ok) {
+        await throwIfProtocolBlocking(res);
         if (res.status === 422) {
           let problem: { error?: string; message?: string } | null = null;
           try {

@@ -1,5 +1,6 @@
 import { API_TIMEOUT_MS } from "../lib/constants";
 import { discard } from "../lib/net";
+import { observeProtocolHeaders } from "../lib/protocol-status";
 import { cacheControl } from "../utils/cache";
 import { cachedAnalytics } from "../lib/analytics-cache";
 
@@ -11,6 +12,7 @@ async function fetchCounterpartyCount(url: string): Promise<number | null> {
       cf: { cacheTtl: 21600 },
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
+    observeProtocolHeaders(res);
     if (!res.ok) {
       await discard(res);
       return null;

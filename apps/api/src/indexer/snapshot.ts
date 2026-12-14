@@ -9,6 +9,7 @@ import { updateOrderBookStats } from "./stats";
 import { upsertDispenserAggregates } from "./dispenser-stats";
 import { setState, deleteState } from "./state";
 import { discard } from "../lib/net";
+import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol-status";
 import { logError } from "../lib/log";
 
 interface OrderSnapshotAnchor {
@@ -23,7 +24,9 @@ async function orderSnapshotAnchor(apiBase: string): Promise<OrderSnapshotAnchor
   const response = await fetch(freshCounterpartyUrl(`${apiBase}/blocks/last`), {
     signal: AbortSignal.timeout(API_TIMEOUT_MS),
   });
+  observeProtocolHeaders(response);
   if (!response.ok) {
+    await throwIfProtocolBlocking(response);
     await discard(response);
     throw new Error(`Order snapshot anchor failed: ${response.status}`);
   }
