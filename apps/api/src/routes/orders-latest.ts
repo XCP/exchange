@@ -148,11 +148,51 @@ export async function handleOrdersLatest(
   // away. The explore page does page and still needs it, so the exact count
   // stays the default and the caller that does not want it says so.
   const wantTotal = url.searchParams.get("count") !== "0";
+  const canUseStatusCounts =
+    !asset && !baseAsset && !quoteAsset && !source && side !== "buy" && side !== "sell" && !tag;
 
   let dataResult: D1Result;
   let total: number | null = null;
 
-  if (wantTotal) {
+  if (wantTotal && canUseStatusCounts) {
+    const summaryStmt = status
+      ? db
+          .prepare(`SELECT total_count, hidden_count FROM order_status_counts WHERE status = ?`)
+          .bind(status)
+      : db.prepare(
+          `SELECT COALESCE(SUM(total_count), 0) AS total_count,
+                  COALESCE(SUM(hidden_count), 0) AS hidden_count,
+                  COUNT(*) AS status_rows
+           FROM order_status_counts
+           WHERE status != 'invalid'`
+        );
+    try {
+      const [data, summary] = await db.batch([dataStmt, summaryStmt]);
+      dataResult = data;
+      const row = summary.results[0] as
+        | { total_count: number; hidden_count: number; status_rows?: number }
+        | undefined;
+      const hasSummary = status ? row !== undefined : (row?.status_rows ?? 0) > 0;
+      if (hasSummary && row) {
+        total = includeHidden ? row.total_count : Math.max(0, row.total_count - row.hidden_count);
+      } else if (dataResult.results.length === 0) {
+        total = 0;
+      } else {
+        const countStmt = binds.length > 0
+          ? db.prepare(countQuery).bind(...binds)
+          : db.prepare(countQuery);
+        const countResult = await countStmt.first<{ total: number }>();
+        total = countResult?.total ?? 0;
+      }
+    } catch {
+      const countStmt = binds.length > 0
+        ? db.prepare(countQuery).bind(...binds)
+        : db.prepare(countQuery);
+      const [data, countResult] = await db.batch([dataStmt, countStmt]);
+      dataResult = data;
+      total = (countResult.results[0] as { total: number })?.total ?? 0;
+    }
+  } else if (wantTotal) {
     const countStmt = binds.length > 0
       ? db.prepare(countQuery).bind(...binds)
       : db.prepare(countQuery);
