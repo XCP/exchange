@@ -1,5 +1,5 @@
 name = "xcpdex"
-main = ".open-next/worker.js"
+main = "worker.mjs"
 compatibility_date = "2026-09-08"
 compatibility_flags = ["nodejs_compat"]
 upload_source_maps = true
@@ -43,7 +43,7 @@ service = "xcp-api"
 [[r2_buckets]]
 binding = "NEXT_INC_CACHE_R2_BUCKET"
 bucket_name = "xcpdex-inc-cache"
-# LIFECYCLE: objects expire after 30 days, set 2026-08-17 via
+# LIFECYCLE: objects expire after 7 days (tightened from 30d).
 #   wrangler r2 bucket lifecycle add <bucket> expire-stale-isr "" --expire-days 30
 # Recorded here because it is NOT in code and nothing else would reveal it.
 # OpenNext only ever WRITES to this bucket -- there is no eviction, so one

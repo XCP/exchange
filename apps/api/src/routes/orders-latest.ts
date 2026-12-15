@@ -113,7 +113,7 @@ export async function handleOrdersLatest(
     } else {
       return Response.json(
         { orders: [], total: 0, limit, offset },
-        { headers: { "Cache-Control": cacheControl(url, 30) } }
+        { headers: { "Cache-Control": cacheControl(url, 60) } }
       );
     }
   }
@@ -165,6 +165,6 @@ export async function handleOrdersLatest(
 
   return Response.json(
     { orders: dataResult.results, total, limit, offset },
-    { headers: { "Cache-Control": cacheControl(url, 30) } }
+    { headers: { "Cache-Control": cacheControl(url, 60) } }
   );
 }

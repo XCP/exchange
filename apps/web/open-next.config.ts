@@ -1,25 +1,45 @@
 import { defineCloudflareConfig } from "@opennextjs/cloudflare";
 import r2IncrementalCache from "@opennextjs/cloudflare/overrides/incremental-cache/r2-incremental-cache";
+import { withRegionalCache } from "@opennextjs/cloudflare/overrides/incremental-cache/regional-cache";
+import type {
+  CacheEntryType,
+  CacheValue,
+  IncrementalCache,
+  WithLastModified,
+} from "@opennextjs/aws/types/overrides.js";
 
 /**
- * R2-backed incremental cache.
+ * R2-backed incremental cache fronted by the colo's regional Cache API.
  *
- * Without an `incrementalCache` override the adapter resolves to a "dummy"
- * cache and nothing persists: every `export const revalidate` is silently
- * ignored and each request re-runs the full render cold. This config was
- * `defineCloudflareConfig({})` until 2026-08-16, and the symptom was visible
- * from outside — three consecutive requests to the same URL:
- *
- *   xcpdex.com   MISS  MISS  MISS     <- nothing was ever stored
- *   xcp.io       HIT   HIT   HIT      <- explorer, configured
- *   xcp.fun      STALE STALE STALE    <- launchpad, configured
- *
- * `MISS` on every request to one URL is the dummy-cache signature: there is
- * no stored render to serve, so the next request starts over.
- *
- * The binding name `NEXT_INC_CACHE_R2_BUCKET` in wrangler.toml is fixed by
- * this override — renaming it turns caching back off silently.
+ * - Skips R2 for Next's data cache (`cacheType === "fetch"`): server fetches
+ *   already cache via `caches.default` / upstream headers for $0, and writing
+ *   per-asset `.fetch` blobs to R2 accounted for ~875K Class A PutObject ops/mo.
+ * - Reports young on-demand ISR renders as fresh on cold isolates using the
+ *   stored `value.revalidate` so cold isolates don't fall back to 1s staleness.
  */
+const store = withRegionalCache(r2IncrementalCache, { mode: "short-lived" });
+
+const incrementalCache: IncrementalCache = {
+  name: r2IncrementalCache.name,
+  async get<CacheType extends CacheEntryType = "cache">(
+    key: string,
+    cacheType?: CacheType,
+  ): Promise<WithLastModified<CacheValue<CacheType>> | null> {
+    if (cacheType === "fetch") return null;
+    const entry = await store.get(key, cacheType);
+    if (!entry?.value || entry.lastModified === undefined) return entry;
+    const revalidate = entry.value.revalidate;
+    if (typeof revalidate !== "number" || revalidate <= 0) return entry;
+    const now = Date.now();
+    return now - entry.lastModified < revalidate * 1000 ? { ...entry, lastModified: now } : entry;
+  },
+  set: async (key, value, cacheType) => {
+    if (cacheType === "fetch") return;
+    await store.set(key, value, cacheType);
+  },
+  delete: (key) => store.delete(key),
+};
+
 export default defineCloudflareConfig({
-  incrementalCache: r2IncrementalCache,
+  incrementalCache,
 });
