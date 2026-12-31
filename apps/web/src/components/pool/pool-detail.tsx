@@ -125,7 +125,7 @@ function Yours({ position: p, worth }: { position: PoolAddressPosition; worth: (
 function Owners({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSummary; supply: number }) {
   const { quantity } = useDisplayPreferences()
   const [shown, more] = useStretch(holders, 10)
-  if (!holders.length) return <Empty>No owners to show.</Empty>
+  if (!holders.length) return <Empty>No owners</Empty>
   return (
     <>
       <ul className="tabular-nums">

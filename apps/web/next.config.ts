@@ -30,6 +30,8 @@ const nextConfig: NextConfig = {
       // URL so a share carries the side. Buying is the common case.
       // The browse surfaces live under one Explore tab set. Exact paths only
       // — /pool/:lp_asset is a detail page and stays where it is.
+      // A collection used to be a query on the list; it has a page of its own now.
+      { source: '/explore/:list(orders|dispensers)', has: [{ type: 'query', key: 'v', value: '(?<collection>[\\w-]+)' }], destination: '/explore/:list/:collection', permanent: false },
       { source: '/trade', destination: '/explore/orders', permanent: true },
       { source: '/dispensers', destination: '/explore/dispensers', permanent: true },
       { source: '/pool', destination: '/explore/pools', permanent: true },
@@ -46,10 +48,10 @@ const nextConfig: NextConfig = {
       { source: '/stats', destination: '/', permanent: false },
       { source: '/deals', destination: '/explore/dispensers', permanent: false },
       { source: '/mempool', destination: '/#mempool', permanent: false },
-      { source: '/positions', destination: '/portfolio?tab=pools', permanent: false },
-      { source: '/launches', destination: '/explore/pools?tab=launches', permanent: false },
-      { source: '/explore/fairminters', destination: '/explore/pools?tab=launches', permanent: false },
-      { source: '/explore/launches', destination: '/explore/pools?tab=launches', permanent: false },
+      { source: '/positions', destination: '/portfolio#pools', permanent: false },
+      { source: '/launches', destination: '/explore/pools#launches', permanent: false },
+      { source: '/explore/fairminters', destination: '/explore/pools#launches', permanent: false },
+      { source: '/explore/launches', destination: '/explore/pools#launches', permanent: false },
       // Nothing is called "dispense" any more: the two sides of it are /buy
       // and /sell, and the inventory is a browse surface. Bare goes to the
       // inventory; naming an asset is an intent to buy from one.

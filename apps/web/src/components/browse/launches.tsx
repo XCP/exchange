@@ -13,9 +13,9 @@ type Phase = keyof typeof PHASES
 export function Launches() {
   const { launches, isLoading, error } = useLaunches()
   if (isLoading) return <Waiting rows={12} />
-  if (error) return <Empty>Could not reach xcp.fun just now.</Empty>
+  if (error) return <Empty>Could not reach xcp.fun</Empty>
   const groups = (Object.keys(PHASES) as Phase[]).map((phase) => ({ phase, items: launches.filter((l) => l.phase === phase).sort((a, b) => b.minters - a.minters) })).filter((g) => g.items.length)
-  if (!groups.length) return <Empty>Nothing is launching right now.</Empty>
+  if (!groups.length) return <Empty>No launches</Empty>
   return (
     <div className="space-y-5">
       <p className="max-w-2xl px-2 pt-2 text-pretty text-zinc-400">A launch that sells out to at least {XCP69_MIN_MINTERS} people becomes a pool here, with its liquidity locked in for good. Minting happens on xcp.fun.</p>

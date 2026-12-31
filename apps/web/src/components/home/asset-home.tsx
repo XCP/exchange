@@ -1,12 +1,12 @@
 'use client'
 
 import { Suspense } from 'react'
+import { AssetHistory } from '@/components/home/asset-history'
 import { DepthCard } from '@/components/home/depth-card'
 import { FromLink } from '@/components/home/from-link'
 import { HoldersCard } from '@/components/home/holders-card'
 import { Hero } from '@/components/home/hero'
 import { LiveActivity } from '@/components/home/live-table'
-import { SalesChart } from '@/components/home/sales-chart'
 import { SellWall } from '@/components/home/sell-wall'
 import { SetStrip } from '@/components/home/set-strip'
 import { HomeTradeProvider } from '@/components/home/trade-state'
@@ -38,7 +38,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
           <LiveActivity
             asset={asset}
-            above={<SalesChart asset={asset} />}
+            above={<AssetHistory asset={asset} />}
             // The chart that goes with the open list, or the asset's other one, and who has it. A quiet asset has only the second.
             beside={(tab) => {
               const market = wall && (tab === 'Dispensers' || !pool) ? <SellWall assets={[asset]} /> : pool && <DepthCard asset={asset} label={label} />

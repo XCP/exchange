@@ -1,12 +1,13 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
 import { MAIN_BUTTON, PageShell } from '@/components/browse/page-shell'
 import { YourPools } from '@/components/browse/your-pools'
 import { OwnOffers, PANEL, TabRow } from '@/components/home/live-table'
 import { PortfolioActivity } from '@/components/portfolio/portfolio-activity'
 import { PortfolioBalances } from '@/components/portfolio/portfolio-balances'
 import { PortfolioUtxos } from '@/components/portfolio/portfolio-utxos'
-import { useAddressQuery } from '@/lib/address-query'
+import { usePageState } from '@/lib/page-state'
 import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { formatAddress } from '@/utils/format-address'
@@ -19,7 +20,8 @@ const TABS = [
 /** Everything one wallet has here: what it holds, what it has on offer, and what it has done. */
 export function Portfolio() {
   const { status, address: connected } = useWallet()
-  const [query, set] = useAddressQuery()
+  const [view, set] = usePageState()
+  const query = useSearchParams()
   const wallet = useConnectFlow()
   // While building, `?peek=` shows any address's page without its wallet. Production builds drop this.
   const peek = process.env.NODE_ENV === 'development' ? query.get('peek') : null
@@ -32,7 +34,7 @@ export function Portfolio() {
       </PageShell>
     )
   }
-  const tab = TABS.find((t) => t.id === query.get('tab'))?.id ?? TABS[0].id
+  const tab = TABS.find((t) => t.id === view.tab)?.id ?? TABS[0].id
   return (
     <PageShell title="Portfolio" lead={<a href={`https://www.xcp.io/address/${address}`} target="_blank" rel="noopener noreferrer" title={address} className="underline-offset-4 hover:text-zinc-100 hover:underline">{formatAddress(address)}</a>}>
       <section aria-label="Portfolio" className={`min-h-96 ${PANEL}`}>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { AssetArt } from '@/components/home/live-table'
-import { Empty, Waiting } from '@/components/list-parts'
+import { Empty, MORE_BUTTON, Waiting } from '@/components/list-parts'
 import { useUsdPer } from '@/components/home/use-pick'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useAddressPools, type AddressPoolSummary } from '@/lib/hooks/usePools'
@@ -11,7 +11,7 @@ import { useAddressPools, type AddressPoolSummary } from '@/lib/hooks/usePools'
 export function YourPools({ address }: { address: string }) {
   const { pools, isLoading, error } = useAddressPools(address)
   if (isLoading && !pools.length) return <Waiting rows={2} />
-  if (!pools.length) return <Empty>{error ? 'Could not load these just now.' : 'Nothing in any pool yet. Adding both sides of a pair earns a share of the fee on every trade through it.'}</Empty>
+  if (!pools.length) return error ? <Empty>Could not load your pools</Empty> : <Empty action={<Link href="/liquidity/deposit" className={MORE_BUTTON}>Add liquidity</Link>}>No pools yet</Empty>
   return <ul className="space-y-2">{pools.map((p) => <Share key={p.lp_asset} pool={p} />)}</ul>
 }
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -13,6 +13,7 @@ import { useToPick, useUsdPer } from '@/components/home/use-pick'
 import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
 import { useAssetPoolVenue, type PoolVenue } from '@/lib/hooks/useAssetPoolVenue'
+import { useAssetActivity } from '@/lib/hooks/useAssetActivity'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import type { AssetTrade } from '@/lib/hooks/useAssetTrades'
 import { useAssetSummary } from '@/lib/hooks/useAssetSummary'
@@ -33,6 +34,7 @@ import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import type { Expected } from '@/lib/expected-match'
 import { isPool, poolLadder } from '@/lib/pool-offers'
 import { orderBook } from '@/lib/order-book'
+import { planFromLink } from '@/lib/trade-link'
 import { repeatTrade } from '@/lib/trade-plan'
 import { canTake } from '@/lib/tx-details'
 import { XCP_IMG_BASE } from '@/utils/constants'
@@ -60,7 +62,7 @@ const XCP_TABS: readonly Tab[] = ['Dispensers', 'Mempool']
 /** Where each feed carries on, in every currency. */
 const MORE: Partial<Record<Tab, { label: string; href: string }>> = {
   Orders: { label: 'All orders', href: '/explore/orders' },
-  Matches: { label: 'All matches', href: '/explore/orders?tab=matches' },
+  Matches: { label: 'All matches', href: '/explore/orders#matches' },
   Dispensers: { label: 'All dispensers', href: '/explore/dispensers' },
   Pool: { label: 'All pools', href: '/explore/pools' },
 }
@@ -150,12 +152,15 @@ function useFirstTab(asset: string | undefined, usual: Tab): Tab | null {
   const orders = useLatestOrders('open', { baseAsset: asset, includeTotal: false })
   const dispensers = useDispensersLatest({ asset, status: 'open', includeTotal: false }, asset ? 200 : 40)
   const pool = useAssetPoolVenue(asset && asset !== 'XCP' ? asset : null)
+  const past = useAssetActivity(asset)
   const { entries } = useTradingMempool()
   const height = useLatestBlock()?.height ?? null
   if (!asset || usual !== 'Orders') return usual
   if (pool.preferred || openOrders(orders.orders, height).length > 0 || entries.some((e) => e.kind === 'order' && (e.give_asset === asset || e.get_asset === asset))) return usual
-  if (orders.isLoading || dispensers.isLoading || pool.isLoading) return null
-  return openDispensers(dispensers.dispensers).length > 0 ? 'Dispensers' : usual
+  if (orders.isLoading || dispensers.isLoading || pool.isLoading || past.isLoading) return null
+  if (openDispensers(dispensers.dispensers).length > 0) return 'Dispensers'
+  // With nothing open anywhere, the list with a past beats an empty one.
+  return !past.days.some((d) => d.orders_placed) && past.days.some((d) => d.dispensers_created || d.dispenses) ? 'Dispensers' : usual
 }
 
 /** A feed's settled rows under whatever of its kind is still waiting. */
@@ -206,7 +211,16 @@ function Orders() {
   const only = useContext(Only)
   const { rows, isLoading } = useOrderRows()
   const all = useWithPending('order', rows, TAPE_ROWS + useContext(Extra))
-  return only ? <AssetOrders asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No open orders right now." amount="Left" />
+  return only ? <AssetOrders asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No open orders" amount="Left" />
+}
+
+/** Sets the form up for the first of its kind, from a list that has none. */
+function Start({ asset, way, side = 'buy', children }: { asset: string; way: 'limit' | 'btc'; side?: 'buy' | 'sell'; children: ReactNode }) {
+  const trade = useHomeTrade()
+  const { info } = useAssetInfo(asset)
+  const plan = planFromLink(new URLSearchParams({ side, way }), asset, info?.asset_longname ?? asset)
+  if (!trade || !plan) return null
+  return <button type="button" onClick={() => trade.use({ key: `start:${way}`, plan, summary: '' })} className={MORE_BUTTON}>{children}</button>
 }
 
 /** One asset's orders: what is open, then how the latest ones before that ended. */
@@ -224,11 +238,12 @@ function AssetOrders({ asset: only }: { asset: string }) {
   const venue = usePoolOf(only)
   const all = useWithPending('order', rows, 200)
   const divisible = useAssetInfo(only).info?.divisible
-  if (isLoading && !all.length) return <Waiting short rows={PAST_ROWS} />
+  if ((isLoading && !all.length) || past.isLoading) return <Waiting short rows={PAST_ROWS} />
+  if (!all.length && !ended.length && !venue) return <Empty action={<Start asset={only} way="limit">Place an order</Start>}>No orders yet</Empty>
   const wide = all.some(isWide) || ended.some(isWide)
-  const history = (
+  const history = ended.length > 0 && (
     <Past<LatestOrder>
-      title="Past orders" allTitle="Every order" what="orders" status="Status, placed" first={PAST_ROWS} rows={ended} past={past} empty="No past orders."
+      title="Past orders" allTitle="Every order" what="orders" status="Status, placed" first={PAST_ROWS} rows={ended} past={past} empty="None"
       path={path} field="orders" total={total} toRows={(o) => everyOrder(o, height)}
     />
   )
@@ -245,7 +260,7 @@ function AssetOrders({ asset: only }: { asset: string }) {
   }
   return (
     <Wide value={wide}><div className="space-y-5">
-      <Growing title="Open now" first={OPEN_ORDERS} rows={all} empty="No open orders right now." amount="Left" />
+      <Growing title="Open now" first={OPEN_ORDERS} rows={all} empty="None" amount="Left" />
       {history}
     </div></Wide>
   )
@@ -257,7 +272,7 @@ function Pool({ asset, venue }: { asset: string; venue: PoolVenue }) {
   return (
     <>
       <PoolFacts asset={asset} venue={venue} />
-      <div className="mt-2"><Growing first={TAPE_ROWS - 2} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="Nothing has gone through this pool yet." /></div>
+      <div className="mt-2"><Growing first={TAPE_ROWS - 2} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No trades yet" /></div>
     </>
   )
 }
@@ -265,7 +280,7 @@ function Pool({ asset, venue }: { asset: string; venue: PoolVenue }) {
 /** Everything that has gone through one pool, for the page about it. */
 export function PoolTape({ asset, lpAsset, against }: { asset: string; lpAsset: string; against: string }) {
   const { rows, isLoading } = usePoolRows(asset, { lp_asset: lpAsset, counter_asset: against })
-  return <Only value={asset}><Growing first={TAPE_ROWS} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="Nothing has gone through this pool yet." /></Only>
+  return <Only value={asset}><Growing first={TAPE_ROWS} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No trades yet" /></Only>
 }
 
 function useMatchRows() {
@@ -283,7 +298,7 @@ function Matches() {
   const only = useContext(Only)
   const { rows, isLoading } = useMatchRows()
   const all = useWithPending('match', rows, TAPE_ROWS + useContext(Extra))
-  return only ? <AssetMatches asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No matches to show right now." />
+  return only ? <AssetMatches asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No matches" />
 }
 
 function AssetMatches({ asset }: { asset: string }) {
@@ -296,7 +311,7 @@ function AssetMatches({ asset }: { asset: string }) {
     asset, label: asset, amount: t.amount, paid: { amount: t.price * t.amount, asset: t.quote_asset },
     trade: repeatTrade({ side: t.side, asset, quote: t.quote_asset }),
   }))
-  return <Past<AssetTrade> kind="match" what="matches" first={TAPE_ROWS} rows={useWithPending('match', toRows(past.items), Infinity)} past={past} empty="No matches yet." path={path} field="trades" total={total} toRows={toRows} />
+  return <Past<AssetTrade> kind="match" what="matches" first={TAPE_ROWS} rows={useWithPending('match', toRows(past.items), Infinity)} past={past} empty="No matches yet" path={path} field="trades" total={total} toRows={toRows} />
 }
 
 function useDispenserRows() {
@@ -330,18 +345,19 @@ function Dispensers() {
   const openRows = useWithPending('dispenser', open.rows, only ? Infinity : OPEN_ROWS + half)
   const soldRows = useWithPending('dispense', sold.rows, SOLD_ROWS + half)
   if ((open.isLoading && !openRows.length) || (sold.isLoading && !soldRows.length)) return <Waiting short={only != null} rows={only ? PAST_ROWS : TAPE_ROWS} />
+  if (only && !openRows.length && !soldRows.length) return <Empty action={<Start asset={only} way="btc" side="sell">Sell for BTC</Start>}>No dispensers yet</Empty>
   if (only) {
     return (
       <div className="space-y-5">
-        <Growing title="Open now" first={OPEN_ROWS} rows={openRows} empty="No open dispensers right now." amount="Left" worth="each" />
-        <PastSales asset={only} />
+        <Growing title="Open now" first={OPEN_ROWS} rows={openRows} empty="None" amount="Left" worth="each" />
+        {soldRows.length > 0 && <PastSales asset={only} />}
       </div>
     )
   }
   return (
     <div className="space-y-5">
-      <div><Feed title="Open now" rows={openRows} loading={false} empty="No open dispensers right now." amount="Left" worth="each" /></div>
-      <div><Feed title="Just sold" rows={soldRows} loading={false} empty="No sales to show right now." worth="each" /></div>
+      <div><Feed title="Open now" rows={openRows} loading={false} empty="None" amount="Left" worth="each" /></div>
+      <div><Feed title="Just sold" rows={soldRows} loading={false} empty="None" worth="each" /></div>
     </div>
   )
 }
@@ -353,7 +369,7 @@ function PastSales({ asset }: { asset: string }) {
   const total = useHistoryTotal(past.older || rows.length > SOLD_ROWS ? path : null)
   return (
     <Past<LatestDispense>
-      title="Past sales" kind="dispense" what="sales" first={SOLD_ROWS} rows={useWithPending('dispense', rows, Infinity)} past={past} empty="No dispenser has sold any yet." worth="each"
+      title="Past sales" kind="dispense" what="sales" first={SOLD_ROWS} rows={useWithPending('dispense', rows, Infinity)} past={past} empty="None" worth="each"
       path={path} field="dispenses" total={total} toRows={dispensePayments}
     />
   )
@@ -413,8 +429,8 @@ export function OwnOffers({ kind, address }: { kind: 'order' | 'dispenser'; addr
   return (
     <Whole value={address}>
       {kind === 'order'
-        ? <Paged<LatestOrder> {...list} what="open orders" field="orders" toRows={(o) => own(openOrders(o, height))} empty="No open orders." />
-        : <Paged<LatestDispenser> {...list} what="dispensers" field="dispensers" worth="each" toRows={(d) => own(openDispensers(d))} empty="No open dispensers." />}
+        ? <Paged<LatestOrder> {...list} what="open orders" field="orders" toRows={(o) => own(openOrders(o, height))} empty="No open orders" />
+        : <Paged<LatestDispenser> {...list} what="dispensers" field="dispensers" worth="each" toRows={(d) => own(openDispensers(d))} empty="No open dispensers" />}
     </Whole>
   )
 }
@@ -500,7 +516,7 @@ function Mempool() {
   const confirmed = settled.filter((r) => wanted(r) && !held.has(r.txHash)).slice(0, SPLIT_ROWS - Math.max(1, waiting.length))
   if (only) {
     // One asset's page can go weeks without a trade, so "just confirmed" there would be old news.
-    return isLoading ? <Waiting short rows={2} /> : <Feed rows={waiting} loading={false} empty={upstreamOk ? 'Nothing waiting for a block here. New trades in this asset show up within seconds.' : NO_NODE} />
+    return isLoading ? <Waiting short rows={2} /> : <Feed rows={waiting} loading={false} empty={upstreamOk ? 'Nothing pending' : NO_NODE} />
   }
   if (isLoading || (loading && !confirmed.length)) return <Waiting rows={TAPE_ROWS} />
   return (
@@ -510,10 +526,10 @@ function Mempool() {
           title="Waiting for a block"
           rows={waiting}
           loading={false}
-          empty={upstreamOk ? 'No trades waiting right now. New ones show up here within seconds.' : NO_NODE}
+          empty={upstreamOk ? 'None' : NO_NODE}
         />
       </div>
-      <div><Feed title="Just confirmed" rows={confirmed} loading={false} empty="No activity to show right now." /></div>
+      <div><Feed title="Just confirmed" rows={confirmed} loading={false} empty="None" /></div>
     </div>
   )
 }
@@ -562,7 +578,7 @@ export function MempoolStream({ limit }: { limit: number }) {
   return (
     <>
       {!upstreamOk && <p className="px-2 py-3 text-amber-300">Could not reach the Counterparty node just now, so this list may be incomplete.</p>}
-      <Feed rows={rows} loading={isLoading || loading} empty="No activity to show right now." />
+      <Feed rows={rows} loading={isLoading || loading} empty="None" />
     </>
   )
 }
@@ -627,7 +643,9 @@ interface FeedProps {
   loading: boolean
   /** How many rows to leave room for while they load. */
   room?: number
-  empty: string
+  empty: ReactNode
+  /** What to do about that. */
+  action?: ReactNode
   /** For trades long done, what the currency was worth on the day. */
   rateThen?: RateThen
   amount?: string
@@ -640,7 +658,7 @@ interface FeedProps {
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, room = 6, empty, amount = 'Amount', worth = 'total', status = 'Status', rateThen }: FeedProps) {
+function Feed({ title, rows, loading, room = 6, empty, action, amount = 'Amount', worth = 'total', status = 'Status', rateThen }: FeedProps) {
   const now = useNow()
   const expected = useExpected(rows)
   const trade = useHomeTrade()
@@ -660,7 +678,7 @@ function Feed({ title, rows, loading, room = 6, empty, amount = 'Amount', worth 
   const priceWidth = only ? (wide ? 'w-54' : 'w-48') : wide ? 'w-54' : 'w-42'
   const amountWidth = only ? 'w-26' : 'w-22'
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
-  if (rows.length === 0) return loading ? <Waiting short={only != null} rows={room} /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
+  if (rows.length === 0) return loading ? <Waiting short={only != null} rows={room} /> : heading ? <div className="flex h-12 items-center justify-between gap-4 px-2 text-zinc-500">{heading}{empty}</div> : <Empty action={action}>{empty}</Empty>
 
   return (
     <>

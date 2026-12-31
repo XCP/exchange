@@ -135,7 +135,7 @@ function fromTransaction(t: TxRow, address: string, dispenserSeen: Set<string>):
     }
   }
   if (pool === 'pool_withdraw') {
-    return { ...base, kind: pool, asset: null, href: '/portfolio?tab=pools', summary: 'Withdrew liquidity from a pool' }
+    return { ...base, kind: pool, asset: null, href: '/portfolio#pools', summary: 'Withdrew liquidity from a pool' }
   }
 
   switch (type) {
@@ -200,7 +200,7 @@ function fromTransaction(t: TxRow, address: string, dispenserSeen: Set<string>):
     }
     case 'fairminter': {
       const asset = str(d.asset) ?? '?'
-      return { ...base, kind: 'fairminter', asset, href: '/explore/pools?tab=launches', summary: `Opened a fairminter for ${asset}` }
+      return { ...base, kind: 'fairminter', asset, href: '/explore/pools#launches', summary: `Opened a fairminter for ${asset}` }
     }
     case 'sweep':
       return { ...base, kind: 'sweep', asset: null, href: null, summary: 'Swept the address' }

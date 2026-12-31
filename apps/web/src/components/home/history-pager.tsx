@@ -10,10 +10,10 @@ export const PER_PAGE = [25, 50, 100] as const
 /** A page of a list and how long a page is, with the way to change them. */
 export type Place = readonly [{ page: number; per: number }, (to: { page: number; per: number }) => void]
 
-/** That place read from and kept in the page's address, so that coming back to a list comes back to it. */
-export function placeIn(query: URLSearchParams, set: (changes: Record<string, string | null>) => void): Place {
-  const page = Number(query.get('page'))
-  const per = PER_PAGE.find((c) => String(c) === query.get('per')) ?? PER_PAGE[0]
+/** That place kept with the page, so that coming back to a list comes back to it. */
+export function placeIn(view: Record<string, string>, set: (changes: Record<string, string | null>) => void): Place {
+  const page = Number(view.page)
+  const per = PER_PAGE.find((c) => String(c) === view.per) ?? PER_PAGE[0]
   return [{ page: Number.isInteger(page) && page > 0 ? page : 1, per }, (to) => set({ page: to.page === 1 ? null : String(to.page), per: to.per === PER_PAGE[0] ? null : String(to.per) })]
 }
 

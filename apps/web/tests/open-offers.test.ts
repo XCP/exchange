@@ -63,13 +63,13 @@ describe('lists that page', () => {
     expect(row).toMatchObject({ verb: 'Sell', label: 'PEPE.ONE', paid: { amount: 6, asset: 'XCP' }, state: 'Completed', source: 'me' })
   })
 
-  it('keeps its place in the address, and nothing there for the first page', () => {
+  it('keeps its place, and nothing for the first page', () => {
     const changes: Record<string, string | null>[] = []
-    const at = (query: string) => placeIn(new URLSearchParams(query), (c) => changes.push(c))
-    expect(at('page=12&per=50')[0]).toEqual({ page: 12, per: 50 })
-    expect(at('page=-1&per=7')[0]).toEqual({ page: 1, per: 25 })
-    at('')[1]({ page: 3, per: 25 })
-    at('')[1]({ page: 1, per: 100 })
+    const at = (view: Record<string, string>) => placeIn(view, (c) => changes.push(c))
+    expect(at({ page: '12', per: '50' })[0]).toEqual({ page: 12, per: 50 })
+    expect(at({ page: '-1', per: '7' })[0]).toEqual({ page: 1, per: 25 })
+    at({})[1]({ page: 3, per: 25 })
+    at({})[1]({ page: 1, per: 100 })
     expect(changes).toEqual([{ page: '3', per: null }, { page: null, per: '100' }])
   })
 })

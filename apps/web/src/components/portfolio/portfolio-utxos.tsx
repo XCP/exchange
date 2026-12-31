@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Image from 'next/image'
+import { Empty } from '@/components/list-parts'
 import { useUtxoBalances } from '@/lib/hooks/useUtxoBalances'
 import { useCompose } from '@/lib/wallet/useCompose'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
@@ -37,11 +38,7 @@ export function PortfolioUtxos({ address }: { address: string }) {
       </div>
 
       {balances.length === 0 ? (
-        <div className="px-2 py-12">
-          <span className="text-base text-zinc-500">
-            Nothing is attached to a UTXO.
-          </span>
-        </div>
+        <Empty>No attached assets</Empty>
       ) : (
         <>
           {/* Table header */}

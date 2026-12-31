@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AssetArt, Digits, LiveDot, PANEL } from '@/components/home/live-table'
-import { ListFoot, ShowMore } from '@/components/list-parts'
+import { Empty, ListFoot, ShowMore, Waiting } from '@/components/list-parts'
 import { plainClick, useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useDispensersInFlight } from '@/lib/hooks/useMempool'
@@ -60,7 +60,7 @@ export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
         ))}
       </div>}
       {!best || !level ? (
-        <p className="px-2 py-10 text-zinc-400">{isLoading ? 'Loading sellers…' : `Nobody is selling ${asset} for BTC right now.`}</p>
+        isLoading ? <Waiting rows={12} head={false} /> : <Empty>No sellers</Empty>
       ) : (
         <div className="tabular-nums" onMouseLeave={() => setPointed(null)}>
           <p className="mt-5 flex items-baseline justify-between gap-3 whitespace-nowrap px-2">

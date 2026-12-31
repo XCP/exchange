@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Choices, Controls } from '@/components/browse/page-shell'
 import { AssetArt, Digits } from '@/components/home/live-table'
-import { Empty, useStretch, Waiting } from '@/components/list-parts'
+import { Empty, MORE_BUTTON, useStretch, Waiting } from '@/components/list-parts'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { usePortfolioBalances, usePortfolioBids, type PortfolioBid } from '@/lib/hooks/usePortfolio'
 import { tradeHref } from '@/lib/trade-link'
@@ -39,12 +39,12 @@ export function PortfolioBalances({ address }: { address: string }) {
     return best
   }, [bids, balances])
   const [rows, more] = useStretch(show === 'wanted' ? balances.filter((b) => offers.has(b.asset)) : balances, STEP)
-  if (!balances.length) return isLoading ? <Waiting rows={STEP} /> : <Empty>Nothing in this wallet yet.</Empty>
+  if (!balances.length) return isLoading ? <Waiting rows={STEP} /> : <Empty action={<Link href="/XCP" className={MORE_BUTTON}>Buy XCP</Link>}>No tokens yet</Empty>
   return (
     <>
       <Controls><Choices label="Show" options={SHOW} value={show} onChange={setShow} /></Controls>
       <div className="mt-2 hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 lg:flex"><span className="flex-1">Asset</span><span className="w-40 text-right">You have</span><span className="w-72 text-right">Best offer</span><span className="w-20" /></div>
-      {!rows.length && <Empty>Nobody has an open offer for anything here.</Empty>}
+      {!rows.length && <Empty>No offers</Empty>}
       <ul className="tabular-nums">
         {rows.map((b, i) => {
           const offer = offers.get(b.asset)

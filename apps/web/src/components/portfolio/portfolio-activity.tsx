@@ -71,7 +71,7 @@ export function PortfolioActivity({ address }: { address: string }) {
   const of = (kinds: ActivityKind[]) => (kinds.length ? activity.filter((r) => kinds.includes(r.kind)) : activity)
   const [rows, more] = useStretch(of(active.kinds), 25)
   if (isLoading && !activity.length) return <Waiting rows={12} />
-  if (!activity.length) return <Empty>{error ? 'Could not load this just now.' : 'Nothing has happened in this wallet yet.'}</Empty>
+  if (!activity.length) return <Empty>{error ? 'Could not load activity' : 'No activity yet'}</Empty>
   return (
     <>
       {/* A filter with nothing behind it is a dead control. */}

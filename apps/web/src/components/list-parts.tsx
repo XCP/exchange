@@ -21,8 +21,9 @@ export function useStretch<T>(rows: T[], step: number): [T[], ReactNode] {
   return [rows.slice(0, count), rows.length > count ? <ListFoot><ShowMore onClick={() => setCount(count + step)} /></ListFoot> : null]
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-2 py-14 text-zinc-500">{children}</p>
+/** A list with nothing in it: that, in a few words, and the thing to do about it where there is one. */
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <div className="flex flex-col items-center gap-4 px-2 py-14 text-center text-zinc-400"><p>{children}</p>{action}</div>
 }
 
 /** Stands in for rows on their way, as tall as they will be, so nothing below them jumps. */

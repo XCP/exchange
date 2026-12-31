@@ -1,4 +1,5 @@
 import 'server-only'
+import { cache } from 'react'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 
 import type { PairStats } from '@/lib/hooks/usePairStats'
@@ -101,6 +102,17 @@ export async function fetchPool(lpAsset: string): Promise<PoolMetaResult | null>
     return null
   }
 }
+
+/** Every collection there is, once per request. Null when they could not be had. */
+export const fetchCollections = cache(async (): Promise<{ slug: string; name: string }[] | null> => {
+  try {
+    const res = await internalFetch(`${DEX_API_BASE}/tags`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS) })
+    if (!res.ok) return discard(res).then(() => null)
+    return (await res.json()).tags ?? null
+  } catch {
+    return null
+  }
+})
 
 export interface CoinPrices {
   xcp: number | null

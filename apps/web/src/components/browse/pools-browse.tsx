@@ -7,7 +7,7 @@ import { Choices, Controls, Fact, MAIN_BUTTON, PageShell } from '@/components/br
 import { YourPools } from '@/components/browse/your-pools'
 import { PANEL, TabRow } from '@/components/home/live-table'
 import { useUsdPer } from '@/components/home/use-pick'
-import { useAddressQuery } from '@/lib/address-query'
+import { usePageState } from '@/lib/page-state'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { usePools, type PoolSummary } from '@/lib/hooks/usePools'
 import { useWallet } from '@/lib/wallet/wallet-context'
@@ -25,15 +25,15 @@ const BY: Record<Sort, (p: PoolSummary) => number> = { size: xcpIn, busy: xcpTra
 
 /** The pools, what they pay, what is on its way to becoming one, and your own part in them. */
 export function PoolsBrowse() {
-  const [query, set] = useAddressQuery()
+  const [view, set] = usePageState()
   const { status, address } = useWallet()
   const own = status === 'connected' ? address : null
   const { pools, summary, isLoading } = usePools(0, 100, 'volume_30d_value', 'desc', { status: 'active', timeframe: '30d' })
   const { money } = useDisplayPreferences()
   const usdPer = useUsdPer()
-  const sort: Sort = SORTS.find(([id]) => id === query.get('sort'))?.[0] ?? 'size'
+  const sort: Sort = SORTS.find(([id]) => id === view.sort)?.[0] ?? 'size'
   const tabs = [{ id: 'pools', label: 'Pools' }, ...(own ? [{ id: 'yours', label: 'Yours' }] : []), { id: 'launches', label: 'Launches' }]
-  const tab = tabs.find((t) => t.id === query.get('tab'))?.id ?? 'pools'
+  const tab = tabs.find((t) => t.id === view.tab)?.id ?? 'pools'
   const usd = (xcp: number) => (usdPer.XCP == null || isLoading ? '–' : money(xcp * usdPer.XCP))
   const rows = [...pools].sort((a, b) => BY[sort](b) - BY[sort](a)).map((p): MarketRow => {
     const xcp = xcpIn(p)
@@ -69,7 +69,7 @@ export function PoolsBrowse() {
         {tab === 'pools' && <Controls><Choices label="Order" options={SORTS} value={sort} onChange={(s) => set({ sort: s === 'size' ? null : s })} /></Controls>}
         <div className="mt-2">
           {tab === 'launches' ? <Launches /> : tab === 'yours' && own ? <YourPools address={own} />
-            : <MarketRows pools rows={rows} heads={{ name: 'Pool', worth: 'In the pool', count: 'Traded, 30d', last: 'Pays a year' }} loading={isLoading} empty="No pools to show right now." />}
+            : <MarketRows pools rows={rows} heads={{ name: 'Pool', worth: 'In the pool', count: 'Traded, 30d', last: 'Pays a year' }} loading={isLoading} empty="No pools" />}
         </div>
       </section>
     </PageShell>
