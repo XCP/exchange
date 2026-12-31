@@ -30,6 +30,7 @@ export function readQuantity(value: Value, locale: NumberLocale): string {
  * What one costs, and in what: always to the eighth decimal, where XCP and BTC
  * both stop. Fixed decimals line up down a column, so a price's size shows in
  * where its digits sit. With sats switched on, BTC prices are whole sats.
+ * Other tokens can come in whole units only, so theirs carry no padding.
  */
 export function readPrice(value: Value, quote: string, locale: NumberLocale, inSats = false): { number: string; unit: string } {
   const n = new BigNumber(value ?? NaN)
@@ -38,9 +39,10 @@ export function readPrice(value: Value, quote: string, locale: NumberLocale, inS
   const unit = sats ? 'sats' : quote
   const places = sats ? 0 : 8
   const shown = (sats ? n.shiftedBy(8) : n).decimalPlaces(places, BigNumber.ROUND_HALF_UP)
+  const padded = quote === 'XCP' || quote === 'BTC'
   const text = shown.isZero() && !n.isZero()
     ? `<${localizeDisplay(new BigNumber(10).pow(-places).toFixed(), locale)}`
-    : localizeDisplay(shown.toFormat(places), locale)
+    : localizeDisplay(padded ? shown.toFormat(places) : shown.toFormat(), locale)
   return { number: text, unit }
 }
 

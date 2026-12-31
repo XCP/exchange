@@ -1,51 +1,51 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import BigNumber from 'bignumber.js'
-import Image from 'next/image'
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { HomeTrade } from '@/components/home/home-trade'
-import { AssetArt, Change, Digits } from '@/components/home/live-table'
+import { Change } from '@/components/home/live-table'
 import { Tagline } from '@/components/home/tagline'
-import { useHomeTrade, type Pick } from '@/components/home/trade-state'
-import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
-import { useTradingMempool } from '@/lib/hooks/useMempool'
+import { useHomeTrade } from '@/components/home/trade-state'
+import { pickedAsset, Viewer } from '@/components/home/viewer'
 import { useBtcPrice, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { usePriceHistory } from '@/lib/hooks/usePriceHistory'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { XCP_IMG_BASE } from '@/utils/constants'
 
 const DAYS = 30
 
 /**
  * What this is, beside the means to do it. Once a row is picked the words make
  * way for the thing itself. The form keeps its place either way: it is what
- * someone is about to click.
+ * someone is about to click. On an asset's own page it opens on that asset.
  */
-export function Hero() {
+export function Hero({ asset }: { asset?: { name: string; label: string } }) {
   const trade = useHomeTrade()
   const box = useRef<HTMLElement>(null)
+  const form = useRef<HTMLDivElement>(null)
+  const own = asset != null
   const version = trade?.version ?? 0
   const pick = trade?.pick
 
   useEffect(() => {
     if (!version) return
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    box.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })
+    // On an asset's page the picture has been seen; bring the form up only if it is out of sight.
+    const [target, block] = own ? [form.current, 'nearest' as const] : [box.current, 'start' as const]
+    target?.scrollIntoView({ block, behavior: calm ? 'auto' : 'smooth' })
     // Stepping along the list keeps its place on the button.
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
-  }, [version])
+  }, [version, own])
 
   return (
     <section
       ref={box}
       tabIndex={-1}
       aria-label="Trade"
-      className="mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:min-h-[35.75rem] lg:grid-cols-[minmax(0,1fr)_28.5rem]"
+      className={`mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:grid-cols-[minmax(0,1fr)_28.5rem] ${own ? 'lg:min-h-[37.75rem]' : 'lg:min-h-[35.75rem]'}`}
     >
-      {pick ? <Picked pick={pick} /> : <Welcome />}
-      <div className="self-start p-3 pt-0 sm:p-5 lg:pl-0">
-        <HomeTrade />
+      {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : pick ? <Viewer {...pickedAsset(pick)} pick={pick} /> : <Welcome />}
+      <div ref={form} className="scroll-mt-28 self-start p-3 pt-0 sm:scroll-mt-24 sm:p-5 lg:pl-0">
+        <HomeTrade asset={asset} />
       </div>
     </section>
   )
@@ -150,115 +150,4 @@ function Month({ values, up }: { values: number[]; up: boolean }) {
       )}
     </div>
   )
-}
-
-/** The row the form is set up from, at a size worth looking at. */
-function Picked({ pick }: { pick: Pick }) {
-  const trade = useHomeTrade()
-  const { plan } = pick
-  const [asset, label] = plan.kind !== 'swap' ? [plan.asset, plan.label] : plan.give === 'XCP' ? [plan.get, plan.getLabel] : [plan.give, plan.giveLabel]
-  return (
-    <div className="flex min-w-0 flex-col px-5 pb-4 pt-3 sm:px-10 sm:pb-10 sm:pt-6">
-      <div className="-mx-2 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
-          className="h-11 px-2 font-medium text-zinc-400 transition-colors hover:text-zinc-100"
-        >
-          Back to list
-        </button>
-        <span className="ml-auto flex">
-          <Step label="Previous" to={trade?.previous} path="M10 3L5 8l5 5" />
-          <Step label="Next" to={trade?.next} path="M6 3l5 5-5 5" />
-        </span>
-        <button type="button" aria-label={`Put ${label} away`} onClick={() => trade?.clear()} className="flex size-11 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-100">
-          <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M3.5 3.5l9 9m0-9l-9 9" /></svg>
-        </button>
-      </div>
-      <div className="flex flex-1 items-center gap-4 sm:gap-8">
-        <Art key={asset} asset={asset} />
-        <div className="min-w-0 flex-1">
-          <h2 className="break-words text-2xl font-semibold leading-tight tracking-[-0.03em] text-zinc-50 sm:text-4xl">{label}</h2>
-          <div role="status">
-            <p className="mt-2 text-zinc-400 sm:mt-4 sm:text-lg">{pick.summary}</p>
-            {pick.price && (
-              <p className="mt-0.5 tabular-nums sm:mt-1">
-                <span className="whitespace-nowrap text-xl font-semibold tracking-[-0.02em] text-zinc-50 sm:text-3xl">
-                  <Digits>{pick.price.number}</Digits> <span className="text-base font-medium tracking-normal text-zinc-500">{pick.price.unit}</span>
-                </span>{' '}
-                <span className="block text-zinc-400 sm:mt-1">{pick.price.money}{pick.price.money && ' each'}</span>
-              </p>
-            )}
-          </div>
-          <div className="hidden sm:block"><Notes pick={pick} /></div>
-          <Link href={`/${encodeURIComponent(label)}`} className="mt-1 inline-flex h-11 items-center font-medium text-zinc-400 underline-offset-4 transition-colors hover:text-zinc-100 hover:underline sm:mt-3">
-            Chart and history
-          </Link>
-        </div>
-      </div>
-      <div className="sm:hidden"><Notes pick={pick} /></div>
-    </div>
-  )
-}
-
-function Step({ label, to, path }: { label: string; to?: (() => void) | null; path: string }) {
-  return (
-    <button type="button" aria-label={label} disabled={!to} onClick={() => to?.()} className="flex size-11 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-100 disabled:text-zinc-700">
-      <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
-    </button>
-  )
-}
-
-function Art({ asset }: { asset: string }) {
-  const [broken, setBroken] = useState(false)
-  if (broken || asset === 'BTC') return <AssetArt asset={asset} className="size-20 rounded-2xl sm:size-52" size={208} />
-  return (
-    <Image
-      src={`${XCP_IMG_BASE}/full/${asset}`}
-      alt=""
-      width={240}
-      height={320}
-      unoptimized
-      onError={() => setBroken(true)}
-      className="size-24 shrink-0 object-contain transition duration-300 starting:scale-95 starting:opacity-0 motion-reduce:transition-none sm:h-80 sm:w-60"
-    />
-  )
-}
-
-/** Things worth knowing before taking this particular offer. */
-function Notes({ pick }: { pick: Pick }) {
-  const trade = useHomeTrade()
-  const { price } = useDisplayPreferences()
-  const { plan } = pick
-  const { dispensers, isLoading } = useAssetDispensers(plan.kind === 'dispenser' ? plan.asset : '', 200)
-  const { entries } = useTradingMempool()
-
-  if (plan.kind === 'order') {
-    const [gives, gets] = plan.side === 'buy' ? [plan.quote, plan.asset] : [plan.asset, plan.quote]
-    const ahead = entries.some((e) => e.kind === 'order' && e.give_asset === gives && e.get_asset === gets)
-    return ahead && <Note>Someone else has an order waiting that may fill this first. If it does, yours stays open until it fills, expires or you cancel it.</Note>
-  }
-  if (plan.kind !== 'dispenser' || isLoading) return null
-  const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
-  const mine = inStock.find((d) => d.source === plan.address)
-  if (!mine) return inStock.length > 0 && <Note>That dispenser is sold out or closed. The form has the cheapest one still open.</Note>
-  const cheaper = inStock.find((d) => new BigNumber(d.price_normalized).lt(new BigNumber(mine.price_normalized).times(0.999)))
-  if (!cheaper) return null
-  const at = price(cheaper.price_normalized, 'BTC')
-  return (
-    <Note>
-      Another dispenser sells it for {at.number} {at.unit}.{' '}
-      <button
-        type="button"
-        onClick={() => trade?.choose({ key: cheaper.tx_hash, plan: { ...plan, address: cheaper.source }, summary: 'The cheapest dispenser open', price: { ...at, money: '' } })}
-        className="font-semibold underline underline-offset-2"
-      >
-        Use that one
-      </button>
-    </Note>
-  )
-}
-
-function Note({ children }: { children: React.ReactNode }) {
-  return <p className="mt-3 text-pretty rounded-2xl bg-amber-400/10 px-4 py-3 text-sm text-amber-200">{children}</p>
 }

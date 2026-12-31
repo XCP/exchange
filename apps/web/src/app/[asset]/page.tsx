@@ -5,7 +5,7 @@ import { assetExists, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetch
 import { buildPoolMetadata } from '@/lib/metadata'
 import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
-import AssetPage from './page.client'
+import { AssetHome } from '@/components/home/asset-home'
 
 interface Props {
   params: Promise<{ asset: string }>
@@ -74,5 +74,5 @@ export default async function Page({ params }: Props) {
   const pool = await loadPool(upper)
   if (pool) return <PoolDetailPage lpAsset={upper} />
   if ((await assetExists(asset)) === 'no') notFound()
-  return <AssetPage params={params} />
+  return <AssetHome asset={decodeURIComponent(asset)} />
 }

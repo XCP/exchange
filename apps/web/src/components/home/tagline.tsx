@@ -17,6 +17,11 @@ const LINES = [
   'Settles in about ten minutes. Established 2014.',
   'Your order is in the mempool. So are your feelings.',
   'Like Ordinals and Runes but made in 2014.',
+  // The post-quantum argument of December 2026. Retire these once nobody remembers it.
+  '10 trillion years to crack a key. Ten minutes to buy a frog.',
+  'Waystone or Hashstone, the frogs keep trading.',
+  'We dropped the tripwire too.',
+  'Not post-quantum. Barely post-2014.',
 ]
 
 /** Long enough to read one, look away, and come back to another. */

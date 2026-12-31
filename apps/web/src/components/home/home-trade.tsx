@@ -33,24 +33,25 @@ function smallestBuy(d: Dispenser): string {
  * the moment an amount is typed. Picking a row anywhere on the page sets the
  * matching form up here, so nobody loses the list they were reading.
  */
-export function HomeTrade() {
+export function HomeTrade({ asset }: { asset?: Leg }) {
   const trade = useHomeTrade()
   // Remounting per pick lets each form open on its values and own them from there.
-  return <TradeCard key={trade?.version ?? 0} pick={trade?.pick ?? null} onClear={() => trade?.clear()} />
+  return <TradeCard key={trade?.version ?? 0} asset={asset} pick={trade?.pick ?? null} onClear={() => trade?.clear()} />
 }
 
-function TradeCard({ pick, onClear }: { pick: Pick | null; onClear: () => void }) {
+function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the forms to start from. */ asset?: Leg; pick: Pick | null; onClear: () => void }) {
   const plan = pick?.plan
-  const [mode, setMode] = useState<Mode>(plan?.kind === 'order' ? 'limit' : plan && plan.kind !== 'swap' ? 'buy' : 'swap')
+  const token = asset && asset.name !== 'XCP' ? asset : null
+  const [mode, setMode] = useState<Mode>(plan?.kind === 'order' ? 'limit' : plan ? (plan.kind === 'swap' ? 'swap' : 'buy') : token ? 'limit' : asset ? 'buy' : 'swap')
   const [chosen, setChosen] = useState<{ give: Leg; get: Leg } | null>(
-    plan?.kind === 'swap' ? { give: { name: plan.give, label: plan.giveLabel }, get: { name: plan.get, label: plan.getLabel } } : null,
+    plan?.kind === 'swap' ? { give: { name: plan.give, label: plan.giveLabel }, get: { name: plan.get, label: plan.getLabel } } : token ? { give: XCP, get: token } : null,
   )
-  const [buying, setBuying] = useState<Leg>(plan?.kind === 'dispenser' || plan?.kind === 'buy' ? { name: plan.asset, label: plan.label } : XCP)
+  const [buying, setBuying] = useState<Leg>(plan?.kind === 'dispenser' || plan?.kind === 'buy' ? { name: plan.asset, label: plan.label } : token ?? XCP)
   const [seller, setSeller] = useState<string | null>(plan?.kind === 'dispenser' ? plan.address : null)
   const [order, setOrder] = useState<{ side: 'buy' | 'sell'; base: Leg | null; quote: Leg }>(
     plan?.kind === 'order'
       ? { side: plan.side, base: { name: plan.asset, label: plan.label }, quote: { name: plan.quote, label: plan.quoteLabel } }
-      : { side: 'buy', base: null, quote: XCP },
+      : { side: 'buy', base: token, quote: XCP },
   )
   const settings = useFormSettings()
   const suggested = useFeeRate()

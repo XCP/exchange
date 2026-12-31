@@ -59,6 +59,10 @@ describe('reading numbers', () => {
   it('says so when a number is missing', () => {
     expect(readQuantity(null, 'en-US')).toBe('–')
     expect(usd(null)).toBe('–')
+    expect(price(100_000, 'PEPECASH')).toBe('100,000 PEPECASH')
+    expect(price('12.5', 'PEPECASH')).toBe('12.5 PEPECASH')
+    expect(splitZeros('100,000').join('')).toBe('100,000')
+    expect(splitZeros('100,000')[1]).toBe('100,000')
     expect(readPrice(undefined, 'XCP', 'en-US')).toEqual({ number: '–', unit: '' })
   })
 })

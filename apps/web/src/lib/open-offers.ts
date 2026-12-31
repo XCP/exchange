@@ -1,7 +1,7 @@
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import type { FeedRow } from '@/lib/live-feed'
-import { takeOrder } from '@/lib/trade-plan'
+import { repeatTrade, takeOrder } from '@/lib/trade-plan'
 import { marketPath } from '@/utils/pairs'
 
 /** Less than this share left is a rounding crumb nobody can usefully take. */
@@ -32,6 +32,23 @@ export function openOrders(orders: LatestOrder[], height: number | null): FeedRo
         }, o.remaining),
       }
     })
+}
+
+const ENDED: Record<string, string> = { filled: 'Filled', cancelled: 'Cancelled', expired: 'Expired' }
+
+/** Orders that are over, however they ended. Only a filled one says what the asset traded at, so only that can be repeated. */
+export function pastOrders(orders: LatestOrder[]): FeedRow[] {
+  return orders.filter((o) => o.status in ENDED).map((o) => {
+    const side = /^(buy|bid)$/i.test(o.side) ? 'buy' : 'sell'
+    const label = o.base_asset_longname ?? o.base_asset
+    return {
+      key: `past:${o.tx_hash}`, txHash: o.tx_hash, pending: false, offer: false, source: o.source, timestamp: o.block_time,
+      verb: side === 'buy' ? 'Buy' : 'Sell', tone: side, asset: o.base_asset, label, amount: o.amount,
+      paid: { amount: o.price * o.amount, asset: o.quote_asset_longname ?? o.quote_asset },
+      state: ENDED[o.status], href: `https://www.xcp.io/tx/${o.tx_hash}`,
+      trade: o.status === 'filled' ? repeatTrade({ side, asset: o.base_asset, label, quote: o.quote_asset, quoteLabel: o.quote_asset_longname ?? undefined }) : undefined,
+    }
+  })
 }
 
 /** Dispensers with something still in them. */
@@ -65,7 +82,8 @@ export function dispensePayments(dispenses: LatestDispense[]): FeedRow[] {
       key: first.tx_hash, txHash: first.tx_hash, pending: false, offer: false, source: first.destination, timestamp: first.block_time,
       verb: 'Buy', tone: 'buy', asset: first.asset, label: others > 0 ? `${label} + ${others} more` : label,
       amount: others > 0 ? null : parts.reduce((sum, d) => sum + d.dispense_quantity, 0),
-      paid: { amount: parts.reduce((sum, d) => sum + d.quote_volume, 0), asset: 'BTC' },
+      // Asked about one asset, the server leaves out the rest of a mixed payment but still says there was more.
+      paid: others === 0 && first.payment_asset_count > 1 ? null : { amount: parts.reduce((sum, d) => sum + d.quote_volume, 0), asset: 'BTC' },
       state: 'Filled', href: `/${encodeURIComponent(label)}`,
       trade: { kind: 'buy', asset: first.asset, label },
     }

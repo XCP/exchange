@@ -11,9 +11,9 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 import { REACH, sellWall, type WallLevel } from '@/lib/sell-wall'
 
 const ASSETS = ['XCP', 'PEPECASH']
-/** Prices listed at first, and at most. */
-const LEVELS = 7
-const MORE_LEVELS = 14
+/** Prices listed at first, and at most, which ends level with a full table beside it. */
+const LEVELS = 11
+const MORE_LEVELS = 23
 
 /**
  * What XCP and PEPECASH cost in bitcoin right now, and how much stands in the
@@ -21,8 +21,8 @@ const MORE_LEVELS = 14
  * twice that, then the exact prices, each leading to the buy form. Pointing at the chart or a row
  * asks the same question, what it takes to get this far.
  */
-export function SellWall() {
-  const [asset, setAsset] = useState(ASSETS[0])
+export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
+  const [asset, setAsset] = useState(assets[0])
   /** The price being pointed at, on the chart or a row. */
   const [pointed, setPointed] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
@@ -38,14 +38,14 @@ export function SellWall() {
     key: `${asset}:${l.price}`,
     plan: { kind: 'dispenser', asset, label: asset, address: l.seller },
     summary: `${quantity(l.amount)} for sale at this price`,
-    price: { ...price(l.price, 'BTC'), money: money(btcUsd == null ? null : l.price * btcUsd, true) },
+    price: { ...price(l.price, 'BTC'), money: money(btcUsd == null ? null : l.price * btcUsd, true), usd: btcUsd == null ? null : l.price * btcUsd },
   })
   const usd = (btc: number) => money(btcUsd == null ? null : btc * btcUsd)
 
   return (
     <section aria-label={`${asset} for sale`} className={`self-start ${PANEL}`}>
-      <div className="flex rounded-full bg-zinc-950/60 p-1">
-        {ASSETS.map((a) => (
+      {assets.length === 1 ? <h2 className="px-2 text-xl font-semibold text-zinc-100">For sale with BTC</h2> : <div className="flex rounded-full bg-zinc-950/60 p-1">
+        {assets.map((a) => (
           <button
             key={a}
             type="button"
@@ -57,7 +57,7 @@ export function SellWall() {
             {a}
           </button>
         ))}
-      </div>
+      </div>}
       {!best || !level ? (
         <p className="px-2 py-10 text-zinc-400">{isLoading ? 'Loading sellers…' : `Nobody is selling ${asset} for BTC right now.`}</p>
       ) : (

@@ -7,10 +7,14 @@ export interface Pick {
   /** The row it came from, so the list can show which one is in the form. */
   key: string
   plan: TradePlan
+  /** The list to bring up with it, when it was not picked from one. */
+  tab?: 'Orders' | 'Matches' | 'Dispensers'
+  /** An offer not in a block yet, so there is nothing to take. */
+  waiting?: boolean
   /** What the row is, in words. */
   summary: string
   /** Its price, and what one is worth in money. */
-  price?: { number: string; unit: string; money: string }
+  price?: { number: string; unit: string; money: string; usd?: number | null }
 }
 
 interface TradeState {
@@ -19,9 +23,15 @@ interface TradeState {
   version: number
   /** `among` is the list it was picked from, for stepping through. */
   choose: (pick: Pick, among?: Pick[]) => void
+  /** The row that was opened, which stays on show while the form tries the other offers beside it. */
+  opened: Pick | null
+  /** Puts another offer for the same asset in the form, without leaving the row it came from. */
+  use: (pick: Pick) => void
   /** Moves along that list; null at its ends. */
   previous: (() => void) | null
   next: (() => void) | null
+  /** Where the pick stands in that list, counting from one. */
+  place: { at: number; of: number } | null
   clear: () => void
 }
 
@@ -29,18 +39,19 @@ const Context = createContext<TradeState | null>(null)
 
 /** Ties the homepage's lists to its form: picking a row sets the form up, on the same page. */
 export function HomeTradeProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ pick: Pick | null; among: Pick[]; version: number }>({ pick: null, among: [], version: 0 })
-  const choose = useCallback((pick: Pick, among: Pick[] = []) => setState((s) => ({ pick, among, version: s.version + 1 })), [])
-  const clear = useCallback(() => setState((s) => ({ ...s, pick: null })), [])
+  const [state, setState] = useState<{ pick: Pick | null; opened: Pick | null; among: Pick[]; version: number }>({ pick: null, opened: null, among: [], version: 0 })
+  const choose = useCallback((pick: Pick, among: Pick[] = []) => setState((s) => ({ pick, opened: pick, among, version: s.version + 1 })), [])
+  const use = useCallback((pick: Pick) => setState((s) => ({ ...s, pick, version: s.version + 1 })), [])
+  const clear = useCallback(() => setState((s) => ({ ...s, pick: null, opened: null })), [])
   const value = useMemo(() => {
-    const { pick, among, version } = state
-    const at = among.findIndex((p) => p.key === pick?.key)
+    const { pick, opened, among, version } = state
+    const at = among.findIndex((p) => p.key === opened?.key)
     const step = (by: number) => {
       const to = at < 0 ? undefined : among[at + by]
       return to ? () => choose(to, among) : null
     }
-    return { pick, version, choose, clear, previous: step(-1), next: step(1) }
-  }, [state, choose, clear])
+    return { pick, opened, version, choose, use, clear, previous: step(-1), next: step(1), place: at < 0 ? null : { at: at + 1, of: among.length } }
+  }, [state, choose, use, clear])
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
