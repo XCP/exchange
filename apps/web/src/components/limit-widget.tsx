@@ -13,7 +13,7 @@ import { usePairStats } from '@/lib/hooks/usePairStats'
 import { useOrderBook } from '@/lib/hooks/useOrderBook'
 import { useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { toBase, totalToBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
+import { toBase, totalToBase, fromBase, sanitizeAmountInput, fieldError, big, num, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN, ROUND_UP } from '@/utils/numeric'
 import { validExpiration } from '@/utils/form-settings'
 import { levels, onOffer, priceToTake } from '@/lib/take-price'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
@@ -39,6 +39,7 @@ export function LimitWidget({
   poolPrice = null,
   seedPrice,
   seedAmount,
+  unconfirmed,
 }: {
   asset: string
   /** Route-resolved name — a subasset's longname where it has one. */
@@ -63,6 +64,8 @@ export function LimitWidget({
    */
   seedPrice?: string
   seedAmount?: string
+  /** The offer this answers is still waiting for its block. */
+  unconfirmed?: boolean
 }) {
   const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
@@ -77,6 +80,8 @@ export function LimitWidget({
   const [draftAmount, setTypedAmount] = useState<string | null>(null)
   /** The other side of the trade, when that is the one that was typed. Null while the amount is. */
   const [typedTotal, setTypedTotal] = useState<string | null>(null)
+  /** Which was typed last, the price or the amount. It holds, and typing a total moves the other. */
+  const [holds, setHeld] = useState<'price' | 'amount'>('price')
   const [picking, setPicking] = useState(false)
 
   // A missing pair is a normal state here: this order may create it. Read the
@@ -107,7 +112,7 @@ export function LimitWidget({
 
   const typedAmount = draftAmount ?? (seedAmount != null || seedPrice != null ? sanitizeAmountInput(seedAmount ?? '') : baseDivisible === false ? '1' : '')
   /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
-  const single = baseDivisible === false && typedTotal === null && typedAmount.trim() === '1'
+  const single = baseDivisible !== true && typedTotal === null && typedAmount.trim() === '1'
 
   /**
    * An asset can't be its own market. Reachable straight from the URL —
@@ -135,19 +140,26 @@ export function LimitWidget({
     // Paying less than one costs is an offer for one, not for none.
     if (side === 'buy' && baseDivisible === false && isPositive(typedTotal) && taking?.gt(big(typedTotal))) return big(typedTotal).toFixed()
     if (!isPositive(seeded)) return seeded || (taking?.toFixed() ?? '')
-    // A row that was picked keeps its price, unless the amount has grown past what that reaches.
-    return taking ? further(big(seeded), taking).toFixed() : seeded
+    // A row that was picked keeps its price, until more is asked for than it has.
+    const more = isPositive(typedTotal) ? big(typedTotal).gt(big(seeded).times(big(seedAmount ?? '0'))) : big(isPositive(typedAmount) ? typedAmount : '0').gt(big(seedAmount || '0'))
+    return taking && more ? further(big(seeded), taking).toFixed() : seeded
   })()
-  const price = typedPrice ?? openPrice
+  const namedPrice = typedPrice ?? openPrice
+  /** An amount that was typed is meant, so a total typed after it names the price. Rounded so it is never worse than typed. */
+  const implied = (holds === 'amount' || !isPositive(namedPrice)) && isPositive(typedTotal) && isPositive(typedAmount) && toBase(typedAmount, baseDivisible).ok
+    ? big(big(typedTotal).dividedBy(big(typedAmount)).toFixed(DIVISIBLE_DECIMALS, side === 'buy' ? ROUND_DOWN : ROUND_UP)).toFixed() : null
+  const price = implied ?? namedPrice
 
   const typedTotalResult = toBase(typedTotal ?? '', quoteDivisible)
   /** As many as the typed total covers at this price. */
-  const amount = typedTotal === null ? typedAmount
+  const amount = typedTotal === null || implied !== null ? typedAmount
     : typedTotalResult.ok && isPositive(typedTotal) && isPositive(price) && toBase(price, true).ok && baseDivisible !== undefined
       ? big(big(typedTotal).dividedBy(big(price)).toFixed(baseDivisible ? DIVISIBLE_DECIMALS : 0, ROUND_DOWN)).toFixed()
       : ''
   /** Types an amount, which takes over from any total. */
   const setAmount = (v: string) => { setTypedAmount(v); setTypedTotal(null) }
+  const typeAmount = (v: string) => { setHeld('amount'); setAmount(sanitizeAmountInput(v)) }
+  const typePrice = (v: string) => { setHeld('price'); setPrice(sanitizeAmountInput(v)) }
   const priceNum = num(price)
   const amountNum = num(amount)
   const total = num(big(price).times(big(amount)))
@@ -283,7 +295,11 @@ export function LimitWidget({
   ) : <>Balance {balanceLoading ? 'loading…' : 'unavailable'}</>
   const presets = canPreset ? <BalancePresets onPick={applyBalancePreset} /> : undefined
   /** Settles both sides on what the order will really say. */
-  const settle = () => { if (typedTotal !== null && isPositive(amount)) setAmount(amount) }
+  const settle = () => {
+    if (typedTotal === null || !isPositive(amount)) return
+    if (implied !== null) setPrice(implied)
+    setAmount(amount)
+  }
 
   /** Under one, every decimal of a price counts. */
   const read = (v: string) => num(v) < 1 ? big(v).toFixed() : formatAmount(v)
@@ -295,14 +311,14 @@ export function LimitWidget({
         label={side === 'buy' ? 'You get' : 'You sell'}
         value={amount}
         shown={typedTotal === null ? undefined : formatAmount(amountNum)}
-        error={typedTotal === null && amount && !amountResult.ok ? rawErrorMessage(amountResult.error, asset) : null}
-        onChange={(v) => setAmount(sanitizeAmountInput(v))}
+        error={typedTotal === null && amount && !amountResult.ok ? fieldError(amountResult.error, asset) : null}
+        onChange={typeAmount}
         chip={asset ? <AssetChip asset={asset} label={assetLabel} onClick={() => setPicking(true)} /> : <SelectAssetChip onClick={() => setPicking(true)} />}
         meta={side === 'sell' ? presets : undefined}
         sub={
           <AmountFoot
             left={side === 'sell' ? reachable : undefined}
-            right={side === 'buy' ? reachable : balanceKnown ? <button type="button" onClick={() => setAmount(balanceNormalized)} className="transition-colors hover:text-zinc-100">{held()}</button> : held()}
+            right={side === 'buy' ? reachable : balanceKnown ? <button type="button" onClick={() => setAmount(balanceNormalized)} className="underline-offset-2 transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 focus-visible:underline focus-visible:outline-none">{held()}</button> : held()}
           />
         }
       />
@@ -315,8 +331,8 @@ export function LimitWidget({
         value={single ? price : typedTotal ?? exactTotal}
         placeholder={single && marketPrice ? big(marketPrice).toFixed() : '0'}
         shown={!single && typedTotal === null && num(exactTotal) >= 1 ? formatAmount(exactTotal) : undefined}
-        error={single ? price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null : typedTotal?.trim() && !typedTotalResult.ok ? rawErrorMessage(typedTotalResult.error, quoteAsset) : null}
-        onChange={(v) => (single ? setPrice : setTypedTotal)(sanitizeAmountInput(v))}
+        error={single ? price && !priceResult.ok ? fieldError(priceResult.error, quoteAsset) : null : typedTotal?.trim() && !typedTotalResult.ok ? fieldError(typedTotalResult.error, quoteAsset) : null}
+        onChange={(v) => single ? typePrice(v) : setTypedTotal(sanitizeAmountInput(v))}
         onBlur={settle}
         chip={<AssetChip asset={quoteAsset} label={quoteLabel} onClick={onMoney} />}
         meta={side === 'buy' && !single ? presets : undefined}
@@ -339,16 +355,16 @@ export function LimitWidget({
 
         <PriceRow
           value={price}
-          onChange={(v) => setPrice(sanitizeAmountInput(v))}
+          onChange={typePrice}
           unit={quoteLabel}
           placeholder={marketPrice ? big(marketPrice).toFixed() : '0'}
-          error={price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null}
+          error={price && !priceResult.ok ? fieldError(priceResult.error, quoteAsset) : null}
           single={single}
           // Each is a step away FROM the market price, so with an empty book there is nothing to offer.
           chips={marketPrice && !single ? <>{step}<MiniChip onClick={() => applyOffset(0)}>{marketName}</MiniChip></> : undefined}
           hint={!marketPrice ? null : single
             ? <span className="flex items-center gap-1.5"><MiniChip onClick={() => applyOffset(0)}>{marketName} {read(marketPrice)}</MiniChip>{step}</span>
-            : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={`${marketName} ${read(marketPrice)}`} />}
+            : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={unconfirmed ? 'Offer not confirmed yet' : `${marketName} ${read(marketPrice)}`} />}
         />
 
         <PanelSection bare className="space-y-2">

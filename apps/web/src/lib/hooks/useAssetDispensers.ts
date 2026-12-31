@@ -13,7 +13,7 @@ import type { CounterpartyResponse } from '@/types/api'
 const DISPENSABLE_STATUSES = new Set([0, 11])
 
 export function useAssetDispensers(asset: string, limit?: number) {
-  const { data, error, isLoading } = useSWR<CounterpartyResponse<Dispenser[]>>(
+  const { data, error, isLoading, mutate } = useSWR<CounterpartyResponse<Dispenser[]>>(
     asset ? assetDispensersUrl(asset, limit) : null,
     fetcher,
     { refreshInterval: 30_000 }
@@ -23,6 +23,9 @@ export function useAssetDispensers(asset: string, limit?: number) {
     dispensers: data?.result ?? [],
     error,
     isLoading,
+    /** Not known, which is a different thing from none. */
+    failed: error != null && data === undefined,
+    retry: () => { void mutate() },
   }
 }
 

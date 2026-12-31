@@ -21,6 +21,14 @@ button, [role="button"] {
   cursor: pointer;
 }
 
+/* One outline for the whole site, just outside whatever it is on and following its corners. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid #d4d4d8;
+    outline-offset: 2px;
+  }
+}
+
 /* Scrollbar styling for the terminal feel */
 ::-webkit-scrollbar {
   width: 6px;

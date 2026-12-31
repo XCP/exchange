@@ -24,9 +24,10 @@ import { useXcpPrice, useBtcPrice, useFeeRate } from '@/lib/hooks/useNetworkInfo
 import { fetcher, counterpartyUrl } from '@/lib/api/client'
 import { giveFor, poolGuess } from '@/lib/give-for'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { toBase, fromBase, fromBaseNumber, slippageMinimum, sanitizeAmountInput, rawErrorMessage, num, big, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
+import { toBase, fromBase, fromBaseNumber, slippageMinimum, sanitizeAmountInput, fieldError, num, big, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import { parseRawInteger } from '@xcp/wallet-sdk/amounts'
+import { poolReach } from '@/lib/pool-reach'
 import { validExpiration, validFeeRate, validSlippage } from '@/utils/form-settings'
 
 /**
@@ -128,7 +129,7 @@ export function SwapWidget({
   side = 'buy',
   onNamePrice,
   seedAmount = '',
-  slippage,
+  slippage: setSlippage,
   slippageAuto,
   onAutoSlippage,
   feeRate,
@@ -236,6 +237,9 @@ export function SwapWidget({
   const giveResult = toBase(amount, giveDivisible)
   const giveRaw = giveResult.ok ? giveResult.raw : 0
   const giveBase = giveResult.ok && giveResult.base !== '0' ? giveResult.base : null
+  /** Accepted for this one amount, to fill all of it. Never carried over to another. */
+  const [allowed, setAllowed] = useState<{ give: string; slippage: number } | null>(null)
+  const slippage = allowed && allowed.give === giveBase ? Math.max(allowed.slippage, setSlippage) : setSlippage
   const amountError = !giveResult.ok && amount.trim() !== '' ? giveResult.error : null
 
   // Quote the number that was actually typed, not each keystroke on the way
@@ -443,6 +447,10 @@ export function SwapWidget({
       ? Number((rawBig(outRaw) * mempoolQuote.output) / mempoolQuote.baseline)
       : null
   const minReceivedRaw = slippageMinimum(outRaw, slippage)
+  const poolSide = pool && { feeBps: quote?.fee_bps ?? (giveAsset === 'XCP' || getAsset === 'XCP' ? XCP_POOL_FEE_BPS : OTHER_POOL_FEE_BPS),
+    reserveIn: rawBig(pool.asset_a === giveAsset ? pool.reserve_a_raw : pool.reserve_b_raw), reserveOut: rawBig(pool.asset_a === giveAsset ? pool.reserve_b_raw : pool.reserve_a_raw) }
+  const reach = poolSide && quote && giveBase !== null && !staleQuote && !partial && validSlippage(slippage)
+    ? poolReach(poolSide, { give: rawBig(giveBase), out: rawBig(outRaw), poolOut: rawBig(quote.pool_output), min: rawBig(minReceivedRaw) }) : null
   // The guarantee row is above what the mempool leaves: this order, as priced,
   // rests instead of filling if the pending ones confirm first.
   const minBelowMempool = afterMempoolRaw !== null && num(minReceivedRaw) > afterMempoolRaw
@@ -560,7 +568,7 @@ export function SwapWidget({
             shown={want === null || amountNum < 1 ? undefined : formatAmount(amountNum)}
             dim={solving && amount !== ''}
             onChange={(v) => setAmount(sanitizeAmountInput(v))}
-            error={amountError ? rawErrorMessage(amountError, giveAsset) : null}
+            error={amountError ? fieldError(amountError, giveAsset) : null}
             chip={giveChip}
             meta={presetRow}
             sub={
@@ -589,7 +597,7 @@ export function SwapWidget({
             shown={want === null && out >= 1 ? formatAmount(out) : undefined}
             onChange={(v) => { setDraft({ typed, want: sanitizeAmountInput(v) }); setPriceMoved(false) }}
             dim={want === null && staleQuote && out > 0}
-            error={wantError ? rawErrorMessage(wantError, getAsset) : null}
+            error={wantError ? fieldError(wantError, getAsset) : null}
             chip={getChip}
             sub={
               <AmountFoot
@@ -633,12 +641,12 @@ export function SwapWidget({
                 )}
                 {mempoolQuote && <Row label="Trades ahead">{mempoolQuote.pendingCount}{mempoolDrop > 0 && `, −${mempoolDrop.toFixed(1)}%`}</Row>}
                 {afterMempoolRaw !== null && <Row label="After them">≈ {formatAmount(fromBaseNumber(afterMempoolRaw, getDivisible))} {getLabel}</Row>}
-                <Row label="Max slippage">{slippage}%{slippageAuto && <span className="text-zinc-400"> auto</span>}</Row>
+                <Row label="Max slippage">{slippage}%{slippageAuto && slippage === setSlippage && <span className="text-zinc-400"> auto</span>}</Row>
               </>
             ) : undefined}
           >
             {rateText ? (
-              <button type="button" onClick={() => setRateTurned((v) => !v)} aria-label="Show the price the other way round" className="transition-colors hover:text-zinc-50">
+              <button type="button" onClick={() => setRateTurned((v) => !v)} aria-label="Show the price the other way round" className="underline-offset-2 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 focus-visible:underline focus-visible:outline-none">
                 {rateText}
                 {rateBaseUsd !== null && <span className="text-zinc-400"> ({money(rateBaseUsd, true)})</span>}
               </button>
@@ -670,6 +678,11 @@ export function SwapWidget({
           )}
           {partial && (
             <FormNotice tone="warn">Fills {formatAmount(fromBaseNumber(filledRaw, giveDivisible))} of {formatAmount(amountNum)} {giveLabel}, the rest stays open</FormNotice>
+          )}
+          {reach != null && reach.waits > 0n && giveBase !== null && (
+            <FormNotice tone="warn" action={validSlippage(reach.needs) && { label: 'Fill all', onClick: () => setAllowed({ give: giveBase, slippage: reach.needs }) }}>
+              Fills {formatAmount(fromBaseNumber(Number(rawBig(giveBase) - reach.waits), giveDivisible))} of {formatAmount(amountNum)} {giveLabel}, the rest waits
+            </FormNotice>
           )}
           {!settingsValid && <FormNotice tone="error">Check settings</FormNotice>}
           {priceMoved && (

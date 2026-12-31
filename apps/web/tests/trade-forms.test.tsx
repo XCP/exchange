@@ -249,6 +249,50 @@ describe('production trading forms', () => {
     expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('')
     expect((screen.getByRole('button', { name: 'Enter a price' }) as HTMLButtonElement).disabled).toBe(true)
   })
+  it('does not call a list that failed to load an empty one', async () => {
+    const retry = vi.fn()
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[]} dispensersLoading={false} onRetry={retry} pinnedAddress={null} mode="buy" feeRate={1.56} />)
+    expect(screen.queryAllByText('None for sale')).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalled()
+  })
+  it('keeps the price of the offer that was picked, however dear the others are', async () => {
+    mocks.divisible = false
+    mocks.asks = [selling(1, 15)]
+    mount(<LimitWidget {...limitProps} side="buy" seedPrice="4.2" seedAmount="1" unconfirmed />)
+    expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('4.2')
+    const get = screen.getByRole('textbox', { name: 'You get' })
+    await userEvent.clear(get)
+    await userEvent.type(get, '2')
+    expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('15')
+  })
+  it('prices a typed amount by the total typed after it, and never changes the amount', async () => {
+    mocks.divisible = false
+    mocks.asks = [selling(9, 9)]
+    mount(<LimitWidget {...limitProps} side="sell" seedAmount="1" />)
+    const sell = screen.getByRole('textbox', { name: 'You sell' }) as HTMLInputElement
+    await userEvent.clear(sell)
+    await userEvent.type(sell, '2')
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Price each' }))
+    await userEvent.type(sell, '0')
+    const get = screen.getByRole('textbox', { name: 'You get' })
+    for (const [total, each] of [['30', '1.5'], ['40', '2']]) {
+      await userEvent.clear(get)
+      await userEvent.type(get, total)
+      await userEvent.tab()
+      expect(sell.value).toBe('20')
+      expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe(each)
+    }
+  })
+  it('takes two amounts as the price when nobody has named one', async () => {
+    mocks.divisible = false
+    mount(<LimitWidget {...limitProps} side="sell" seedPrice="" seedAmount="3" />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '10')
+    await userEvent.tab()
+    expect((screen.getByRole('textbox', { name: /price/i }) as HTMLInputElement).value).toBe('3.33333334')
+    await userEvent.click(screen.getByRole('button', { name: 'Place sell order' }))
+    expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '3', get_quantity: '1000000002' }))
+  })
   it('lists a single card in a dispenser at the amount wanted for it', async () => {
     mocks.divisible = false
     mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[]} dispensersLoading={false} pinnedAddress={null} mode="sell" feeRate={1.56} />)

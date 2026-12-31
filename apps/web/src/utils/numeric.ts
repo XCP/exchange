@@ -68,6 +68,7 @@ export function isPositive(value: string | number | BigNumber | null | undefined
 
 /** Re-exported so callers never import BigNumber just for a rounding mode. */
 export const ROUND_DOWN = BigNumber.ROUND_DOWN
+export const ROUND_UP = BigNumber.ROUND_UP
 
 export const DIVISIBLE_DECIMALS = 8
 
@@ -239,6 +240,11 @@ export function rawErrorMessage(error: RawError, asset: string): string {
     case 'not-a-number':
       return 'Digits and a dot only'
   }
+}
+
+/** The same under a field, where an asset still loading is nothing the person typing got wrong. */
+export function fieldError(error: RawError, asset: string): string | null {
+  return error === 'unknown-divisibility' ? null : rawErrorMessage(error, asset)
 }
 
 /**

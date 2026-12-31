@@ -22,6 +22,7 @@ import { toBase, fromBase, slippageMinimum, sanitizeAmountInput, rawErrorMessage
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import { parseRawInteger } from '@xcp/wallet-sdk/amounts'
 import { validFeeRate, validSlippage } from '@/utils/form-settings'
+import { wholeDeposit } from '@/lib/whole-deposit'
 
 /**
  * Add and remove liquidity for one pool.
@@ -199,7 +200,13 @@ function ManagePanel({
         ? assetB
         : null
   const validationA = toBase(depositA, assetADivisible)
-  const depositAResult = validationA.ok ? validationA : null
+  const reserves = pool && (pool.asset_a === assetA ? [pool.reserve_a_raw, pool.reserve_b_raw] : [pool.reserve_b_raw, pool.reserve_a_raw]).map((r) => parseRawInteger(r ?? 0))
+  /** Beside a token that only comes whole, not every amount can be matched. Undefined where any can. */
+  const fit = validationA.ok && validationA.raw > 0 && assetBDivisible === false && reserves && reserves[0] > 0n && reserves[1] > 0n
+    ? wholeDeposit(BigInt(validationA.base), reserves[0], reserves[1]) : undefined
+  const depositAResult = !validationA.ok || fit === null ? null : fit ? { base: fit.give.toString(), raw: Number(fit.give) } : validationA
+  /** What the least deposit takes: enough for one of them. */
+  const leastA = fit === null && reserves ? fromBase(((reserves[0] + reserves[1] - 1n) / reserves[1]).toString(), assetADivisible) : null
   const depositARaw = depositAResult?.raw ?? 0
   const { quote: depositQuote, isLoading: depositQuoteLoading, isValidating: depositValidating, error: depositQuoteError, refreshQuote: refreshDepositQuote } = usePoolDepositQuote(
     assetA || null,
@@ -267,7 +274,7 @@ function ManagePanel({
    * and that deposit is what SETS the price, so both legs are typed.
    */
   const isFirstDeposit = depositQuote?.first_deposit === true
-  const depositBValue = isFirstDeposit ? depositB : quotedB
+  const depositBValue = isFirstDeposit ? depositB : fit ? fit.other.toString() : fit === null ? '' : quotedB
   const validationB = toBase(depositBValue, assetBDivisible)
   const depositBResult = validationB.ok ? validationB : null
   const depositBRaw = depositBResult?.raw ?? 0
@@ -513,6 +520,7 @@ function ManagePanel({
                 label="You put in"
                 value={depositA}
                 onChange={(v) => setDepositA(sanitizeAmountInput(v))}
+                onBlur={() => { if (fit) setDepositA(fromBase(fit.give.toString(), assetADivisible)) }}
                 error={depositA && !validationA.ok ? rawErrorMessage(validationA.error, assetA) : null}
                 chip={<AssetChip asset={assetA} onClick={onSelectAsset && (() => onSelectAsset('a'))} />}
                 sub={balanceLine(
@@ -594,28 +602,18 @@ function ManagePanel({
             )}
 
             <PanelSection bare className="space-y-2">
-              {!validSettings && <FormNotice tone="error">Correct the fee rate or slippage in Settings before submitting.</FormNotice>}
-              {quoteChanged && <FormNotice tone="warn">The quote changed or could not be reconfirmed. Review it and submit again.</FormNotice>}
+              {leastA && <FormNotice tone="warn" action={{ label: `Add ${formatAmount(leastA)}`, onClick: () => setDepositA(leastA) }}>Too little for 1 {assetB}</FormNotice>}
+              {!validSettings && <FormNotice tone="error">Check settings</FormNotice>}
+              {quoteChanged && <FormNotice tone="warn">Amounts changed, check again</FormNotice>}
               {detailsUnavailableAsset && (
-                <FormNotice tone="error">
-                  Couldn&apos;t load {detailsUnavailableAsset}&apos;s details. Check the asset name or try again.
-                </FormNotice>
+                <FormNotice tone="error">{detailsUnavailableAsset} didn’t load</FormNotice>
               )}
               {(balanceAError || balanceBError) && (
-                <FormNotice tone="error">
-                  Couldn&apos;t load your spendable {balanceAError ? assetA : assetB} balance.{' '}
-                  <button
-                    className="underline"
-                    onClick={() => void (balanceAError ? refreshBalanceA() : refreshBalanceB())}
-                  >
-                    Retry
-                  </button>
-                  .
-                </FormNotice>
+                <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void (balanceAError ? refreshBalanceA() : refreshBalanceB()) }}>Balance didn’t load</FormNotice>
               )}
               {(depositAOverBalance || depositBOverBalance) && (
                 <FormNotice tone="error">
-                  Not enough {depositAOverBalance ? assetA : assetB} for this deposit.
+                  Not enough {depositAOverBalance ? assetA : assetB}
                 </FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}

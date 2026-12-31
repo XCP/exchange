@@ -63,23 +63,24 @@ function Receipt({ sent: { txid, trade, at }, onDone }: { sent: Sent; onDone: ()
   const pool = trade.through === 'pool'
   const tone = trade.kind === 'sell' ? 'text-red-400' : 'text-green-400'
   return (
-    <section aria-label="Receipt" className="flex min-w-0 flex-col items-center rounded-2xl bg-zinc-800/50 p-4 text-center tabular-nums transition duration-300 starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none sm:p-5">
-      <div className="my-auto flex w-full flex-col items-center py-4">
-        <CardArt asset={trade.asset} label={trade.label} className="h-36 w-28" />
+    <section aria-label="Receipt" className="flex min-w-0 flex-col text-center tabular-nums transition duration-300 starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none">
+      <div className="flex grow flex-col items-center justify-center rounded-2xl bg-zinc-800/50 px-5 py-8">
+        <CardArt asset={trade.asset} label={trade.label} natural className="max-h-40 w-28" />
         <h3 className="mt-4 max-w-full text-2xl font-semibold leading-tight tracking-[-0.02em] break-words text-zinc-50">
           <span className={pool || state === 'failed' ? '' : tone}>{VERBS[trade.kind][traded ? 1 : state === 'failed' ? 2 : 0]}</span>
-          {!pool && <> {amount != null && quantity(amount)} {trade.label}</>}
+          {!pool && <> {amount != null && quantity(amount)}{state === 'part' && trade.amount != null && ` of ${quantity(trade.amount)}`} {trade.label}</>}
         </h3>
         <p className="mt-1 max-w-full break-words text-zinc-400">
           {pool ? trade.label : trade.money && paid != null && <>for {inCoin ? <><Digits>{inCoin.number}</Digits> {inCoin.unit}</> : `${quantity(paid)} ${trade.money.label}`}{trade.money.each && ' each'}</>}
         </p>
         <p role="status" className="mt-5 flex min-h-6 items-center gap-2 font-medium">
           {state === 'waiting' ? <><LiveDot /><span className="text-amber-400">Waiting for a block</span></>
-            : <><Mark ok={state !== 'failed'} /><span className={state === 'failed' ? 'text-red-400' : 'text-zinc-50'}>{ending(outcome, trade)}</span></>}
+            : <><Mark as={state} /><span className={state === 'failed' ? 'text-red-400' : 'text-zinc-50'}>{ending(outcome, trade)}</span></>}
         </p>
         <p className="mt-0.5 min-h-5 text-sm text-zinc-400">{block != null ? `Block ${block.toLocaleString('en-US')}` : now ? `Sent ${now - at < 60 ? 'just now' : `${age(at, now)} ago`}` : ''}</p>
       </div>
-      <div className="flex w-full gap-2">
+      {/* Where the form's own button was. */}
+      <div className="mt-3 flex gap-2">
         <a href={`https://www.xcp.io/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="flex h-14 flex-1 items-center justify-center rounded-2xl font-medium text-zinc-300 ring-1 ring-inset ring-zinc-700 transition-colors hover:bg-zinc-800 hover:text-zinc-50">View</a>
         <button type="button" onClick={next ? next.onClick : onDone} className="h-14 flex-[2] rounded-2xl bg-zinc-100 text-[17px] font-semibold text-zinc-950 transition-colors hover:bg-white">{next ? next.label : pool ? 'Done' : 'New trade'}</button>
       </div>
@@ -87,10 +88,17 @@ function Receipt({ sent: { txid, trade, at }, onDone }: { sent: Sent; onDone: ()
   )
 }
 
-function Mark({ ok }: { ok: boolean }) {
+const MARKS = {
+  good: ['bg-green-400', 'M3.5 8.5l3 3 6-7'],
+  some: ['bg-amber-400', 'M4 8h8'],
+  bad: ['bg-red-400', 'M4 4l8 8m0-8l-8 8'],
+} as const
+
+function Mark({ as }: { as: Outcome['state'] }) {
+  const [colour, path] = MARKS[as === 'failed' ? 'bad' : as === 'part' ? 'some' : 'good']
   return (
-    <span aria-hidden className={`flex size-5 items-center justify-center rounded-full text-zinc-950 ${ok ? 'bg-green-400' : 'bg-red-400'}`}>
-      <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={ok ? 'M3.5 8.5l3 3 6-7' : 'M4 4l8 8m0-8l-8 8'} /></svg>
+    <span aria-hidden className={`flex size-5 items-center justify-center rounded-full text-zinc-950 ${colour}`}>
+      <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
     </span>
   )
 }

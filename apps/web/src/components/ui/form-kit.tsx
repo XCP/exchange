@@ -25,7 +25,7 @@ export function Panel({ children, className = '' }: { children: ReactNode; class
 
 /** One tile of a form, or, `bare`, the messages and button at its foot. */
 export function PanelSection({ children, className = '', bare }: { children: ReactNode; className?: string; bare?: boolean }) {
-  return <div className={`${bare ? 'pt-1.5' : 'rounded-2xl bg-zinc-800/50 px-5 py-4'} ${className}`}>{children}</div>
+  return <div className={`${bare ? 'pt-1.5' : 'rounded-2xl bg-zinc-800/50 px-5 py-4 ring-inset ring-zinc-600 has-[input:focus]:ring-1'} ${className}`}>{children}</div>
 }
 
 /** Digits and a dot with nothing after it. */
@@ -342,10 +342,12 @@ export function PriceRow({ value, onChange, unit, placeholder = '0', error: prob
 }) {
   const id = useId()
   const error = HALF_TYPED.test(value) ? null : problem
+  // As tall as the row and its line of small print, so one or several makes no difference to what is under it.
+  if (single) return <div className="flex h-[4.5rem] items-center px-2 text-sm tabular-nums text-zinc-400"><span className="min-w-0 flex-1 truncate py-1">{hint}</span>{chips && <span className="flex shrink-0 gap-1">{chips}</span>}</div>
   return (
     <div>
-      <div className={`flex h-12 items-center gap-2 rounded-2xl pl-5 pr-3 ${single && !hint && !chips ? '' : 'bg-zinc-800/50'} ${error ? 'ring-1 ring-inset ring-amber-400/60' : ''}`}>
-        {single ? <span className="-ml-2 min-w-0 flex-1 truncate text-sm tabular-nums text-zinc-400">{hint}</span> : (
+      <div className={`flex h-12 items-center gap-2 rounded-2xl bg-zinc-800/50 pl-5 pr-3 ring-inset has-[input:focus]:ring-1 ${error ? 'ring-1 ring-amber-400/60' : 'ring-zinc-600'}`}>
+        {(
           <>
             <label htmlFor={id} className="shrink-0 text-zinc-400">Price each</label>
             <input
@@ -372,9 +374,9 @@ export function PriceRow({ value, onChange, unit, placeholder = '0', error: prob
         )}
         {chips && <div className="flex shrink-0 items-center gap-1">{chips}</div>}
       </div>
-      {single ? <div className="h-6" /> : (error
+      {error
         ? <p id={`${id}-error`} role="alert" className="min-h-6 px-2 pt-1 text-sm text-amber-400">{error}</p>
-        : <div className="min-h-6 px-2 pt-1 text-sm tabular-nums text-zinc-400">{hint}</div>)}
+        : <div className="min-h-6 px-2 pt-1 text-sm tabular-nums text-zinc-400">{hint}</div>}
     </div>
   )
 }

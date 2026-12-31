@@ -55,8 +55,8 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
   const toPick = useToPick()
   const usdPer = useUsdPer()
   const height = useLatestBlock()?.height ?? null
-  const { orders, isLoading: ordersLoading } = useLatestOrders('open', { baseAsset: asset, includeTotal: false })
-  const { dispensers, isLoading: dispensersLoading } = useDispensersLatest({ asset, status: 'open', includeTotal: false }, 200)
+  const { orders, isLoading: ordersLoading, error: ordersError } = useLatestOrders('open', { baseAsset: asset, includeTotal: false })
+  const { dispensers, isLoading: dispensersLoading, error: dispensersError } = useDispensersLatest({ asset, status: 'open', includeTotal: false }, 200)
   const { pools, isLoading: poolsLoading } = useAssetPoolVenue(asset)
   const { info } = useAssetInfo(asset)
   const pool = asset === 'XCP' ? undefined : pools.find((p) => p.counter_asset === 'XCP')
@@ -80,7 +80,8 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
       soon: incoming(asset, waiting.filter((r) => !open.some((o) => o.txHash === r.txHash)), { ...best, orders: book, pool: pool ?? null }, usdPer),
     }
   }, [orders, dispensers, height, usdPer, asset, label, pool, divisible, waiting])
-  const loading = ordersLoading || dispensersLoading || poolsLoading
+  // A list that failed to load is not an empty one, so nothing is said to be missing on its account.
+  const loading = ordersLoading || dispensersLoading || poolsLoading || (ordersError != null && orders.length === 0) || (dispensersError != null && dispensers.length === 0)
   const offer = (verb: Offer['verb'], row: FeedRow | null, better: FeedRow | null, by: Taking | null, next: FeedRow | null): Offer[] => {
     const coming = better && some(toPick(better))
     const best = row && some(toPick(row))

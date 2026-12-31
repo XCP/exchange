@@ -7,6 +7,7 @@ import { AssetArt, Digits, LiveDot } from '@/components/home/live-table'
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useOffers, type Deal, type Offer } from '@/components/home/use-offers'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
+import { useBalance } from '@/lib/hooks/useBalance'
 import { useCard } from '@/lib/hooks/useCard'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
@@ -15,6 +16,7 @@ import { useRateThen } from '@/lib/hooks/useRateThen'
 import { useTradingMempool } from '@/lib/hooks/useMempool'
 import { useHolders } from '@/lib/hooks/useHolders'
 import { useNow } from '@/lib/hooks/useNow'
+import { useWallet } from '@/lib/wallet/wallet-context'
 import { meetsPrice } from '@/lib/expected-match'
 import { mempoolRows } from '@/lib/live-feed'
 import { useDisplayPreferences } from '@/lib/display-preferences'
@@ -38,22 +40,27 @@ interface ViewerProps {
 export function Viewer({ asset, label, pick, page }: ViewerProps) {
   const { offers, loading, deal } = useOffers(asset, label, pick)
   return (
-    <div className="grid min-w-0 grid-cols-1 self-start lg:min-h-[37.75rem] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
+    <div className="grid min-w-0 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
       <Stage key={asset} asset={asset} label={label} className="h-64 sm:h-auto sm:min-h-[30rem]" />
       <div className="min-w-0 px-5 pb-6 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
-        <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
+        {/* As tall as the Buy and Sell bar beside it, so the two sit on one line. */}
+        <div className="mb-3 flex items-center justify-between gap-3 sm:mb-2 sm:min-h-[3.25rem]">
           <Back page={page} />
           <Controls />
         </div>
         <Name label={label} page={page} />
         <Origin asset={asset} />
+        {page && <About asset={asset} lines={2} />}
         <Facts asset={asset} />
         <LastSale asset={asset} deal={deal} />
-        <Notes pick={pick} />
-        <div className="mt-4 divide-y divide-zinc-900 overflow-hidden rounded-2xl bg-zinc-800/50 tabular-nums">
-          <OfferList offers={offers} loading={loading} page={page} />
+        {page && <Notes pick={pick} />}
+        <div className="mt-4 space-y-0.5 rounded-2xl bg-zinc-800/50 p-1 tabular-nums">
+          <OfferList asset={asset} offers={offers} loading={loading} page={page} />
         </div>
+        {/* On the homepage one asset follows another, so what only some of them have goes last, where it moves nothing. */}
+        {!page && <Notes pick={pick} />}
         <Onward asset={asset} label={label} page={page} />
+        {!page && <About asset={asset} lines={1} />}
       </div>
     </div>
   )
@@ -64,26 +71,29 @@ function Origin({ asset }: { asset: string }) {
   const { card, isLoading } = useCard(asset)
   const { info } = useAssetInfo(asset)
   const number = card && [card.series != null && `Series ${card.series}`, card.card != null && `Card ${card.card}`].filter(Boolean).join(', ')
-  const about = plainDescription(info?.description, asset)
-  // XCP belongs to nobody, so it has no line here at all.
+  // XCP belongs to nobody, so what it is goes here instead.
   const nobody = !isLoading && !card && info != null && !info.issuer
   const link = 'rounded-full bg-zinc-800 px-3 py-1 font-medium text-zinc-100 transition-colors hover:bg-zinc-700'
   return (
-    <>
-      {!nobody && <p className="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5 text-[15px] text-zinc-300">
-        {card ? (
+      <p className="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5 text-[15px] text-zinc-300 sm:flex-nowrap">
+        {nobody ? <span>{info && plainDescription(info.description, asset)}</span> : card ? (
           <>
-            <a href={`https://digirare.com/x/${card.collection}`} target="_blank" rel="noopener noreferrer" className={link}>{card.collection_name ?? card.collection}</a>
-            {number && <span>{number}</span>}
-            {card.artist && <span>by <span className="font-medium text-zinc-100">{card.artist}</span></span>}
+            <a href={`https://digirare.com/x/${card.collection}`} target="_blank" rel="noopener noreferrer" className={`shrink-0 ${link}`}>{card.collection_name ?? card.collection}</a>
+            {number && <span className="shrink-0">{number}</span>}
+            {card.artist && <span title={card.artist} className="min-w-0 truncate">by <span className="font-medium text-zinc-100">{card.artist}</span></span>}
           </>
         ) : !isLoading && info?.issuer && (
           <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className={`-ml-1 ${link}`}>{formatAddress(info.issuer)}</a></>
         )}
-      </p>}
-      {about && <p className="mt-2.5 text-pretty text-[15px] leading-snug text-zinc-300"><Clamped lines={2} long={about.length > 80}>“{about}”</Clamped></p>}
-    </>
+      </p>
   )
+}
+
+/** What its issuer wrote on it. */
+function About({ asset, lines }: { asset: string; lines: 1 | 2 }) {
+  const { info } = useAssetInfo(asset)
+  const about = info?.issuer ? plainDescription(info.description, asset) : null
+  return about && <p className="mt-2.5 text-pretty text-[15px] leading-snug text-zinc-300"><Clamped lines={lines} long={about.length > lines * 40}>“{about}”</Clamped></p>
 }
 
 /** What a collector asks first: how rare, how widely held, how old. */
@@ -122,7 +132,7 @@ function LastSale({ asset, deal }: { asset: string; deal: Deal | null }) {
   const sold = deal?.price ?? (last && price(last.price, last.quote_asset))
   const rate = last && !deal?.price && rateThen(last.block_time, last.quote_asset)
   return (
-    <p className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 border-b border-zinc-800 py-2.5 tabular-nums">
+    <p className="flex min-h-[4.5rem] flex-col justify-center gap-x-4 border-b border-zinc-800 py-2.5 tabular-nums sm:min-h-12 sm:flex-row sm:items-center sm:justify-between">
       {/* Only trades made on the chain are known here; cards also change hands on Emblem, Telegram and so on. */}
       {deal?.price ? <Waiting>Selling now, {age(deal.since, now)}</Waiting> : <span className="text-sm text-zinc-400">Last DEX sale{last && now > 0 && `, ${age(last.block_time, now)} ago`}</span>}
       {sold ? (
@@ -135,7 +145,8 @@ function LastSale({ asset, deal }: { asset: string; deal: Deal | null }) {
   )
 }
 
-const ROW = 'flex min-h-[4.25rem] w-full items-center gap-4 px-4 py-2.5 text-left'
+/** Rounded to sit inside the box's own corners, so its highlight and outline run unbroken all the way round. */
+const ROW = 'flex min-h-[5.5rem] w-full items-center gap-4 rounded-xl px-3 py-2 text-left sm:min-h-16'
 
 function Label({ children }: { children: React.ReactNode }) {
   return <span className="block shrink-0 text-sm text-zinc-400">{children}</span>
@@ -146,17 +157,17 @@ function Nothing({ children }: { children: React.ReactNode }) {
 }
 
 /** Text that may run long: cut to a few lines, and all of it on a click. */
-function Clamped({ lines, long, children }: { lines: 2 | 3; long: boolean; children: React.ReactNode }) {
+function Clamped({ lines, long, children }: { lines: 1 | 2 | 3; long: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   if (!long) return children
-  return <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`w-full text-left [overflow-wrap:anywhere] ${open ? '' : lines === 3 ? 'line-clamp-3' : 'line-clamp-2'}`}>{children}</button>
+  return <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`w-full text-left [overflow-wrap:anywhere] ${open ? '' : ['', 'line-clamp-1', 'line-clamp-2', 'line-clamp-3'][lines]}`}>{children}</button>
 }
 
 function Name({ label, page }: { label: string; page?: boolean }) {
   const As = page ? 'h1' : 'h2'
-  return <As className={`break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 40 ? 'text-xl leading-tight' : label.length > 17 ? 'text-[1.6rem] sm:text-3xl' : label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>
+  return <As className={`flex min-h-[2.9rem] flex-col justify-center break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 40 ? 'text-xl leading-tight' : label.length > 17 ? 'text-[1.6rem] sm:text-3xl' : label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>
     {/* A long subasset breaks after a dot or an underscore, not in the middle of a word. They run to 250 characters. */}
-    <Clamped lines={3} long={label.length > 80}>{label.split(/(?<=[._])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</Clamped>
+    <Clamped lines={3} long={label.length > 80}><span>{label.split(/(?<=[._])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span></Clamped>
   </As>
 }
 
@@ -170,14 +181,16 @@ const VERB = {
 } as const
 
 /** Choosing one sets the form up beside it, and the chosen one stays lit. */
-function OfferList({ offers, loading, page }: { offers: Offer[]; loading: boolean; page?: boolean }) {
+function OfferList({ asset, offers, loading, page }: { asset: string; offers: Offer[]; loading: boolean; page?: boolean }) {
   const trade = useHomeTrade()
   const now = useNow()
   // On the asset's own page the offer is somewhere in the lists below; the homepage's lists are about everything.
   const take = (p: Pick) => trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p)
-  if (offers.length === 0) return <div aria-busy={loading} className="h-[8.5rem]" />
-  return offers.map((o) => (
-      <div key={o.verb}>
+  // Each keeps its place while the other is still on its way. XCP can only be bought.
+  return (asset === 'XCP' ? ['Buy'] as const : ['Buy', 'Sell'] as const).map((verb) => {
+    const o = offers.find((each) => each.verb === verb)
+    return !o ? <div key={verb} aria-busy={loading}><div className={ROW} /></div> : (
+      <div key={verb}>
         <button type="button" aria-pressed={o.chosen} onClick={() => take(o.pick)} className={`group ${ROW} transition-colors enabled:hover:bg-zinc-800/60`}>
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
@@ -194,14 +207,15 @@ function OfferList({ offers, loading, page }: { offers: Offer[]; loading: boolea
             type="button"
             aria-pressed={o.arriving.chosen}
             onClick={() => take(o.arriving!.pick)}
-            className={`flex w-full items-baseline justify-between gap-3 px-4 py-2.5 text-left transition-colors ${o.arriving.chosen ? 'bg-zinc-800' : 'hover:bg-zinc-800/60'}`}
+            className={`flex w-full items-baseline justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${o.arriving.chosen ? 'bg-zinc-800' : 'hover:bg-zinc-800/60'}`}
           >
             <span className="min-w-0 truncate font-medium text-zinc-100"><Digits>{o.arriving.pick.price?.number ?? ''}</Digits> <span className="text-sm text-zinc-400">{o.arriving.pick.price?.unit}</span></span>
             <Waiting ring>{o.verb === 'Buy' ? 'Cheaper' : 'Higher'}, listing {age(o.arriving.since, now)}</Waiting>
           </button>
         )}
       </div>
-  ))
+    )
+  })
 }
 
 /** Something that has not happened yet: a full dot when it is about to trade, a ring when it is only joining the queue. */
@@ -234,7 +248,7 @@ function Taken({ offer: { verb, taking } }: { offer: Offer }) {
 
 function Price({ number, unit, money }: { number: string; unit: string; money?: string }) {
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+    <span className="flex min-w-0 flex-col gap-x-2.5 sm:flex-row sm:items-baseline">
       <span className="truncate text-xl font-semibold tracking-[-0.01em] text-zinc-50">
         <Digits>{number}</Digits> <span className="text-sm font-medium text-zinc-300">{unit}</span>
       </span>
@@ -288,23 +302,21 @@ function Round({ label, onClick, path }: { label: string; onClick?: (() => void)
   )
 }
 
-/** The next thing to do with it: its own page from the front page, its pool where it has one, and passing it on. */
+/** The next thing to do with it: its own page from the front page, its pool where it has one, and how many of it are yours. */
 function Onward({ asset, label, page }: { asset: string; label: string; page?: boolean }) {
   const { preferred: pool } = useAssetPoolVenue(page && asset !== 'XCP' ? asset : null)
-  const [copied, setCopied] = useState(false)
-  const path = `/${encodeURIComponent(label)}`
+  const { address } = useWallet()
+  const { balance } = useBalance(address, asset === 'BTC' ? null : asset)
+  const { quantity } = useDisplayPreferences()
   const link = 'inline-flex h-10 items-center justify-center gap-2 rounded-full bg-zinc-800 px-4 font-medium text-zinc-100 transition-colors hover:bg-zinc-700'
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(`${window.location.origin}${path}`) } catch { return }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
+  const owned = balance != null && balance > 0
+  if (page && !pool && !owned) return null
   return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      {!page && <Link href={path} className={link}>Full page<Icon path="M6 3.5h6.5V10M12.5 3.5l-9 9" /></Link>}
+    <div className="mt-4 flex min-h-10 flex-wrap items-center gap-2">
+      {!page && <Link href={`/${encodeURIComponent(label)}`} className={link}>Full page<Icon path="M6 3.5h6.5V10M12.5 3.5l-9 9" /></Link>}
       {pool && <Link href={`/liquidity/deposit/${encodeURIComponent(asset)}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>}
-      <button type="button" onClick={copy} className={`${link} min-w-32`}>{copied ? 'Copied' : 'Copy link'}<Icon path={copied ? 'M3 8.5l3.5 3.5L13 4.5' : 'M6.5 9.5l3-3M7 4.5l1-1a3 3 0 014.5 4.5l-1 1M9 11.5l-1 1A3 3 0 013.5 8l1-1'} /></button>
       {!page && <button type="button" onClick={() => document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className={`${link} lg:hidden`}>Back to list</button>}
+      {owned && <span className="px-2 tabular-nums text-zinc-400">You own <span className="font-semibold text-zinc-50">{quantity(balance)}</span></span>}
     </div>
   )
 }
@@ -318,6 +330,8 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
   const [broken, setBroken] = useState(false)
   /** Many early assets only ever had a 48-pixel icon, which turns to mush stretched across the stage. */
   const [tiny, setTiny] = useState(false)
+  /** A card stands from the top line; anything as wide as it is tall sits in the middle. */
+  const [tall, setTall] = useState(false)
   /** Some cards are films, which a picture cannot show. Theirs is a still, and the film plays when it is opened. */
   const [film, setFilm] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -332,12 +346,12 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
   return (
     <>
       <button type="button" aria-label={`${film ? 'Play' : 'Enlarge'} ${label}`} onClick={() => { large.current?.showModal(); setPlaying(film) }} className={`group ${frame} ${film ? 'cursor-pointer' : 'cursor-zoom-in'}`}>
-        <span className={`absolute transition duration-300 starting:scale-95 starting:opacity-0 motion-reduce:transition-none ${tiny ? 'size-40' : 'inset-x-3 inset-y-4 sm:inset-6'}`}>
+        <span className={`absolute transition duration-300 starting:scale-95 starting:opacity-0 motion-reduce:transition-none ${tiny ? 'size-40' : 'inset-x-3 inset-y-4 sm:inset-5'}`}>
           <Image
             key={src} src={src} alt={label} fill unoptimized sizes="400px"
             onError={() => (film ? setBroken : setFilm)(true)}
-            onLoad={(e) => setTiny(e.currentTarget.naturalWidth < 128)}
-            className={`object-contain drop-shadow-2xl ${tiny ? '[image-rendering:pixelated]' : ''}`}
+            onLoad={({ currentTarget: { naturalWidth: w, naturalHeight: h } }) => { setTiny(w < 128); setTall(w >= 128 && h > w * 1.1) }}
+            className={`object-contain drop-shadow-2xl ${tall ? 'sm:object-top' : ''} ${tiny ? '[image-rendering:pixelated]' : ''}`}
           />
         </span>
         {film && (
@@ -362,12 +376,12 @@ function Notes({ pick }: { pick: Pick | null }) {
   if (plan?.kind === 'order') {
     // Only one that would accept this price is in the way.
     const ahead = plan.price !== '' && mempoolRows(entries).some((r) => r.kind === 'order' && r.tone === plan.side && r.asset === plan.asset && r.paid?.asset === plan.quote && meetsPrice(r, Number(plan.price)))
-    return ahead && <Note>Someone else has an order waiting that may fill this first. If it does, yours stays open until it fills, expires or you cancel it.</Note>
+    return ahead && <Note>Someone ahead may fill this first</Note>
   }
   if (plan?.kind !== 'dispenser' || isLoading) return null
   const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
   if (inStock.length === 0 || inStock.some((d) => d.source === plan.address)) return null
-  return <Note>That dispenser is sold out or closed. The form has the cheapest one still open.</Note>
+  return <Note>That one is gone. This is the cheapest.</Note>
 }
 
 function Note({ children }: { children: React.ReactNode }) {

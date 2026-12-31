@@ -89,7 +89,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const plain = token.name === 'XCP'
   const { pools: venues, isLoading: venuesLoading } = useAssetPoolVenue(plain ? null : token.name)
   const { info } = useAssetInfo(token.name || null)
-  const { dispensers, isLoading } = useAssetDispensers(token.name, 200)
+  const { dispensers, isLoading, failed: sellersFailed, retry: retrySellers } = useAssetDispensers(token.name, 200)
   const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
   const height = useLatestBlock()?.height ?? null
   const usdPer = useUsdPer()
@@ -204,24 +204,22 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           {way !== 'btc' && <ExpirationSetting value={settings.expiration} onChange={settings.setExpiration} />}
         </FormSettings>
       </div>
-      {/* XCP itself only trades at dispensers, so there it has nothing to choose. */}
-      {!plain && (
-        <div role="group" aria-label="Where" className="mb-2 flex min-h-10 items-center gap-1">
-          {([...(swapPool ? ['swap'] : []), 'limit', 'btc'] as Way[]).map((to) => (
-            <button
-              key={to}
-              type="button"
-              aria-pressed={way === to}
-              // Nobody is selling one for bitcoin.
-              disabled={to === 'btc' && way !== 'btc' && side === 'buy' && !isLoading && inStock.length === 0}
-              onClick={() => go(to)}
-              className={`h-10 rounded-full px-4 font-medium transition-colors ${way === to ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 enabled:hover:text-zinc-100 disabled:text-zinc-600'}`}
-            >
-              {WAY[to]}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* XCP itself only trades at dispensers. It says so, which also keeps the form in one place from asset to asset. */}
+      <div role="group" aria-label="Where" className="mb-2 flex min-h-10 items-center gap-1">
+        {((plain ? ['btc'] : [...(swapPool ? ['swap'] : []), 'limit', 'btc']) as Way[]).map((to) => (
+          <button
+            key={to}
+            type="button"
+            aria-pressed={way === to}
+            // Nobody is selling one for bitcoin.
+            disabled={to === 'btc' && way !== 'btc' && side === 'buy' && !isLoading && inStock.length === 0}
+            onClick={() => go(to)}
+            className={`h-10 rounded-full px-4 font-medium transition-colors ${way === to ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 enabled:hover:text-zinc-100 disabled:text-zinc-600'}`}
+          >
+            {WAY[to]}
+          </button>
+        ))}
+      </div>
       {way == null && <div aria-busy="true" className="h-[23rem]" />}
       {way === 'swap' && (
         <SwapWidget
@@ -253,8 +251,9 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           onFlip={flip}
           dispensers={side === 'buy' ? offered : units.length > 0 ? units : inStock}
           dispensersLoading={isLoading}
+          onRetry={sellersFailed ? retrySellers : undefined}
           pinnedAddress={pinned ? seller : null}
-          pickGone={!!seller && !pinned && !isLoading}
+          pickGone={!!seller && !pinned && !isLoading && !sellersFailed}
           seedAmount={side === 'sell' ? opening : pinned ? opensOn(pinned, opening) : offered[0] && opensOn(offered[0], opening)}
           mode={side}
           feeRate={settings.feeRate}
@@ -278,14 +277,10 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           poolPrice={poolPrice}
           seedPrice={picked?.price}
           seedAmount={picked?.amount || opening}
+          unconfirmed={picked != null && pick?.waiting}
         />
       )}
       <AssetSelect open={choosingMoney} onOpenChange={setChoosingMoney} onSelect={pickMoney} source="money" />
-      {way === 'limit' && pick?.waiting && plan?.kind === 'order' && (
-        <p className="mt-2 px-2 text-sm text-zinc-400">
-          Offer not confirmed yet
-        </p>
-      )}
     </div>
   )
 }

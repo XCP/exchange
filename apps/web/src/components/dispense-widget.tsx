@@ -17,7 +17,7 @@ import { useSatsMode } from '@/lib/sats-context'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { formatBtcAmount } from '@/utils/format-price'
 import { lotsLeft, mostForSats } from '@/lib/dispenser-route'
-import { toBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, fromSats, isPositive, ROUND_DOWN } from '@/utils/numeric'
+import { toBase, fromBase, sanitizeAmountInput, fieldError, big, num, fromSats, isPositive, ROUND_DOWN } from '@/utils/numeric'
 import { formatAddress } from '@/utils/format-address'
 import { validFeeRate } from '@/utils/form-settings'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
@@ -49,6 +49,7 @@ export function DispenseWidget({
   onAssetChange,
   dispensers,
   dispensersLoading,
+  onRetry,
   pinnedAddress,
   pickGone,
   onMoney,
@@ -66,6 +67,8 @@ export function DispenseWidget({
   /** Price-sorted, cheapest first. */
   dispensers: Dispenser[]
   dispensersLoading: boolean
+  /** The list could not be read, so it says nothing about what is for sale. */
+  onRetry?: () => void
   /** Opens the choice of what to pay with, or be paid in. */
   onMoney?: () => void
   /** Turns the trade round. */
@@ -315,7 +318,7 @@ export function DispenseWidget({
               value={spend ?? (asked.isGreaterThan(0) ? satsMode ? asked.toFixed(0) : asked.shiftedBy(-8).toFixed(8) : '')}
               onChange={(v) => setSpend(sanitizeAmountInput(v))}
               onBlur={settle}
-              error={spend?.trim() && !spendResult.ok ? rawErrorMessage(spendResult.error, 'BTC') : null}
+              error={spend?.trim() && !spendResult.ok ? fieldError(spendResult.error, 'BTC') : null}
               chip={<AssetChip asset="BTC" onClick={onMoney} />}
               meta={address && spendable > 0 && dispensers.length > 0 ? (
                 <BalancePresets onPick={(pct) => {
@@ -343,7 +346,7 @@ export function DispenseWidget({
             <AmountField
               label="You get"
               value={tokensInput}
-              error={spend === null && tokensInput && !requestedResult.ok ? rawErrorMessage(requestedResult.error, asset) : null}
+              error={spend === null && tokensInput && !requestedResult.ok ? fieldError(requestedResult.error, asset) : null}
               onChange={(v) => setTokensInput(sanitizeAmountInput(v))}
               chip={
                 <AssetChip
@@ -356,7 +359,7 @@ export function DispenseWidget({
                 <AmountFoot
                   left={lotOnly && each ? `Lots of ${formatAmount(each.give_quantity_normalized)}` : ''}
                   right={dispensers.length > 0 ? (
-                    <button type="button" onClick={() => setTokensInput(available)} className="transition-colors hover:text-zinc-100">
+                    <button type="button" onClick={() => setTokensInput(available)} className="underline-offset-2 transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 focus-visible:underline focus-visible:outline-none">
                       {formatAmount(available)} available
                     </button>
                   ) : ''}
@@ -399,7 +402,9 @@ export function DispenseWidget({
             {/* Keyed on the LIST, not on the routed pick. Nothing is routed
                 until an amount is typed, and "no open dispensers" beside a
                 full list of them is the worst kind of wrong. */}
-            {dispensers.length === 0 && !dispensersLoading && (
+            {onRetry ? (
+              <FormNotice tone="warn" action={{ label: 'Retry', onClick: onRetry }}>Couldn’t load what’s for sale</FormNotice>
+            ) : dispensers.length === 0 && !dispensersLoading && (
               <FormNotice tone="info" action={onNamePrice && asset !== 'XCP' && { label: 'Offer XCP', onClick: onNamePrice }}>None for sale</FormNotice>
             )}
             {pickGone && dispensers.length > 0 && <FormNotice tone="info">Your pick is gone. Showing the rest.</FormNotice>}
@@ -420,7 +425,7 @@ export function DispenseWidget({
               {busy
                 ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
                 : dispensers.length === 0 && !dispensersLoading
-                  ? 'None for sale'
+                  ? onRetry ? 'Not loaded' : 'None for sale'
                   : !typed && !(spending && !forSpend)
                     ? 'Enter an amount'
                     : address && !btcKnown
@@ -651,7 +656,7 @@ function CreateDispenser({
               label="You sell"
               value={escrow}
               onChange={(v) => setEscrow(sanitizeAmountInput(v))}
-              error={escrow && !escrowResult.ok ? rawErrorMessage(escrowResult.error, asset) : null}
+              error={escrow && !escrowResult.ok ? fieldError(escrowResult.error, asset) : null}
               chip={
                 <AssetChip
                   asset={asset}
@@ -685,7 +690,7 @@ function CreateDispenser({
               value={single ? price : rateSats > 0 && dispenses > 0 ? big(rateSats).times(dispenses).dividedBy(SATS_PER_BTC).toFixed(8) : ''}
               onChange={(v) => setPrice(sanitizeAmountInput(v))}
               readOnly={!single}
-              error={single && price && !rateResult.ok ? rawErrorMessage(rateResult.error, 'BTC') : null}
+              error={single && price && !rateResult.ok ? fieldError(rateResult.error, 'BTC') : null}
               placeholder={single && cheapestSats ? cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8) : '0'}
               chip={<AssetChip asset="BTC" onClick={onMoney} />}
               sub={<AmountFoot left={dispenses > 0 && usdPerToken ? money(usdPerToken * dispenses) : ''} right={dispenses > 1 ? 'If all sell' : ''} />}
@@ -697,7 +702,7 @@ function CreateDispenser({
             onChange={(v) => setPrice(sanitizeAmountInput(v))}
             unit="BTC"
             placeholder={cheapestSats ? cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8) : '0'}
-            error={price && !rateResult.ok ? rawErrorMessage(rateResult.error, 'BTC') : null}
+            error={price && !rateResult.ok ? fieldError(rateResult.error, 'BTC') : null}
             single={single}
             // Sit above the cheapest, or go just under it. With nothing on sale there is nothing to step from.
             chips={cheapestSats ? (

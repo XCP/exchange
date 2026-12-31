@@ -15,7 +15,7 @@ export function TopBar() {
           <RiTerminalBoxLine aria-hidden className="text-[22px] text-green-500" />
           XCP DEX
         </Link>
-        <div className="order-last w-full overflow-x-auto md:order-none md:w-auto">
+        <div className="order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 md:order-none md:w-auto">
           <TopNav />
         </div>
         <div className="ml-auto flex min-w-0 items-center justify-end gap-3 md:flex-1">
