@@ -16,6 +16,12 @@ describe('sellWall', () => {
     expect(wall.map((l) => [l.upTo, l.clears])).toEqual([[100, 0.01], [200, 0.03]])
   })
 
+  it('joins sellers less than a sat apart but charges what each one asks', () => {
+    const wall = sellWall([seller('a', '0.00000008', '100'), seller('b', '0.000000084', '100')])
+    expect(wall.map((l) => [l.price, l.amount])).toEqual([[0.00000008, 200]])
+    expect(wall[0].clears).toBeCloseTo(0.0000164, 12)
+  })
+
   it('stops at twice the cheapest price', () => {
     expect(sellWall([seller('a', '0.0001', '1'), seller('b', '0.0002', '1'), seller('c', '0.00020001', '1')])).toHaveLength(2)
   })

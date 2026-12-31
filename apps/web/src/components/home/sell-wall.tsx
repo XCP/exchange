@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AssetArt, LiveDot, PANEL } from '@/components/home/live-table'
+import { AssetArt, Digits, LiveDot, PANEL } from '@/components/home/live-table'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useMempoolDispenses } from '@/lib/hooks/useMempool'
 import { useBtcPrice } from '@/lib/hooks/useNetworkInfo'
@@ -54,20 +54,20 @@ export function SellWall() {
         <p className="px-2 py-10 text-zinc-400">{isLoading ? 'Loading sellers…' : `Nobody is selling ${asset} for BTC right now.`}</p>
       ) : (
         <div className="tabular-nums" onMouseLeave={() => setPointed(null)}>
-          <p className="mt-5 flex items-baseline gap-3 px-2">
-            <span className="text-3xl font-semibold tracking-[-0.03em] text-zinc-50">
-              {price(best.price, 'BTC').number} <span className="text-lg font-medium tracking-normal text-zinc-500">{price(best.price, 'BTC').unit}</span>
+          <p className="mt-5 flex items-baseline justify-between gap-3 whitespace-nowrap px-2">
+            <span className="text-2xl font-semibold tracking-[-0.02em] text-zinc-50">
+              <Digits>{price(best.price, 'BTC').number}</Digits> <span className="text-base font-medium tracking-normal text-zinc-500">{price(best.price, 'BTC').unit}</span>
             </span>
-            <span className="text-lg text-zinc-400">{money(btcUsd == null ? null : best.price * btcUsd, true)}</span>
+            <span className="text-zinc-400">{money(btcUsd == null ? null : best.price * btcUsd, true)}</span>
           </p>
           <p className="mt-2 px-2 text-zinc-400">
             <b className="font-semibold text-zinc-100">{usd(level.clears)}</b> buys {quantity(level.upTo)} {asset}
           </p>
           <Depth levels={levels} pointed={pointed} average={level.clears / level.upTo} onPoint={setPointed} />
           <div aria-hidden className="mt-4 flex h-8 items-center px-2 text-sm text-zinc-500">
-            <span className="flex-1">Price</span>
-            <span className="w-24 text-right">For sale</span>
-            <span className="w-24 text-right">To clear</span>
+            <span className="flex-1">{price(best.price, 'BTC').unit}</span>
+            <span className="w-20 text-right">For sale</span>
+            <span className="w-20 text-right">To clear</span>
           </div>
           <ol>
             {levels.slice(0, open ? MORE_LEVELS : LEVELS).map((l) => {
@@ -81,11 +81,11 @@ export function SellWall() {
                     className={`flex h-10 items-center rounded-xl px-2 transition-colors ${pointed != null && level === l ? 'bg-zinc-800/60' : ''}`}
                   >
                     <span className="flex flex-1 items-center gap-2 text-zinc-100">
-                      <span>{p.number} <span className="text-zinc-500">{p.unit}</span></span>
+                      <span><Digits>{p.number}</Digits></span>
                       {l.txHashes.some((t) => buying.has(t)) && <><LiveDot /><span className="sr-only">being bought now</span></>}
                     </span>
-                    <span className="w-24 text-right text-zinc-300">{quantity(l.amount)}</span>
-                    <span className="w-24 text-right text-zinc-100">{usd(l.clears)}</span>
+                    <span className="w-20 text-right text-zinc-300">{quantity(l.amount)}</span>
+                    <span className="w-20 text-right text-zinc-100">{usd(l.clears)}</span>
                   </Link>
                 </li>
               )
@@ -96,7 +96,7 @@ export function SellWall() {
               type="button"
               aria-expanded={open}
               onClick={() => setOpen(!open)}
-              className="mt-4.5 flex h-12 w-full items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
+              className="mt-5.5 flex h-12 w-full items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
             >
               {open ? 'Show less' : 'Show more'}
             </button>

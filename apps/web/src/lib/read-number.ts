@@ -27,25 +27,21 @@ export function readQuantity(value: Value, locale: NumberLocale): string {
 }
 
 /**
- * What one costs, and in what. Bitcoin prices are in sats, where they are
- * whole numbers, until a million of them; from there BTC is the shorter read.
- *
- * Nothing on Counterparty divides past eight decimals, so no price shows more.
- * Dividing one side of a trade by the other gives digits nobody could pay.
+ * What one costs, and in what: always to the eighth decimal, where XCP and BTC
+ * both stop. Fixed decimals line up down a column, so a price's size shows in
+ * where its digits sit. With sats switched on, BTC prices are whole sats.
  */
-export function readPrice(value: Value, quote: string, locale: NumberLocale): { number: string; unit: string } {
+export function readPrice(value: Value, quote: string, locale: NumberLocale, inSats = false): { number: string; unit: string } {
   const n = new BigNumber(value ?? NaN)
   if (!n.isFinite()) return { number: MISSING, unit: '' }
-  const sats = quote === 'BTC' && n.lt(0.01)
+  const sats = inSats && quote === 'BTC'
   const unit = sats ? 'sats' : quote
-  // A sat is already the eighth decimal; a cheap token still needs a little more to rank by.
-  const amount = sats ? n.shiftedBy(8) : n
-  const places = sats ? (amount.gte(100) ? 0 : 2) : 8
-  const shown = amount.decimalPlaces(places, BigNumber.ROUND_HALF_UP)
-  if (shown.isZero() && !n.isZero()) {
-    return { number: `<${localizeDisplay(new BigNumber(10).pow(-places).toFixed(), locale)}`, unit }
-  }
-  return { number: localizeDisplay(shorten(shown, sats ? 6 : 4, BigNumber.ROUND_HALF_UP), locale), unit }
+  const places = sats ? 0 : 8
+  const shown = (sats ? n.shiftedBy(8) : n).decimalPlaces(places, BigNumber.ROUND_HALF_UP)
+  const text = shown.isZero() && !n.isZero()
+    ? `<${localizeDisplay(new BigNumber(10).pow(-places).toFixed(), locale)}`
+    : localizeDisplay(shown.toFormat(places), locale)
+  return { number: text, unit }
 }
 
 /**
@@ -66,8 +62,16 @@ export function readMoney(usd: Value, currency: Currency, rate: number, locale: 
   return show(value, {})
 }
 
-/** The zeros that only hold a small number's place, apart from the digits that say what it is. */
-export function splitZeros(text: string): [zeros: string, digits: string] {
-  const zeros = /^0\D0+/.exec(text)?.[0] ?? ''
-  return [zeros, text.slice(zeros.length)]
+/**
+ * An eight-decimal price split into the zeros that only hold its place and the
+ * digits that say what it is. Below one, everything from the first real digit
+ * on counts, so 0.00006100 reads as 6100. From one up, it is the zeros padding
+ * the end that step back.
+ */
+export function splitZeros(text: string): [before: string, digits: string, after: string] {
+  if (!/^\d.*\D\d{8}$/.test(text)) return ['', text, '']
+  const before = /^0\D0*/.exec(text)?.[0]
+  if (before) return [before, text.slice(before.length), '']
+  const after = /\D?0+$/.exec(text)?.[0] ?? ''
+  return ['', text.slice(0, text.length - after.length), after]
 }

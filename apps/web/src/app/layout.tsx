@@ -68,8 +68,8 @@ export default function RootLayout({
       >
         <FathomAnalytics />
         <SWRProvider>
-          <DisplayPreferencesProvider>
           <SatsProvider>
+          <DisplayPreferencesProvider>
             <WalletProvider>
               <TopBar />
               {children}
@@ -80,8 +80,8 @@ export default function RootLayout({
                   it never reserves space or shifts the page when it connects. */}
               <SitePresenceBadge />
             </WalletProvider>
-          </SatsProvider>
           </DisplayPreferencesProvider>
+          </SatsProvider>
         </SWRProvider>
       </body>
     </html>

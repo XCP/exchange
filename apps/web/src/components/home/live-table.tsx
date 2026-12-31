@@ -288,7 +288,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
       <div aria-hidden className={HEAD}>
         <span className="w-16">Type</span>
         <span className="flex-1">Asset</span>
-        <span className="w-36 text-right">Price</span>
+        <span className="w-44 text-right">Price</span>
         <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
         <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
         <span className="w-24 text-right">Status</span>
@@ -315,7 +315,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
                   <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{price && <> {price}</>}
                 </span>
               </div>
-              <span className="hidden w-36 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{price}</span>
+              <span className="hidden w-44 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{price}</span>
               <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
               <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
               <span className="shrink-0 text-right text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
@@ -336,10 +336,10 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
   )
 }
 
-/** A number with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
-function Digits({ children }: { children: string }) {
-  const [zeros, digits] = splitZeros(children)
-  return <>{zeros && <span className="text-zinc-500">{zeros}</span>}{digits}</>
+/** A price with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
+export function Digits({ children }: { children: string }) {
+  const [before, digits, after] = splitZeros(children)
+  return <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}</>
 }
 
 /** A currency's name beside its number, quiet enough that the numbers line up as a column. */

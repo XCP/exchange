@@ -5,22 +5,18 @@ const price = (n: number | string, quote: string) => { const p = readPrice(n, qu
 const usd = (n: number | null) => readMoney(n, 'USD', 1, 'en-US')
 
 describe('reading numbers', () => {
-  it('prices bitcoin in sats until a million of them', () => {
-    expect(price('0.0000565', 'BTC')).toBe('5,650 sats')
-    expect(price('0.000000084', 'BTC')).toBe('8.4 sats')
-    expect(price('0.000003342', 'BTC')).toBe('334 sats')
-    expect(price('0.00000000334187', 'BTC')).toBe('0.33 sats')
-    expect(price('0.0024', 'BTC')).toBe('240,000 sats')
-    expect(price('0.0202', 'BTC')).toBe('0.0202 BTC')
+  it('prices everything to the eighth decimal and no further', () => {
+    expect(price('0.0000565', 'BTC')).toBe('0.00005650 BTC')
+    expect(price('0.0000092934', 'XCP')).toBe('0.00000929 XCP')
+    expect(price(1, 'XCP')).toBe('1.00000000 XCP')
+    expect(price(6565, 'XCP')).toBe('6,565.00000000 XCP')
+    expect(price('0.000000003', 'XCP')).toBe('<0.00000001 XCP')
   })
 
-  it('prints a tiny price in full, to the eighth decimal and no further', () => {
-    expect(price('0.0000092934', 'XCP')).toBe('0.00000929 XCP')
-    expect(price('0.00000001', 'XCP')).toBe('0.00000001 XCP')
-    expect(price('0.000000003', 'XCP')).toBe('<0.00000001 XCP')
-    expect(price(1, 'XCP')).toBe('1 XCP')
-    expect(price('0.000211505', 'XCP')).toBe('0.0002115 XCP')
-    expect(price(72.9, 'XCP')).toBe('72.9 XCP')
+  it('prices bitcoin in whole sats when asked to, and nothing else', () => {
+    expect(readPrice('0.0000565', 'BTC', 'en-US', true)).toEqual({ number: '5,650', unit: 'sats' })
+    expect(readPrice('0.000000003', 'BTC', 'en-US', true)).toEqual({ number: '<1', unit: 'sats' })
+    expect(readPrice(1, 'XCP', 'en-US', true)).toEqual({ number: '1.00000000', unit: 'XCP' })
   })
 
   it('never shows more of something than there is', () => {
@@ -51,10 +47,13 @@ describe('reading numbers', () => {
   })
 
   it('separates placeholder zeros from the digits that matter', () => {
-    expect(splitZeros('0.000009293')).toEqual(['0.00000', '9293'])
-    expect(splitZeros('0,0002115')).toEqual(['0,000', '2115'])
-    expect(splitZeros('0.3342')).toEqual(['', '0.3342'])
-    expect(splitZeros('5,650')).toEqual(['', '5,650'])
+    expect(splitZeros('0.00006100')).toEqual(['0.0000', '6100', ''])
+    expect(splitZeros('0.00100000')).toEqual(['0.00', '100000', ''])
+    expect(splitZeros('1.00000000')).toEqual(['', '1', '.00000000'])
+    expect(splitZeros('10.50000000')).toEqual(['', '10.5', '0000000'])
+    expect(splitZeros('0,00000929')).toEqual(['0,00000', '929', ''])
+    expect(splitZeros('5,650')).toEqual(['', '5,650', ''])
+    expect(splitZeros('<0.00000001')).toEqual(['', '<0.00000001', ''])
   })
 
   it('says so when a number is missing', () => {
