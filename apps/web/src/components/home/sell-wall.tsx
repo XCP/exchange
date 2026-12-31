@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AssetArt, Digits, LiveDot, PANEL } from '@/components/home/live-table'
+import { plainClick, useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useMempoolDispenses } from '@/lib/hooks/useMempool'
 import { useBtcPrice } from '@/lib/hooks/useNetworkInfo'
@@ -25,6 +26,7 @@ export function SellWall() {
   /** The price being pointed at, on the chart or a row. */
   const [pointed, setPointed] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
+  const trade = useHomeTrade()
   const { dispensers, isLoading } = useAssetDispensers(asset, 200)
   const buying = useMempoolDispenses()
   const btcUsd = useBtcPrice()
@@ -32,6 +34,12 @@ export function SellWall() {
   const levels = useMemo(() => sellWall(dispensers), [dispensers])
   const best = levels[0]
   const level = pointed == null ? levels.at(-1) : levels.findLast((l) => l.price <= pointed) ?? best
+  const toPick = (l: WallLevel): Pick => ({
+    key: `${asset}:${l.price}`,
+    plan: { kind: 'dispenser', asset, label: asset, address: l.seller },
+    summary: `${quantity(l.amount)} for sale at this price`,
+    price: { ...price(l.price, 'BTC'), money: money(btcUsd == null ? null : l.price * btcUsd, true) },
+  })
   const usd = (btc: number) => money(btcUsd == null ? null : btc * btcUsd)
 
   return (
@@ -75,7 +83,12 @@ export function SellWall() {
               return (
                 <li key={l.price}>
                   <Link
-                    href={`/buy/${asset}`}
+                    href={`/buy/${asset}?address=${l.seller}`}
+                    onClick={(e) => {
+                      if (!trade || !plainClick(e)) return
+                      e.preventDefault()
+                      trade.choose(toPick(l), levels.slice(0, open ? MORE_LEVELS : LEVELS).map(toPick))
+                    }}
                     onMouseEnter={() => setPointed(l.price)}
                     onFocus={() => setPointed(l.price)}
                     className={`flex h-10 items-center rounded-xl px-2 transition-colors ${pointed != null && level === l ? 'bg-zinc-800/60' : ''}`}

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
+import { plainClick, useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
@@ -14,6 +15,7 @@ import { MISSING, splitZeros } from '@/lib/read-number'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { dispensePayments, openDispensers, openOrders } from '@/lib/open-offers'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
+import { repeatTrade } from '@/lib/trade-plan'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
 const TAPE_ROWS = 14
@@ -41,7 +43,7 @@ export function LiveActivity() {
   const { count } = useTradingMempool()
   const [tab, setTab] = useState<Tab>('Orders')
   return (
-    <section aria-label="Live activity" className={`min-w-0 ${PANEL}`}>
+    <section id="activity" aria-label="Live activity" className={`min-w-0 scroll-mt-24 ${PANEL}`}>
       <TabRow
         label="Activity"
         value={tab}
@@ -97,6 +99,7 @@ function useMatchRows() {
     key: m.key, txHash: m.txHash, pending: false, offer: false, state: 'Filled', source: m.taker, timestamp: m.time,
     verb: m.side === 'buy' ? 'Buy' : 'Sell', tone: m.side,
     asset: m.base, label: m.baseLabel, amount: m.amount, paid: { amount: m.total, asset: m.quote },
+    trade: repeatTrade({ side: m.side, asset: m.base, label: m.baseLabel, quote: m.quoteAsset, quoteLabel: m.quote }),
   })), [matches])
   return { rows, isLoading }
 }
@@ -299,11 +302,24 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total' 
   worth?: 'total' | 'each'
 }) {
   const now = useNow()
+  const trade = useHomeTrade()
   const { quantity, price: readPrice, money } = useDisplayPreferences()
   const { xcpUsd } = useXcpPrice()
   const btcUsd = useBtcPrice()
   const usdPer: Record<string, number | null | undefined> = { XCP: xcpUsd, BTC: btcUsd }
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
+  /** A row as the hero shows it. */
+  const toPick = (r: FeedRow): Pick | null => {
+    if (!r.trade) return null
+    const each = r.paid && r.amount ? r.paid.amount / r.amount : null
+    const rate = r.paid ? usdPer[r.paid.asset] : null
+    return {
+      key: r.key,
+      plan: r.trade,
+      summary: describe(r, r.amount == null ? '' : quantity(r.amount)),
+      price: r.paid && each != null ? { ...readPrice(each, r.paid.asset), money: rate == null ? '' : money(each * rate, true) } : undefined,
+    }
+  }
   if (rows.length === 0) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
 
   return (
@@ -326,11 +342,19 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total' 
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
-            <li key={r.key} className="feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4">
+            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
               <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
               <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />
               <div className="min-w-0 flex-1">
-                <Link href={r.href ?? `/${encodeURIComponent(r.label)}`} className="block truncate font-medium text-zinc-100">
+                <Link
+                  href={r.href ?? `/${encodeURIComponent(r.label)}`}
+                  onClick={(e) => {
+                    const pick = toPick(r)
+                    if (!trade || !pick || !plainClick(e)) return
+                    e.preventDefault()
+                    trade.choose(pick, rows.map(toPick).filter((p) => p !== null))
+                  }}
+                  className="block truncate font-medium text-zinc-100">
                   <span aria-hidden className="absolute inset-0" />
                   {r.label}
                 </Link>
@@ -356,6 +380,14 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total' 
       </ul>
     </>
   )
+}
+
+/** What the row is, in words, to go beside its price. */
+function describe(r: FeedRow, amount: string): string {
+  if (r.trade?.kind === 'order') return r.tone === 'buy' ? `Someone wants to buy ${amount}` : `Someone is selling ${amount}`
+  if (r.trade?.kind === 'dispenser') return `${amount} left in this dispenser`
+  if (r.amount == null) return 'Bought together with other assets'
+  return r.pending ? `Being ${r.tone === 'buy' ? 'bought' : 'sold'} right now` : `Last ${r.tone === 'buy' ? 'bought' : 'sold'} for`
 }
 
 const TONE = { buy: 'text-green-400', sell: 'text-red-400', plain: 'text-zinc-400' } as const

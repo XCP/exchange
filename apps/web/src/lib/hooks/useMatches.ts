@@ -25,7 +25,9 @@ export interface Match {
   side: 'buy' | 'sell'
   base: string
   baseLabel: string
+  /** The money's readable name. */
   quote: string
+  quoteAsset: string
   amount: number
   total: number
   taker: string | null
@@ -52,6 +54,7 @@ function toMatch(m: RawMatch): Match {
     base: base.asset,
     baseLabel: base.label ?? base.asset,
     quote: quote.label ?? quote.asset,
+    quoteAsset: quote.asset,
     amount: base.n,
     total: quote.n,
     taker: m.tx1_address ?? m.source ?? null,

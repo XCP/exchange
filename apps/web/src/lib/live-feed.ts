@@ -1,4 +1,5 @@
 import type { MempoolEntry } from '@/lib/hooks/useMempool'
+import { repeatTrade, type TradePlan } from '@/lib/trade-plan'
 
 /**
  * One line in the live feed: what happened, to which asset, in words.
@@ -24,6 +25,8 @@ export interface FeedRow {
   state?: string
   /** Where the row leads, when that is not the asset's own page. */
   href?: string
+  /** What picking the row sets the form up to do, when there is something to do. */
+  trade?: TradePlan
 }
 
 const MONEY = new Set(['XCP', 'BTC'])
@@ -42,14 +45,20 @@ function fromEntry(e: MempoolEntry): FeedRow {
     const buying = MONEY.has(e.give_asset) && !(e.give_asset === 'XCP' && e.get_asset === 'BTC')
     const asset = buying ? e.get_asset : e.give_asset
     const paidAmount = buying ? e.give_quantity_normalized : e.get_quantity_normalized
+    const amount = buying ? e.get_quantity_normalized : e.give_quantity_normalized
+    const side = buying ? 'buy' : 'sell'
+    const quote = buying ? e.give_asset : e.get_asset
     return {
       ...base,
       verb: buying ? 'Buy' : 'Sell',
       tone: buying ? 'buy' : 'sell',
       asset,
       label: asset,
-      amount: buying ? e.get_quantity_normalized : e.give_quantity_normalized,
-      paid: paidAmount == null ? null : { amount: paidAmount, asset: buying ? e.give_asset : e.get_asset },
+      amount,
+      paid: paidAmount == null ? null : { amount: paidAmount, asset: quote },
+      // Never the other side of it: most orders still waiting are about to fill against
+      // one already on the book, and would be gone before an answer to them arrived.
+      trade: repeatTrade({ side, asset, quote }),
     }
   }
   const asset = e.asset ?? e.give_asset ?? ''
@@ -62,6 +71,8 @@ function fromEntry(e: MempoolEntry): FeedRow {
     asset,
     label: asset,
     amount: e.give_quantity_normalized,
+    // A dispenser still waiting for its block cannot be paid yet, so it gets no trade.
+    trade: buying ? { kind: 'buy', asset, label: asset } : undefined,
     paid: buying && e.btc_amount ? { amount: e.btc_amount / 1e8, asset: 'BTC' } : null,
   }
 }

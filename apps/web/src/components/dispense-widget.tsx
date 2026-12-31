@@ -61,6 +61,7 @@ export function DispenseWidget({
   mode,
   feeRate,
   lotOnly,
+  seedAmount,
 }: {
   asset: string
   /** The route's canonical name — a subasset's longname where it has one. */
@@ -82,6 +83,8 @@ export function DispenseWidget({
   feeRate: number
   /** True when this asset has no single-unit dispensers to offer. */
   lotOnly?: boolean
+  /** Tokens to open with. A starting value: the form owns it from there. */
+  seedAmount?: string
 }) {
   const { formatAmount, fiat, displayText } = useDisplayPreferences()
   const { address } = useWallet()
@@ -91,7 +94,7 @@ export function DispenseWidget({
   // Typed in TOKENS, because that is what a buyer is actually choosing. A
   // dispenser only sells whole lots, so this snaps DOWN to a lot boundary
   // and the sub-line says so when the two differ.
-  const [tokensInput, setTokensInput] = useState('')
+  const [tokensInput, setTokensInput] = useState(seedAmount ?? '')
   const [selectorOpen, setSelectorOpen] = useState(false)
 
   const {

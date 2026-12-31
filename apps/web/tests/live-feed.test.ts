@@ -20,3 +20,15 @@ describe('mempoolRows', () => {
     expect(rows.map((r) => r.verb)).toEqual(['Sell', 'Update'])
   })
 })
+
+describe('picking a pending order', () => {
+  it('repeats the trade instead of answering it, since it is about to fill', () => {
+    const [row] = mempoolRows([{ kind: 'order', tx_hash: 'a', give_asset: 'XCP', get_asset: 'CARD', give_quantity_normalized: 16, get_quantity_normalized: 1 } as MempoolEntry])
+    expect(row.trade).toMatchObject({ kind: 'swap', give: 'XCP', get: 'CARD' })
+  })
+
+  it('offers nothing on a dispenser that is not open yet', () => {
+    const [row] = mempoolRows([{ kind: 'dispenser', event: 'OPEN_DISPENSER', tx_hash: 'a', asset: 'CARD' } as MempoolEntry])
+    expect(row.trade).toBeUndefined()
+  })
+})

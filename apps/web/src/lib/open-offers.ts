@@ -1,6 +1,7 @@
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import type { FeedRow } from '@/lib/live-feed'
+import { takeOrder } from '@/lib/trade-plan'
 import { marketPath } from '@/utils/pairs'
 
 /** Less than this share left is a rounding crumb nobody can usefully take. */
@@ -24,6 +25,11 @@ export function openOrders(orders: LatestOrder[], height: number | null): FeedRo
         asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.remaining,
         paid: { amount: o.price * o.remaining, asset: o.quote_asset_longname ?? o.quote_asset },
         state: progress(o.remaining, o.amount, 'filled'), href: marketPath(o.pair),
+        trade: takeOrder({
+          side: buying ? 'buy' : 'sell', asset: o.base_asset, label: o.base_asset_longname ?? undefined,
+          quote: o.quote_asset, quoteLabel: o.quote_asset_longname ?? undefined,
+          amount: buying ? o.get_quantity : o.give_quantity, total: buying ? o.give_quantity : o.get_quantity,
+        }, o.remaining),
       }
     })
 }
@@ -38,6 +44,7 @@ export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
       paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
       state: progress(d.give_remaining, d.escrow_quantity, 'sold'),
       href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
+      trade: { kind: 'dispenser', asset: d.asset, label, address: d.source },
     }
   })
 }
@@ -60,6 +67,7 @@ export function dispensePayments(dispenses: LatestDispense[]): FeedRow[] {
       amount: others > 0 ? null : parts.reduce((sum, d) => sum + d.dispense_quantity, 0),
       paid: { amount: parts.reduce((sum, d) => sum + d.quote_volume, 0), asset: 'BTC' },
       state: 'Filled', href: `/${encodeURIComponent(label)}`,
+      trade: { kind: 'buy', asset: first.asset, label },
     }
   })
 }

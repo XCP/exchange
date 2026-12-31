@@ -64,6 +64,8 @@ export function AmountField({
   error?: string | null
 }) {
   const id = useId()
+  // An eight-decimal amount is wider than a phone at full size, and a cut-off price is worse than a smaller one.
+  const size = (value || placeholder || '').length > 7 ? 'text-[1.875rem] sm:text-[2.75rem]' : 'text-[2.75rem]'
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -73,7 +75,7 @@ export function AmountField({
       <div className="flex items-center gap-3">
         {readOnly ? (
           <span
-            className={`min-w-0 flex-1 truncate text-[2.75rem] font-medium leading-tight tracking-[-0.03em] tabular-nums ${
+            className={`min-w-0 flex-1 truncate ${size} font-medium leading-[3.4375rem] tracking-[-0.03em] tabular-nums ${
               value && value !== '0' ? 'text-zinc-100' : 'text-zinc-600'
             }`}
             style={{
@@ -109,7 +111,7 @@ export function AmountField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-error` : undefined}
             placeholder={placeholder}
-            className="min-w-0 flex-1 bg-transparent text-[2.75rem] font-medium leading-tight tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            className={`min-w-0 flex-1 bg-transparent ${size} font-medium leading-[3.4375rem] tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none`}
           />
         )}
         <div className="shrink-0">{chip}</div>
