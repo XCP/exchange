@@ -60,8 +60,8 @@ function Welcome() {
   return (
     <div className="flex min-w-0 flex-col">
       <div className="px-5 pt-8 sm:px-10 sm:pt-12">
-        <h1 className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] text-zinc-50 sm:text-[5.25rem]">
-          <span className="block">Trade XCP</span> <span className="block text-zinc-400">on Bitcoin</span>
+        <h1 aria-label="Trade XCP on Bitcoin" className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] text-zinc-50 sm:text-[5.25rem]">
+          <span className="block">Trade XCP</span> <span className="block text-zinc-400">on <Bitcoin /></span>
         </h1>
         <Tagline />
         <div className="mt-8 flex gap-x-10">
@@ -71,6 +71,27 @@ function Welcome() {
       </div>
       <Month values={month.map((r) => r.xcp)} up={(xcpToday ?? 0) >= 0.05} />
     </div>
+  )
+}
+
+/**
+ * Warms to Bitcoin's orange a letter at a time under the pointer, and takes
+ * longer to cool than it did to warm. Colour only, so the type stays crisp and
+ * nothing moves.
+ */
+function Bitcoin() {
+  return (
+    <span className="group/coin inline-block cursor-default">
+      {[...'Bitcoin'].map((letter, i) => (
+        <span
+          key={i}
+          style={{ transitionDelay: `${i * 35}ms` }}
+          className="transition-colors duration-900 ease-in-out group-hover/coin:text-[#f7931a] group-hover/coin:duration-300 group-hover/coin:ease-out motion-reduce:delay-0!"
+        >
+          {letter}
+        </span>
+      ))}
+    </span>
   )
 }
 
