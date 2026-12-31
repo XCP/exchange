@@ -19,6 +19,7 @@ import { meetsPrice } from '@/lib/expected-match'
 import { mempoolRows } from '@/lib/live-feed'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
+import { plainDescription } from '@/lib/plain-description'
 import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAddress } from '@/utils/format-address'
 
@@ -37,7 +38,7 @@ interface ViewerProps {
 export function Viewer({ asset, label, pick, page }: ViewerProps) {
   const { offers, loading, deal } = useOffers(asset, label, pick)
   return (
-    <div className="grid min-w-0 grid-cols-1 self-start lg:min-h-[37.75rem] sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+    <div className="grid min-w-0 grid-cols-1 self-start lg:min-h-[37.75rem] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
       <Stage key={asset} asset={asset} label={label} className="h-80 sm:h-auto sm:min-h-[30rem]" />
       <div className="min-w-0 px-5 pb-6 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
         <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
@@ -46,9 +47,12 @@ export function Viewer({ asset, label, pick, page }: ViewerProps) {
         </div>
         <Name label={label} page={page} />
         <Origin asset={asset} />
-        <Stats asset={asset} deal={deal} />
+        <Facts asset={asset} />
+        <LastSale asset={asset} deal={deal} />
         <Notes pick={pick} />
-        <OfferList offers={offers} loading={loading} page={page} className="mt-5" />
+        <div className="mt-4 divide-y divide-zinc-900 overflow-hidden rounded-2xl bg-zinc-800/50 tabular-nums">
+          <OfferList offers={offers} loading={loading} page={page} />
+        </div>
         <Onward asset={asset} label={label} page={page} />
       </div>
     </div>
@@ -59,54 +63,85 @@ export function Viewer({ asset, label, pick, page }: ViewerProps) {
 function Origin({ asset }: { asset: string }) {
   const { card, isLoading } = useCard(asset)
   const { info } = useAssetInfo(asset)
-  const number = card && [card.series != null && `series ${card.series}`, card.card != null && `card ${card.card}`].filter(Boolean).join(', ')
+  const number = card && [card.series != null && `Series ${card.series}`, card.card != null && `Card ${card.card}`].filter(Boolean).join(', ')
+  const about = plainDescription(info?.description, asset)
+  // XCP belongs to nobody, so it has no line here at all.
+  const nobody = !isLoading && !card && info != null && !info.issuer
+  const link = 'rounded-full bg-zinc-800 px-3 py-1 font-medium text-zinc-100 transition-colors hover:bg-zinc-700'
   return (
-    <p className={`mt-1.5 text-zinc-300 ${isLoading ? 'min-h-12' : 'min-h-6'}`}>
-      {card ? (
-        <>
-          <a href={`https://digirare.com/x/${card.collection}`} target="_blank" rel="noopener noreferrer" className="font-medium text-zinc-100 underline-offset-4 hover:underline">{card.collection_name ?? card.collection}</a>
-          {number && ` ${number}`}{card.artist && <span className="block">by {card.artist}</span>}
-        </>
-      ) : !isLoading && info?.issuer && (
-        <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className="font-medium text-zinc-100 underline-offset-4 hover:underline">{formatAddress(info.issuer)}</a></>
-      )}
-    </p>
+    <>
+      {!nobody && <p className="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5 text-[15px] text-zinc-300">
+        {card ? (
+          <>
+            <a href={`https://digirare.com/x/${card.collection}`} target="_blank" rel="noopener noreferrer" className={link}>{card.collection_name ?? card.collection}</a>
+            {number && <span>{number}</span>}
+            {card.artist && <span>by <span className="font-medium text-zinc-100">{card.artist}</span></span>}
+          </>
+        ) : !isLoading && info?.issuer && (
+          <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className={`-ml-1 ${link}`}>{formatAddress(info.issuer)}</a></>
+        )}
+      </p>}
+      {about && <p title={about} className="mt-2.5 line-clamp-2 text-pretty text-[15px] leading-snug text-zinc-300">{about}</p>}
+    </>
   )
 }
 
-/** What a collector asks first: how rare, how widely held, how old, and what the last one went for. */
-function Stats({ asset, deal }: { asset: string; deal: Deal | null }) {
+/** What a collector asks first: how rare, how widely held, how old. */
+function Facts({ asset }: { asset: string }) {
   const { info, isLoading: infoLoading } = useAssetInfo(asset)
   const { total: holders, isLoading: holdersLoading } = useHolders(asset)
+  const { quantity } = useDisplayPreferences()
+  const since = info?.first_issuance_block_time
+  return (
+    <dl className="mt-4 grid grid-cols-3 divide-x divide-zinc-800 border-y border-zinc-800 py-3 tabular-nums">
+      <Fact name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info ? quantity(info.supply_normalized) : !infoLoading && '–'}</Fact>
+      <Fact name="Holders">{holders > 0 ? quantity(holders) : !holdersLoading && '–'}</Fact>
+      <Fact name="Issued">{since ? new Date(since * 1000).getUTCFullYear() : !infoLoading && '–'}</Fact>
+    </dl>
+  )
+}
+
+function Fact({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col-reverse px-4 first:pl-0">
+      <dt className="text-sm text-zinc-400">{name}</dt>
+      <dd className="min-h-7 truncate text-xl font-semibold tracking-[-0.02em] text-zinc-50">{children}</dd>
+    </div>
+  )
+}
+
+/** What one last went for, or is going for this minute. A fact like the ones above it, and kept apart from the prices to act on. */
+function LastSale({ asset, deal }: { asset: string; deal: Deal | null }) {
   const { trades, isLoading } = useAssetTrades(asset, 'all', 200)
-  const { quantity, price, money } = useDisplayPreferences()
+  const { price, money } = useDisplayPreferences()
   const rateThen = useRateThen()
   const now = useNow()
   // Swapped for a card, XCP is the money, and the card's price in reverse says nothing about XCP.
   const last = asset === 'XCP' ? trades.find((t) => t.quote_asset === 'BTC') : trades[0]
   const sold = deal?.price ?? (last && price(last.price, last.quote_asset))
   const rate = last && !deal?.price && rateThen(last.block_time, last.quote_asset)
-  const since = info?.first_issuance_block_time
   return (
-    <dl className="mt-4 grid grid-cols-[auto_auto_1fr] gap-x-7 gap-y-3 tabular-nums">
-      <Stat name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info ? quantity(info.supply_normalized) : !infoLoading && '–'}</Stat>
-      <Stat name="Holders">{holders > 0 ? quantity(holders) : !holdersLoading && '–'}</Stat>
-      <Stat name="Issued">{since ? new Date(since * 1000).getUTCFullYear() : !infoLoading && '–'}</Stat>
+    <p className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 border-b border-zinc-800 py-2.5 tabular-nums">
       {/* Only trades made on the chain are known here; cards also change hands on Emblem, Telegram and so on. */}
-      <Stat name={deal?.price ? <Waiting>Selling now, {age(deal.since, now)}</Waiting> : last && now > 0 ? `Last DEX sale, ${age(last.block_time, now)} ago` : 'Last DEX sale'} wide>
-        {sold ? <><Digits>{sold.number}</Digits> <span className="text-base font-medium text-zinc-400">{sold.unit}{rate ? `, ${money(last.price * rate, true)} then` : ''}</span></> : !isLoading && 'None yet'}
-      </Stat>
-    </dl>
+      {deal?.price ? <Waiting>Selling now, {age(deal.since, now)}</Waiting> : <span className="text-sm text-zinc-400">Last DEX sale{last && now > 0 && `, ${age(last.block_time, now)} ago`}</span>}
+      {sold ? (
+        <span className="min-w-0 truncate font-semibold text-zinc-50">
+          <Digits>{sold.number}</Digits> <span className="text-sm font-medium text-zinc-300">{sold.unit}</span>
+          {rate ? <span title="What it was worth when it sold" className="ml-2.5 text-[15px] font-normal text-zinc-300">{money(last.price * rate, true)}</span> : ''}
+        </span>
+      ) : !isLoading && <span className="font-medium text-zinc-400">None yet</span>}
+    </p>
   )
 }
 
-function Stat({ name, wide = false, children }: { name: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
-  return (
-    <div className={wide ? 'col-span-full' : ''}>
-      <dt className="text-sm text-zinc-400">{name}</dt>
-      <dd className="min-h-7 truncate text-xl font-semibold tracking-[-0.02em] text-zinc-50">{children}</dd>
-    </div>
-  )
+const ROW = 'flex min-h-[4.25rem] w-full items-center gap-4 px-4 py-2.5 text-left'
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <span className="block shrink-0 text-sm text-zinc-400">{children}</span>
+}
+
+function Nothing({ children }: { children: React.ReactNode }) {
+  return <span className="block min-h-7 text-xl font-semibold tracking-[-0.01em] text-zinc-500">{children}</span>
 }
 
 function Name({ label, page }: { label: string; page?: boolean }) {
@@ -117,55 +152,45 @@ function Name({ label, page }: { label: string; page?: boolean }) {
 /** The list each kind of offer is found in. A pool has a line among the orders. */
 const TAB = { order: 'Orders', dispenser: 'Dispensers', buy: 'Dispensers', vend: 'Dispensers', swap: 'Orders' } as const
 
-const VERB = { Buy: 'text-green-400', Sell: 'text-red-400' } as const
+/** Quiet until it is the one in the form, then lit. */
+const VERB = {
+  Buy: { rest: 'bg-green-400/15 text-green-400 group-enabled:group-hover:bg-green-400/25', chosen: 'bg-green-400 text-zinc-950' },
+  Sell: { rest: 'bg-red-400/15 text-red-400 group-enabled:group-hover:bg-red-400/25', chosen: 'bg-red-400 text-zinc-950' },
+} as const
 
 /** Choosing one sets the form up beside it, and the chosen one stays lit. */
-function OfferList({ offers, loading, page, className }: { offers: Offer[]; loading: boolean; page?: boolean; className: string }) {
+function OfferList({ offers, loading, page }: { offers: Offer[]; loading: boolean; page?: boolean }) {
   const trade = useHomeTrade()
   const now = useNow()
   // On the asset's own page the offer is somewhere in the lists below; the homepage's lists are about everything.
   const take = (p: Pick) => trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p)
-  if (offers.length === 0) {
-    return (
-      <p className={`min-h-16 text-zinc-400 ${className}`}>
-        {loading ? 'Finding offers…' : trade?.opened?.waiting && trade.opened.price
-          ? <>{trade.opened.summary} <span className="whitespace-nowrap text-zinc-200">{trade.opened.price.number} {trade.opened.price.unit}</span>. Nothing else is open yet.</>
-          : 'Nothing is open right now. Set your own price under Limit.'}
-      </p>
-    )
-  }
-  return (
-    <ul className={`grid grid-cols-1 gap-1.5 ${className}`}>
-      {offers.map((o) => (
-        <li key={o.verb}>
+  if (offers.length === 0) return <div aria-busy={loading} className="h-[8.5rem]" />
+  return offers.map((o) => (
+      <div key={o.verb}>
+        <button type="button" aria-pressed={o.chosen} onClick={() => take(o.pick)} className={`group ${ROW} transition-colors enabled:hover:bg-zinc-800/60`}>
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <Label>{o.verb === 'Buy' ? 'Floor price' : 'Best offer'}</Label>
+              {o.waiting !== undefined ? <Waiting ring>Listing {age(o.waiting, now)}</Waiting> : o.note && <span className="truncate text-sm text-zinc-500">{o.note}</span>}
+            </span>
+            {o.price ? <Price {...o.price} /> : <Nothing>None</Nothing>}
+            {o.taking && <Taken offer={o} />}
+          </span>
+          <span className={`flex h-10 min-w-20 shrink-0 items-center justify-center rounded-full px-4 font-semibold transition-colors ${VERB[o.verb][o.chosen ? 'chosen' : 'rest']}`}>{o.verb}</span>
+        </button>
+        {o.arriving && (
           <button
             type="button"
-            aria-pressed={o.chosen}
-            onClick={() => take(o.pick)}
-            className={`w-full rounded-2xl px-4 py-2 text-left tabular-nums ring-1 transition-colors ${o.chosen ? 'bg-zinc-800 ring-zinc-500' : 'bg-zinc-800/50 ring-transparent enabled:hover:bg-zinc-800'}`}
+            aria-pressed={o.arriving.chosen}
+            onClick={() => take(o.arriving!.pick)}
+            className={`flex w-full items-baseline justify-between gap-3 px-4 py-2.5 text-left transition-colors ${o.arriving.chosen ? 'bg-zinc-800' : 'hover:bg-zinc-800/60'}`}
           >
-            <span className="flex items-baseline justify-between gap-3">
-              <span className={`font-semibold ${VERB[o.verb]}`}>{o.verb}</span>
-              {o.waiting !== undefined ? <Waiting ring>Listing {age(o.waiting, now)}</Waiting> : <span className="truncate text-sm text-zinc-400">{o.from}</span>}
-            </span>
-            {o.price ? <Price offer={o.price} /> : <span className="block text-xl font-semibold tracking-[-0.01em] text-zinc-50">{o.verb === 'Buy' ? 'Make an offer' : 'Set your price'}</span>}
-            {o.taking && <Taken offer={o} />}
+            <span className="min-w-0 truncate font-medium text-zinc-100"><Digits>{o.arriving.pick.price?.number ?? ''}</Digits> <span className="text-sm text-zinc-400">{o.arriving.pick.price?.unit}</span></span>
+            <Waiting ring>{o.verb === 'Buy' ? 'Cheaper' : 'Higher'}, listing {age(o.arriving.since, now)}</Waiting>
           </button>
-          {o.arriving && (
-            <button
-              type="button"
-              aria-pressed={o.arriving.chosen}
-              onClick={() => take(o.arriving!.pick)}
-              className={`mt-1.5 flex w-full items-baseline justify-between gap-3 rounded-2xl px-4 py-2.5 text-left tabular-nums ring-1 transition-colors ${o.arriving.chosen ? 'bg-zinc-800 ring-zinc-500' : 'ring-zinc-800 hover:bg-zinc-800/50'}`}
-            >
-              <span className="min-w-0 truncate font-medium text-zinc-100"><Digits>{o.arriving.pick.price?.number ?? ''}</Digits> <span className="text-sm text-zinc-400">{o.arriving.pick.price?.unit}</span></span>
-              <Waiting ring>{o.verb === 'Buy' ? 'Cheaper' : 'Higher'}, listing {age(o.arriving.since, now)}</Waiting>
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
-  )
+        )}
+      </div>
+  ))
 }
 
 /** Something that has not happened yet: a full dot when it is about to trade, a ring when it is only joining the queue. */
@@ -196,13 +221,13 @@ function Taken({ offer: { verb, taking } }: { offer: Offer }) {
   )
 }
 
-function Price({ offer }: { offer: NonNullable<Offer['price']> }) {
+function Price({ number, unit, money }: { number: string; unit: string; money?: string }) {
   return (
-    <span className="flex items-baseline justify-between gap-x-3">
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
       <span className="truncate text-xl font-semibold tracking-[-0.01em] text-zinc-50">
-        <Digits>{offer.number}</Digits> <span className="text-sm font-medium text-zinc-400">{offer.unit}</span>
+        <Digits>{number}</Digits> <span className="text-sm font-medium text-zinc-300">{unit}</span>
       </span>
-      <span className="text-zinc-300">{offer.money}</span>
+      {money && <span className="text-[15px] text-zinc-300">{money}</span>}
     </span>
   )
 }
@@ -242,23 +267,29 @@ function Round({ label, onClick, path }: { label: string; onClick?: (() => void)
   )
 }
 
-/** The next thing to do with it: its own page from the front page, and from there its pool, where it has one. */
+/** The next thing to do with it: its own page from the front page, its pool where it has one, and passing it on. */
 function Onward({ asset, label, page }: { asset: string; label: string; page?: boolean }) {
   const { preferred: pool } = useAssetPoolVenue(page && asset !== 'XCP' ? asset : null)
-  const link = 'flex h-11 flex-1 items-center justify-center rounded-2xl font-medium text-zinc-300 ring-1 ring-inset ring-zinc-800 transition-colors hover:bg-zinc-800/50 hover:text-zinc-50'
-  if (page && !pool) return null
+  const [copied, setCopied] = useState(false)
+  const path = `/${encodeURIComponent(label)}`
+  const link = 'inline-flex h-10 items-center justify-center gap-2 rounded-full bg-zinc-800 px-4 font-medium text-zinc-100 transition-colors hover:bg-zinc-700'
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(`${window.location.origin}${path}`) } catch { return }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
   return (
-    <div className="mt-1.5 flex gap-1.5">
-      {page ? (
-        pool && <Link href={`/liquidity/deposit/${encodeURIComponent(asset)}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>
-      ) : (
-        <>
-          <Link href={`/${encodeURIComponent(label)}`} className={link}>Open full page</Link>
-          <button type="button" onClick={() => document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className={`${link} lg:hidden`}>Back to list</button>
-        </>
-      )}
+    <div className="mt-4 flex flex-wrap gap-2">
+      {!page && <Link href={path} className={link}>Full page<Icon path="M6 3.5h6.5V10M12.5 3.5l-9 9" /></Link>}
+      {pool && <Link href={`/liquidity/deposit/${encodeURIComponent(asset)}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>}
+      <button type="button" onClick={copy} className={`${link} min-w-32`}>{copied ? 'Copied' : 'Copy link'}<Icon path={copied ? 'M3 8.5l3.5 3.5L13 4.5' : 'M6.5 9.5l3-3M7 4.5l1-1a3 3 0 014.5 4.5l-1 1M9 11.5l-1 1A3 3 0 013.5 8l1-1'} /></button>
+      {!page && <button type="button" onClick={() => document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className={`${link} lg:hidden`}>Back to list</button>}
     </div>
   )
+}
+
+function Icon({ path }: { path: string }) {
+  return <svg aria-hidden viewBox="0 0 16 16" className="size-4 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
 }
 
 /** The picture. Opens larger on a click. */

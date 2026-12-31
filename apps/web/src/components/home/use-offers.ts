@@ -17,8 +17,8 @@ import { poolFeeLabel } from '@/utils/pool-fee'
 
 export interface Offer {
   verb: 'Buy' | 'Sell'
-  /** Whose price it is, or that nobody has named one. */
-  from: string
+  /** Said beside the price where it is not simply someone's: the pool's, with its fee counted. */
+  note?: string
   price: Pick['price'] | null
   /** Sets the form up. */
   pick: Pick
@@ -73,27 +73,27 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
     }
   }, [orders, dispensers, height, usdPer, asset, label, pool, divisible, waiting])
   const loading = ordersLoading || dispensersLoading || poolsLoading
-  const offer = (verb: Offer['verb'], row: FeedRow | null, from: string, better: FeedRow | null, by: Taking | null, next: FeedRow | null): Offer[] => {
+  const offer = (verb: Offer['verb'], row: FeedRow | null, better: FeedRow | null, by: Taking | null, next: FeedRow | null): Offer[] => {
     const coming = better && toPick(better)
     const best = row && toPick(row)
     if (!best) {
       // XCP is what the others are priced in, so nobody can name a price for it in itself.
       if (loading || asset === 'XCP') return []
-      if (coming) return [{ verb, from: '', price: coming.price ?? null, pick: coming, chosen: same(coming, pick), waiting: better.timestamp }]
+      if (coming) return [{ verb, price: coming.price ?? null, pick: coming, chosen: same(coming, pick), waiting: better.timestamp }]
       const side = verb === 'Buy' ? 'buy' as const : 'sell' as const
       const blank: Pick = { key: `own:${asset}:${side}`, plan: { kind: 'order', side, asset, label, quote: 'XCP', quoteLabel: 'XCP', price: '', amount: '' }, summary: '' }
-      return [{ verb, from: verb === 'Buy' ? 'Nobody is selling' : 'Nobody is buying', price: null, pick: blank, chosen: same(blank, pick) }]
+      return [{ verb, price: null, pick: blank, chosen: same(blank, pick) }]
     }
     const pooled = row.trade?.kind === 'swap'
     return [{
-      verb, from: pooled ? `Pool, after ${poolFeeLabel(asset, 'XCP')} fee` : from, price: best.price ?? null, pick: best, chosen: same(best, pick),
+      verb, note: pooled ? `${poolFeeLabel(asset, 'XCP')} pool fee` : undefined, price: best.price ?? null, pick: best, chosen: same(best, pick),
       taking: by ? { ...by, pool: pooled, left: by.claimed == null || row.amount == null ? null : Math.max(0, row.amount - by.claimed), next: (next && toPick(next)?.price) ?? null } : undefined,
       arriving: coming ? { pick: coming, since: better.timestamp, chosen: same(coming, pick) } : undefined,
     }]
   }
   const offers = [
-    ...offer('Buy', ask, 'Cheapest seller', soon.ask, soon.takingAsk, after.ask),
-    ...offer('Sell', bid, 'Highest buyer', soon.bid, soon.takingBid, after.bid),
+    ...offer('Buy', ask, soon.ask, soon.takingAsk, after.ask),
+    ...offer('Sell', bid, soon.bid, soon.takingBid, after.bid),
   ]
   return { offers, loading, deal: soon.deal && { price: toPick(soon.deal.maker)?.price ?? null, since: soon.deal.since } }
 }

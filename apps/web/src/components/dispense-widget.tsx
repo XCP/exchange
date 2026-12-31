@@ -611,8 +611,8 @@ function CreateDispenser({
   }
 
   /** How the price compares with what is already on sale. */
-  const standing = !cheapestSats ? '' : !(priceNum > 0) ? `Cheapest ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
-    : big(price).times(SATS_PER_BTC).isLessThan(cheapestSats) ? 'Cheapest' : big(price).times(SATS_PER_BTC).isEqualTo(cheapestSats) ? 'Ties cheapest' : `Cheapest ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
+  const standing = !cheapestSats ? '' : !(priceNum > 0) ? `Floor ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
+    : big(price).times(SATS_PER_BTC).isLessThan(cheapestSats) ? 'New floor' : big(price).times(SATS_PER_BTC).isEqualTo(cheapestSats) ? 'Ties floor' : `Floor ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
 
   const busy = txStatus === 'composing' || txStatus === 'signing' || txStatus === 'broadcasting'
   const overBalance = balanceKnown && big(escrow).isGreaterThan(big(balanceNormalized))

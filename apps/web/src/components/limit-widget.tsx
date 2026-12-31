@@ -263,7 +263,7 @@ export function LimitWidget({
   const rivals = (
     <span className="inline-flex gap-3">
       {(side === 'buy' ? bestAsk : bestBid) == null && lastPrice && <button type="button" onClick={() => setPrice(big(lastPrice).toFixed())} className="transition-colors hover:text-zinc-100">Last {formatAmount(lastPrice)}</button>}
-      {([['Top bid', bestBid], ['Cheapest', bestAsk]] as const).map(([label, p]) => p != null && !(bestBid != null && bestAsk != null && label !== (side === 'buy' ? 'Cheapest' : 'Top bid')) && (
+      {([['Best offer', bestBid], ['Floor', bestAsk]] as const).map(([label, p]) => p != null && !(bestBid != null && bestAsk != null && label !== (side === 'buy' ? 'Floor' : 'Best offer')) && (
         <button key={label} type="button" onClick={() => setPrice(big(p).toFixed())} className="transition-colors hover:text-zinc-100">{label} {formatAmount(p)}</button>
       ))}
     </span>
