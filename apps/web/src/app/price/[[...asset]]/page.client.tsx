@@ -157,7 +157,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
 
   // Switching coins stays on the page, so the browser tab has to be told; it follows the live price too.
   useEffect(() => {
-    if (price != null) document.title = priceTitle(coin, price)
+    if (price != null) document.title = `${priceTitle(coin, price)} | XCP DEX`
   }, [coin, price])
 
   const toggleMilestones = () => {
