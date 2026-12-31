@@ -282,10 +282,10 @@ function useSettled() {
   return { rows, loading: isLoading || loadingDispenses }
 }
 
-function MarketHead({ change, last }: { change?: boolean; last: string }) {
+function MarketHead({ name, change, last }: { name: string; change?: boolean; last: string }) {
   return (
     <div aria-hidden className={HEAD}>
-      <span className="flex-1">Asset</span>
+      <span className="flex-1">{name}</span>
       <span className="w-40 text-right">Price</span>
       {change && <span className="w-24 text-right">30 days</span>}
       {change && <span className="hidden w-32 text-right md:block">Volume</span>}
@@ -296,9 +296,11 @@ function MarketHead({ change, last }: { change?: boolean; last: string }) {
 }
 
 /** A market you can act on: what it costs, which way it is going, how busy it is, and the button. */
-function MarketRow({ asset, label, price, unit, usd, change, volume, last, href, action }: {
+function MarketRow({ asset, label, pairedWith, price, unit, usd, change, volume, last, href, action }: {
   asset: string
   label: string
+  /** The other half of the pair. Left out for a dispenser, which is a shop, not a market. */
+  pairedWith?: string
   price: string
   unit: string
   usd?: string | null
@@ -314,12 +316,11 @@ function MarketRow({ asset, label, price, unit, usd, change, volume, last, href,
       <AssetArt asset={asset} className="size-10 rounded-lg" size={40} />
       <Link href={`/${encodeURIComponent(label)}`} className="min-w-0 flex-1 font-medium text-zinc-100">
         <span aria-hidden className="absolute inset-0" />
-        <span className="block truncate">{label}</span>
-        {unit.length > 6 && <span className="block truncate text-sm font-normal text-zinc-500 sm:hidden">in {unit}</span>}
+        <span className="block truncate sm:inline">{label}</span>
+        {pairedWith && <span className="block truncate text-sm font-normal text-zinc-500 sm:inline sm:text-base"> / {pairedWith}</span>}
       </Link>
       <div className="shrink-0 text-right sm:w-40">
         <p className="text-zinc-100">{price} {unit.length <= 6 && <span className="text-zinc-500">{unit}</span>}</p>
-        {unit.length > 6 && <p className="hidden text-sm text-zinc-500 sm:block">{unit}</p>}
         {usd && <p className="hidden text-sm text-zinc-500 sm:block">{usd}</p>}
         {change !== undefined && <p className="text-sm sm:hidden"><Change value={change} /></p>}
       </div>
@@ -379,7 +380,7 @@ function Markets({ markets, loading, empty }: { markets: MarketEntry[]; loading:
   if (markets.length === 0) return loading ? <Skeleton /> : <Empty>{empty}</Empty>
   return (
     <>
-      <MarketHead change last="Last trade" />
+      <MarketHead name="Pair" change last="Last trade" />
       <ul>
         {markets.map((m) => {
           const quote = m.quote_asset_longname ?? m.quote_asset
@@ -390,6 +391,7 @@ function Markets({ markets, loading, empty }: { markets: MarketEntry[]; loading:
               asset={m.base_asset}
               label={m.base_asset_longname ?? m.base_asset}
               price={m.last_price == null ? '–' : short(m.last_price)}
+              pairedWith={quote}
               unit={quote}
               usd={usd == null || usd < 0.01 ? null : fiat(usd)}
               change={m.price_change}
@@ -436,7 +438,7 @@ function BtcMarkets() {
   if (rows.length === 0) return isLoading || loadingNew ? <Skeleton /> : <Empty>Nothing on sale for BTC right now.</Empty>
   return (
     <>
-      <MarketHead last="For sale" />
+      <MarketHead name="Buy with BTC" last="For sale" />
       <ul>
         {rows.map((m) => (
           <MarketRow
