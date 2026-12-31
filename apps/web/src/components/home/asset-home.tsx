@@ -33,7 +33,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
             beside={(tab) => (
               <div className="space-y-4">
                 <SalesChart asset={asset} />
-                {(tab === 'Orders' || tab === 'Pool') && <DepthCard asset={asset} label={label} />}
+                {(tab === 'Orders' || tab === 'Matches' || tab === 'Pool') && <DepthCard asset={asset} label={label} />}
                 {tab === 'Dispensers' && prices.size >= WALL && <SellWall assets={[asset]} />}
               </div>
             )}

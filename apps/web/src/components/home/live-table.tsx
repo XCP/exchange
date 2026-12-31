@@ -531,7 +531,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               <span className="hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:flex" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}</span>
               <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
               <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              {pool ? <span className="shrink-0 text-right text-sm text-zinc-500 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span>Always</span> : <a
+              {pool ? <span className="shrink-0 text-right text-sm text-zinc-500 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span>Available</span> : <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
