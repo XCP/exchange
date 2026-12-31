@@ -452,15 +452,14 @@ app.post('/indexer/backfill-pool-trades', (c) =>
     const result = await backfillPoolTradesFromIndexedMatches(c.env.DB, limit);
 
     if (result.affected_pairs.length > 0) {
-      const placeholders = result.affected_pairs.map(() => "?").join(",");
       const pairs = await c.env.DB
         .prepare(
           `SELECT pair, base_asset, quote_asset, MIN(block_time) AS first_time
            FROM trades
-           WHERE pair IN (${placeholders})
+           WHERE pair IN (SELECT value FROM json_each(?))
            GROUP BY pair, base_asset, quote_asset`
         )
-        .bind(...result.affected_pairs)
+        .bind(JSON.stringify(result.affected_pairs))
         .all<{ pair: string; base_asset: string; quote_asset: string; first_time: number }>();
 
       for (const p of pairs.results) {

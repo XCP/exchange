@@ -98,12 +98,12 @@ async function normalizeQuantities(db: D1Database, entries: MempoolEntry[]): Pro
 
   // Bounded: the mempool drains every block and is small, but a caller-facing
   // list still must not become an unbounded IN clause. 200 matches the cap the
-  // asset filter on /assets uses.
+  // asset filter on /assets uses, bound as one JSON array because D1 allows
+  // only 100 bound values per statement.
   const names = [...assets].slice(0, 200);
-  const placeholders = names.map(() => "?").join(",");
   const rows = await db
-    .prepare(`SELECT asset, divisible FROM assets WHERE asset IN (${placeholders})`)
-    .bind(...names)
+    .prepare(`SELECT asset, divisible FROM assets WHERE asset IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(names))
     .all<{ asset: string; divisible: number }>()
     .catch(() => null);
 

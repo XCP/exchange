@@ -33,7 +33,12 @@ function cacheFixture() {
     prepare(sql: string) {
       let values: unknown[] = [];
       return {
-        bind(...args: unknown[]) { values = args; return this; },
+        bind(...args: unknown[]) {
+          // D1's per-statement limit; node:sqlite alone would allow far more.
+          if (args.length > 100) throw new Error("too many SQL variables");
+          values = args;
+          return this;
+        },
         async first() { return sqlite.prepare(sql).get(...(values as never[])) ?? null; },
         async all() { return { results: sqlite.prepare(sql).all(...(values as never[])) }; },
         async run() {
@@ -193,6 +198,56 @@ test("/mempool returns no-store on upstream failure and never pins for 1h under 
     assert.equal(okBody.upstream_ok, true);
     assert.equal(okBody.count, 1);
     assert.equal(okBody.entries[0].tx_hash, "tx1");
+  } finally {
+    globalThis.fetch = originalFetch;
+    sqlite.close();
+  }
+});
+
+test("/assets accepts its full 200-name filter within D1's bind limit", async () => {
+  const { sqlite, db } = cacheFixture();
+  const names = Array.from({ length: 200 }, (_, i) => `ASSET${i}`);
+  const insert = sqlite.prepare("INSERT INTO dispenser_stats (asset, active_dispensers) VALUES (?, 1)");
+  for (const name of [...names, "UNLISTED"]) insert.run(name);
+
+  const res = await handleAssets(
+    new Request(`https://api.xcpdex.com/assets?limit=100&assets=${names.join(",")}`),
+    db
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { total: number; assets: { asset: string }[] };
+  assert.equal(body.total, 200);
+  assert.equal(body.assets.length, 100);
+  assert.ok(body.assets.every((row) => names.includes(row.asset)));
+
+  // An empty filter still means "none of them", not "all of them".
+  const empty = await handleAssets(new Request("https://api.xcpdex.com/assets?assets="), db);
+  assert.equal(((await empty.json()) as { total: number }).total, 0);
+  sqlite.close();
+});
+
+test("/mempool normalizes quantities when more than 100 assets are pending", async () => {
+  const { sqlite, db } = cacheFixture();
+  const insert = sqlite.prepare("INSERT INTO assets (asset, divisible) VALUES (?, 1)");
+  for (let i = 0; i < 150; i++) insert.run(`ASSET${i}`);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      Response.json({
+        result: Array.from({ length: 150 }, (_, i) => ({
+          event: "DISPENSE",
+          tx_hash: `tx${i}`,
+          timestamp: 100,
+          params: { asset: `ASSET${i}`, dispenser_tx_hash: `disp${i}`, dispense_quantity: 250000000 },
+        })),
+      });
+    const res = await handleMempool(
+      new Request("https://api.xcpdex.com/mempool?limit=500"),
+      { CP_API_BASE: "https://core.test", DB: db }
+    );
+    const body = (await res.json()) as { entries: { give_quantity_normalized: number | null }[] };
+    assert.equal(body.entries.length, 150);
+    assert.ok(body.entries.every((entry) => entry.give_quantity_normalized === 2.5));
   } finally {
     globalThis.fetch = originalFetch;
     sqlite.close();
