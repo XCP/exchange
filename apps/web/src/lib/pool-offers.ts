@@ -8,6 +8,9 @@ import { poolFeeBps } from '@/utils/pool-fee'
  */
 const TYPICAL_XCP = 10
 
+/** Whether a row stands for a pool, which has no owner, no size and no transaction. */
+export const isPool = (row: { key: string }) => row.key.startsWith('pool:')
+
 interface Pool { asset_reserve: number; counter_reserve: number }
 
 /**

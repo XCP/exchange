@@ -15,6 +15,7 @@ import { useHolders } from '@/lib/hooks/useHolders'
 import { useNow } from '@/lib/hooks/useNow'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
+import { isPool } from '@/lib/pool-offers'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
 /** The asset a pick is about: whichever side of it is not the money. */
@@ -121,7 +122,7 @@ function OfferList({ asset, label, pick, page, className }: ViewerProps & { clas
   const opened = trade?.opened ?? null
   const { offers, loading } = useOffers(asset, label, pick, opened)
   // A trade that happened, or an order not in a block yet, is why this is open but nothing to take.
-  const seen = opened?.price && opened.plan.kind !== 'order' && opened.plan.kind !== 'dispenser' ? opened : null
+  const seen = opened?.price && opened.plan.kind !== 'order' && opened.plan.kind !== 'dispenser' && !(isPool(opened) && offers.some((o) => same(o.pick, opened))) ? opened : null
   // On the asset's own page the offer is somewhere in the lists below; the homepage's lists are about everything.
   const take = (p: Pick) => { if (!same(p, pick)) trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p) }
   const line = seen?.price && <p className="pb-1 text-sm tabular-nums text-zinc-400">{seen.summary} <span className="whitespace-nowrap text-zinc-200"><Digits>{seen.price.number}</Digits> {seen.price.unit}</span></p>

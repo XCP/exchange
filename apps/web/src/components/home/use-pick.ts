@@ -4,6 +4,7 @@ import { usdEach, type UsdPer } from '@/lib/best-offers'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useBtcPrice, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import type { FeedRow } from '@/lib/live-feed'
+import { isPool } from '@/lib/pool-offers'
 
 /** Dollars per XCP and per BTC, the two currencies here that have a dollar price. */
 export function useUsdPer(): UsdPer {
@@ -16,6 +17,7 @@ export function useUsdPer(): UsdPer {
 function describe(r: FeedRow, amount: string): string {
   if (r.trade?.kind === 'order') return r.tone === 'buy' ? `Someone wants to buy ${amount}` : `Someone is selling ${amount}`
   if (r.trade?.kind === 'dispenser') return `${amount} left in this dispenser`
+  if (isPool(r)) return 'Pool, after fee'
   if (r.amount == null || !r.paid) return 'Bought together with other assets'
   if (r.pending && r.offer) return `Waiting for a block: ${r.tone === 'buy' ? 'an offer to buy' : 'an offer to sell'} at`
   return r.pending ? `Being ${r.tone === 'buy' ? 'bought' : 'sold'} right now for` : `Last ${r.tone === 'buy' ? 'bought' : 'sold'} for`

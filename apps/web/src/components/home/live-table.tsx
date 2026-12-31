@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, Fragment, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -10,6 +10,7 @@ import { useToPick, useUsdPer } from '@/components/home/use-pick'
 import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
 import { useAssetPoolVenue, type PoolVenue } from '@/lib/hooks/useAssetPoolVenue'
+import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetTrades } from '@/lib/hooks/useAssetTrades'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest } from '@/lib/hooks/useDispensersLatest'
@@ -22,9 +23,9 @@ import { dispensePayments, openDispensers, openOrders, pastOrders } from '@/lib/
 import { age } from '@/lib/age'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import type { Expected } from '@/lib/expected-match'
+import { isPool, poolOffers } from '@/lib/pool-offers'
 import { orderBook } from '@/lib/order-book'
 import { repeatTrade } from '@/lib/trade-plan'
-import { poolFeeLabel } from '@/utils/pool-fee'
 import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAddress } from '@/utils/format-address'
 
@@ -132,7 +133,7 @@ function usePoolOf(asset: string | null): PoolVenue | null {
 
 /**
  * What you could fill right now. Where the asset has an XCP pool, that is the
- * price everyone here is up against, so orders go by price either side of it.
+ * price everyone here is up against, so orders go by price with the pool in its place.
  */
 function Orders() {
   const only = useContext(Only)
@@ -148,13 +149,14 @@ function AssetOrders({ asset: only }: { asset: string }) {
   const ended = useMemo(() => pastOrders(past.orders).filter((r) => r.asset === only).slice(0, PAST_ROWS), [past.orders, only])
   const venue = usePoolOf(only)
   const all = useWithPending('order', rows, 200)
+  const divisible = useAssetInfo(only).info?.divisible
   if (isLoading && !all.length) return <Skeleton />
   const history = <div><Feed title="Past orders" status="Status, placed" rows={ended} loading={past.isLoading} empty="No past orders." /></div>
   if (venue?.counter_asset === 'XCP' && venue.asset_reserve > 0) {
-    const { above, below, others } = orderBook(all, venue.counter_reserve / venue.asset_reserve, OPEN_ORDERS)
+    const { above, below, others } = orderBook([...all, ...poolOffers(only, only, venue, divisible ?? true)], venue.counter_reserve / venue.asset_reserve, OPEN_ORDERS)
     return (
       <div className="space-y-5">
-        <div><Feed title="Open now" rows={[...above, ...below]} loading={false} empty="" amount="Left" line={{ at: above.length, row: <PoolLine asset={only} venue={venue} /> }} /></div>
+        <div><Feed title="Open now" rows={[...above, ...below]} loading={false} empty="" amount="Left" /></div>
         {others.length > 0 && <div><Feed title="Open, priced in something else" rows={others} loading={false} empty="" amount="Left" /></div>}
         {history}
       </div>
@@ -165,38 +167,6 @@ function AssetOrders({ asset: only }: { asset: string }) {
       <div><Feed title="Open now" rows={all.slice(0, OPEN_ORDERS)} loading={false} empty="No open orders right now." amount="Left" /></div>
       {history}
     </div>
-  )
-}
-
-/** Where the pool stands among the orders. Picking it sets up a swap. */
-function PoolLine({ asset, venue }: { asset: string; venue: PoolVenue }) {
-  const trade = useHomeTrade()
-  const usdPer = useUsdPer()
-  const { price, quantity, money } = useDisplayPreferences()
-  const each = venue.counter_reserve / venue.asset_reserve
-  const shown = price(each, 'XCP')
-  const usd = usdPer.XCP == null ? null : each * usdPer.XCP
-  const fee = poolFeeLabel(asset, 'XCP')
-  const key = `pool:${asset}`
-  return (
-    <li className={`relative my-1 flex h-13 items-center gap-3 rounded-xl px-2 tabular-nums ring-1 ring-inset ring-sky-400/50 transition-colors hover:bg-sky-400/15 sm:gap-4 ${trade?.pick?.key === key ? 'bg-sky-400/15' : 'bg-sky-400/5'}`}>
-      <span className="hidden w-16 shrink-0 font-semibold text-sky-400 sm:block">Pool</span>
-      <button
-        type="button"
-        onClick={() => trade?.choose({
-          key, plan: { kind: 'swap', give: 'XCP', giveLabel: 'XCP', get: asset, getLabel: asset }, summary: `Pool, before ${fee} fee`,
-          price: { ...shown, money: usd == null ? '' : money(usd, true), usd },
-        })}
-        className="min-w-0 flex-1 truncate text-left text-zinc-300"
-      >
-        <span aria-hidden className="absolute inset-0" />
-        <span className="font-semibold text-sky-400 sm:hidden">Pool </span>{fee} fee per trade
-      </button>
-      <span className="flex shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:w-48"><span><Digits>{shown.number}</Digits></span><span className="w-9 text-zinc-500">{shown.unit}</span></span>
-      <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block">{quantity(venue.asset_reserve)}</span>
-      <span className="hidden w-24 shrink-0 sm:block" />
-      <span className="hidden w-28 shrink-0 text-right text-sm text-zinc-100 sm:block">Always open</span>
-    </li>
   )
 }
 
@@ -419,7 +389,7 @@ const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 sm:flex'
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', line }: {
+function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status' }: {
   /** Names the list where a tab holds more than one. */
   title?: string
   rows: FeedRow[]
@@ -429,8 +399,6 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   /** What the money column is worth of: the whole trade, or one unit when nothing has been bought yet. */
   worth?: 'total' | 'each'
   status?: string
-  /** Something to set between the rows, after the first `at` of them. */
-  line?: { at: number; row: React.ReactNode }
 }) {
   const now = useNow()
   const expected = useExpected(rows)
@@ -440,7 +408,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const usdPer = useUsdPer()
   const { quantity, price: readPrice, money } = useDisplayPreferences()
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
-  if (rows.length === 0 && !(line && !loading)) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
+  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
 
   return (
     <>
@@ -453,8 +421,10 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
         <span className="w-28 text-right">{status}</span>
       </div>
       <ul>
-        {line?.at === 0 && line.row}
-        {rows.map((r, i) => {
+        {rows.map((r) => {
+          const pool = isPool(r)
+          // It never traded at this price, so it steps back behind the ones that did.
+          const void_ = r.state === 'Cancelled' || r.state === 'Expired'
           const each = r.paid && r.amount ? r.paid.amount / r.amount : null
           const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
           const rate = r.paid ? usdPer[r.paid.asset] : null
@@ -463,8 +433,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
-            <Fragment key={r.key}>
-            <li className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
+            <li key={r.key} title={pool ? POOL_HINT : undefined} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : pool ? 'bg-sky-400/8' : ''} ${void_ ? '[&>*:not(:last-child)]:opacity-45' : ''}`}>
               <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
@@ -479,16 +448,16 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                   className="block truncate font-medium text-zinc-100">
                   <span aria-hidden className="absolute inset-0" />
                   {/* Naming the asset on every row of its own page would say nothing; who is trading it does. */}
-                  {only ? <><span className="font-normal text-zinc-300">{formatAddress(r.source)}</span></> : r.label}
+                  {pool ? <span className="text-sky-400">Pool</span> : only ? <span className="font-normal text-zinc-300">{formatAddress(r.source)}</span> : r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 sm:hidden">
-                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)} at`}{price && <> {price}</>}
+                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{only && (pool ? (r.tone === 'sell' ? ' from' : ' up to') : r.amount != null && ` ${quantity(r.amount)} at`)}{price && <> {price}</>}
                 </span>
               </div>
               <span className="hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:flex" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}</span>
-              <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
-              <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              <a
+              <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={pool || r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{pool ? 'Any amount' : r.amount == null ? '' : quantity(r.amount)}</span>
+              <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={pool ? undefined : exact}>{pool ? '' : value}</span>
+              {pool ? <span className="hidden shrink-0 text-right text-sm text-zinc-400 sm:block sm:w-28">Price moves</span> : <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -496,16 +465,16 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               >
                 <span className="text-base text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
                 <span className="flex items-center gap-1.5"><Status row={r} now={now} expected={expected.get(r.key)} /></span>
-              </a>
+              </a>}
             </li>
-            {line && line.at === i + 1 && line.row}
-            </Fragment>
           )
         })}
       </ul>
     </>
   )
 }
+
+const POOL_HINT = 'What the pool charges or pays for a trade of about 10 XCP, after its 0.5% fee. Larger trades move the price.'
 
 const TONE = { buy: 'text-green-400', sell: 'text-red-400', plain: 'text-zinc-400' } as const
 

@@ -7,6 +7,7 @@ import { FormSettings, ExpirationSetting, FeeRateSetting, SlippageSetting } from
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
+import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useFeeRate } from '@/lib/hooks/useNetworkInfo'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
@@ -42,7 +43,10 @@ export function HomeTrade({ asset }: { asset?: Leg }) {
 function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the forms to start from. */ asset?: Leg; pick: Pick | null; onClear: () => void }) {
   const plan = pick?.plan
   const token = asset && asset.name !== 'XCP' ? asset : null
-  const [mode, setMode] = useState<Mode>(plan?.kind === 'order' ? 'limit' : plan ? (plan.kind === 'swap' ? 'swap' : 'buy') : token ? 'limit' : asset ? 'buy' : 'swap')
+  const [picked, setMode] = useState<Mode | null>(plan?.kind === 'order' ? 'limit' : plan ? (plan.kind === 'swap' ? 'swap' : 'buy') : token ? null : asset ? 'buy' : 'swap')
+  // With a pool there is a price to be had now, usually far better than the few orders left waiting; without one, name your own.
+  const { pools: venues } = useAssetPoolVenue(picked == null ? token?.name : null)
+  const mode = picked ?? (venues.some((p) => p.counter_asset === 'XCP') ? 'swap' : 'limit')
   const [chosen, setChosen] = useState<{ give: Leg; get: Leg } | null>(
     plan?.kind === 'swap' ? { give: { name: plan.give, label: plan.giveLabel }, get: { name: plan.get, label: plan.getLabel } } : token ? { give: XCP, get: token } : null,
   )
