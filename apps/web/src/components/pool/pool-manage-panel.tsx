@@ -382,7 +382,7 @@ export function PoolManagePanel({
     })
   }
 
-  const cta = (label: string, disabled: boolean, onClick: () => void) => {
+  const cta = (label: string, disabled: boolean) => {
     /**
      * The button says what is missing before it says what it does. An unpicked
      * leg and a pair with no pool are different problems, and "Deposit
@@ -419,7 +419,13 @@ export function PoolManagePanel({
     }
     return (
       <CTA
-        onClick={status === 'confirmed' || status === 'error' ? reset : onClick}
+        onClick={
+          status === 'confirmed' || status === 'error'
+            ? reset
+            : tab === 'withdraw'
+              ? submitWithdraw
+              : submitDeposit
+        }
         disabled={isBusy || disabled}
       >
         {status === 'confirmed'
@@ -607,7 +613,7 @@ export function PoolManagePanel({
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
               {status === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid, submitDeposit)}
+              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
             </PanelSection>
           </>
         ) : (
@@ -680,7 +686,7 @@ export function PoolManagePanel({
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
               {status === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-              {cta('Withdraw liquidity', !withdrawValid, submitWithdraw)}
+              {cta('Withdraw liquidity', !withdrawValid)}
             </PanelSection>
           </>
         )}
