@@ -47,6 +47,12 @@ describe("mergeVenueCandles", () => {
     assert.ok(Number.isFinite(m!.o));
   });
 
+  it("takes only volume from a venue with nothing but bundled sales", () => {
+    const book = [c(100, 1, 3, 0.8, 2, 30, 2)];
+    const disp = [c(100, 0, 0, 0, 0, 10, 0)];
+    assert.deepEqual(mergeVenueCandles(book, disp), [{ ...book[0], v: 40 }]);
+  });
+
   it("returns buckets in ascending time regardless of input order", () => {
     const merged = mergeVenueCandles(
       [c(300, 1, 1, 1, 1, 1, 1), c(100, 1, 1, 1, 1, 1, 1)],

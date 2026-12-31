@@ -40,6 +40,9 @@ interface FeedRow {
   price: number;
   quote_asset: string;
   counterparty: string | null;
+  /** Assets bought by the same payment. Above one, `price` is this asset's share
+   *  of it rather than a price anyone paid, so charts should leave it out. */
+  payment_asset_count: number;
   /** Source-table rowid; unique WITHIN a kind, and the pagination tiebreak.
    *  (kind, id) is the stable per-row identity — tx_hash is not, since one
    *  transaction can carry several fills. */
@@ -85,7 +88,7 @@ export async function handleAssetTrades(
                    THEN price
                    ELSE (CASE WHEN price > 0 THEN 1.0 / price ELSE 0 END) END AS price,
               CASE WHEN base_asset = ? THEN quote_asset ELSE base_asset END AS quote_asset,
-              taker AS counterparty, id
+              taker AS counterparty, 1 AS payment_asset_count, id
        FROM trades
        WHERE base_asset = ? OR quote_asset = ?`
     );
@@ -98,7 +101,8 @@ export async function handleAssetTrades(
       `SELECT 'dispense' AS kind, block_time, block_index, tx_hash,
               'buy' AS side, dispense_quantity AS amount,
               execution_price AS price,
-              'BTC' AS quote_asset, destination AS counterparty, id
+              'BTC' AS quote_asset, destination AS counterparty,
+              MAX(payment_asset_count, 1) AS payment_asset_count, id
        FROM dispenses
        WHERE asset = ?`
     );

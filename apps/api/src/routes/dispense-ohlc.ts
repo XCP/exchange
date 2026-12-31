@@ -40,7 +40,16 @@ export interface DispenseRow {
   block_time: number;
   price: number;
   dispense_quantity: number;
+  /** Assets bought by the same payment. Above one, `price` is only a share of it. */
+  payment_asset_count?: number;
 }
+
+/**
+ * Dispenses with a price of their own. When one payment sets off several
+ * assets' dispensers, the split between them is our accounting, not a price
+ * anyone paid, so it belongs in volume but never on a price chart.
+ */
+export const PRICED_DISPENSE = "d.execution_price > 0 AND d.payment_asset_count <= 1";
 
 /**
  * Roll raw dispenses into candles.
@@ -50,6 +59,10 @@ export interface DispenseRow {
  * `(block_time / step) * step` would silently drift. `calendarBucket` is the
  * same function the trade aggregator uses, which is what keeps the two
  * series' buckets aligned.
+ *
+ * Bundled dispenses add volume only: they set no price and do not count toward
+ * `n`. A bucket with nothing else in it comes out as `n: 0` with its volume,
+ * and `buildGrid` gives it the last known price.
  */
 export function rollUp(rows: DispenseRow[], interval: string): Candle[] {
   const buckets = new Map<number, Candle>();
@@ -57,14 +70,19 @@ export function rollUp(rows: DispenseRow[], interval: string): Candle[] {
   for (const r of rows) {
     const t = calendarBucket(r.block_time, interval);
     const existing = buckets.get(t);
-    if (!existing) {
+    if ((r.payment_asset_count ?? 1) > 1) {
+      if (existing) existing.v += r.dispense_quantity;
+      else buckets.set(t, { t, o: 0, h: 0, l: 0, c: 0, v: r.dispense_quantity, n: 0 });
+      continue;
+    }
+    if (!existing || existing.n === 0) {
       buckets.set(t, {
         t,
         o: r.price,
         h: r.price,
         l: r.price,
         c: r.price,
-        v: r.dispense_quantity,
+        v: (existing?.v ?? 0) + r.dispense_quantity,
         n: 1,
       });
       continue;
@@ -97,12 +115,11 @@ export async function handleDispenseOhlc(
   const limit = parseLimit(url.searchParams.get("limit"), 300, 500);
   const { windowStart, windowEnd } = resolveWindow(url, interval, limit);
 
-  // Bundle executions use their allocated BTC/unit, not the independent
-  // dispenser offer rate or the gross payment copied onto every asset.
+  // Bundles are read for their volume; rollUp keeps them out of the prices.
   const [rowsResult, seedResult] = await Promise.all([
     db
       .prepare(
-        `SELECT d.block_time, d.execution_price AS price, d.dispense_quantity
+        `SELECT d.block_time, d.execution_price AS price, d.dispense_quantity, d.payment_asset_count
          FROM dispenses d
          WHERE d.asset = ? AND d.execution_price > 0
            AND d.block_time >= ? AND d.block_time < ?
@@ -123,7 +140,7 @@ export async function handleDispenseOhlc(
       .prepare(
         `SELECT d.execution_price AS price
          FROM dispenses d
-         WHERE d.asset = ? AND d.execution_price > 0 AND d.block_time < ?
+         WHERE d.asset = ? AND ${PRICED_DISPENSE} AND d.block_time < ?
          ORDER BY d.block_time DESC, d.id DESC LIMIT 1`
       )
       .bind(asset, windowStart)

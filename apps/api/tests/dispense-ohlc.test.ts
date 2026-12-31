@@ -100,6 +100,29 @@ describe("dispense roll-up", () => {
   });
 });
 
+describe("dispenses bought together with other assets", () => {
+  // One payment of 0.0001305 BTC set off three dispensers at one address: 3 XCP,
+  // 13,000 UNIVERSECOIN and 13 RUSTBITS. XCP's share came out at a third of its price.
+  const bundle = (block_time: number): DispenseRow => ({ block_time, price: 0.000014537, dispense_quantity: 3, payment_asset_count: 3 });
+
+  it("adds their volume without letting them set a price", () => {
+    for (const rows of [[bundle(DAY_ONE), ...REAL], [...REAL.slice(0, 2), bundle(REAL[1].block_time + 1), ...REAL.slice(2)]]) {
+      const [first] = rollUp(rows, "1d");
+      const [plain] = rollUp(REAL, "1d");
+      assert.deepEqual(first, { ...plain, v: plain.v + 3 });
+    }
+  });
+
+  it("carries the last price across a day of nothing but bundles", () => {
+    const grid = buildGrid(rollUp([bundle(DAY_ONE + 100)], "1d"), 0.00004, DAY_ONE, DAY_ONE, "1d");
+    assert.deepEqual(grid, [{ t: DAY_ONE, o: 0.00004, h: 0.00004, l: 0.00004, c: 0.00004, v: 3, n: 0 }]);
+  });
+
+  it("draws nothing for an asset only ever bought that way", () => {
+    assert.deepEqual(buildGrid(rollUp([bundle(DAY_ONE + 100)], "1d"), null, DAY_ONE, DAY_ONE, "1d"), []);
+  });
+});
+
 describe("dispense candles on the shared grid", () => {
   it("carries the last close across days with no sales", () => {
     // Skip DAY_TWO entirely: one sale, then a three-day gap.
