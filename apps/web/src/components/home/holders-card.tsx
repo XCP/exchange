@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { PANEL } from '@/components/home/live-table'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useHolders } from '@/lib/hooks/useHolders'
@@ -8,13 +9,16 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 const SHOWN = 10
 /** Under a market's own card, which has the first claim on the space. */
 const BRIEF = 6
+const MORE = 'mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700'
 
 /** Who has it, most first. */
 export function HoldersCard({ asset, brief = false }: { asset: string; brief?: boolean }) {
   const { info } = useAssetInfo(asset)
   const { holders, total, isLoading } = useHolders(asset, info?.supply)
   const { quantity } = useDisplayPreferences()
-  const top = [...holders].sort((a, b) => b.balanceRaw - a.balanceRaw).slice(0, brief ? BRIEF : SHOWN)
+  const [open, setOpen] = useState(false)
+  const few = brief ? BRIEF : SHOWN
+  const top = [...holders].sort((a, b) => b.balanceRaw - a.balanceRaw).slice(0, open ? undefined : few)
   const share = (p: number) => (p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`)
   return (
     <section aria-label="Holders" className={`tabular-nums ${PANEL}`}>
@@ -38,6 +42,9 @@ export function HoldersCard({ asset, brief = false }: { asset: string; brief?: b
               </li>
             ))}
           </ol>
+          {/* The rest of what came with the page, and past that, the explorer, which has every one. */}
+          {!open && holders.length > few ? <button type="button" onClick={() => setOpen(true)} className={MORE}>Show more</button>
+            : open && total > holders.length && <a href={`https://www.xcp.io/asset/${encodeURIComponent(asset)}`} target="_blank" rel="noopener noreferrer" className={MORE}>All on XCP.io <span aria-hidden>↗</span></a>}
         </>
       )}
     </section>

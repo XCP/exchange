@@ -111,7 +111,7 @@ function Ticker({ asset, usd, change }: { asset: string; usd: number | null; cha
     <Link href={`/price/${asset}`} className="group block tabular-nums">
       <span className="flex items-center gap-2 text-zinc-400 transition-colors group-hover:text-zinc-100">
         {asset}
-        <Change value={change} quiet />
+        <Change value={change} />
         <span className="hidden text-sm text-zinc-500 sm:inline">today</span>
       </span>
       {/* Keyed by the price, so a new one replays the flash. */}
@@ -125,8 +125,7 @@ const H = 160
 
 /**
  * A month of XCP running along the foot of the panel. Green when today's change
- * beside the price is up, grey otherwise, so the two always agree and the front
- * page never greets anyone in red.
+ * is up, grey otherwise: a fall is red in the figure beside the price, never here.
  */
 function Month({ values, up }: { values: number[]; up: boolean }) {
   const ready = values.length > 1
