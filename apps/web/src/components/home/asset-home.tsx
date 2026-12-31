@@ -1,5 +1,6 @@
 'use client'
 
+import { DepthCard } from '@/components/home/depth-card'
 import { Hero } from '@/components/home/hero'
 import { LiveActivity } from '@/components/home/live-table'
 import { SalesChart } from '@/components/home/sales-chart'
@@ -29,6 +30,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
           <LiveActivity asset={asset} />
           <div className="space-y-4">
             <SalesChart asset={asset} />
+            <DepthCard asset={asset} label={label} />
             {prices.size >= WALL && <SellWall assets={[asset]} />}
           </div>
         </div>
