@@ -33,7 +33,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
         <div className={`grid grid-cols-1 items-start gap-4 ${pool || wall || isLoading || finding ? 'xl:grid-cols-[minmax(0,1fr)_21rem]' : ''}`}>
           <LiveActivity
             asset={asset}
-            below={<SalesChart asset={asset} />}
+            above={<SalesChart asset={asset} />}
             // The chart that goes with the open list, or the asset's other one rather than a gap.
             beside={(tab) => (wall && (tab === 'Dispensers' || !pool) ? <SellWall assets={[asset]} /> : pool && <DepthCard asset={asset} label={label} />)}
           />

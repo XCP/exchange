@@ -67,7 +67,7 @@ const Only = createContext<string | null>(null)
  * new order shows up here before it is on the chain. `beside` is what goes next
  * to them, which can depend on the list that is open.
  */
-export function LiveActivity({ asset, beside, below }: { asset?: string; beside?: (tab: Tab) => React.ReactNode; below?: React.ReactNode }) {
+export function LiveActivity({ asset, beside, above }: { asset?: string; beside?: (tab: Tab) => React.ReactNode; above?: React.ReactNode }) {
   const { entries } = useTradingMempool()
   const count = asset ? mempoolRows(entries).filter((r) => r.asset === asset).length : entries.length
   const [tab, setTab] = useState<Tab>('Orders')
@@ -85,6 +85,7 @@ export function LiveActivity({ asset, beside, below }: { asset?: string; beside?
   return (
     <>
     <div className="min-w-0 space-y-4">
+    {above}
     <section id="activity" aria-label="Live activity" className={`min-w-0 scroll-mt-24 ${PANEL}`}>
       <TabRow
         label="Activity"
@@ -111,7 +112,6 @@ export function LiveActivity({ asset, beside, below }: { asset?: string; beside?
         <BlockClock />
       </div>
     </section>
-    {below}
     </div>
     {beside?.(tab)}
     </>
