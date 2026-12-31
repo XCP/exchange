@@ -42,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
       <head>
         {/* Every page's data comes from origins the document never references,
             so the browser cannot discover them until React has hydrated and a
@@ -64,7 +64,7 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://api.xcp.fun" />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-zinc-950 text-zinc-100`}
+        className="antialiased bg-zinc-950 text-zinc-100"
       >
         <FathomAnalytics />
         <SWRProvider>

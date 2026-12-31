@@ -12,13 +12,7 @@ import { determineBaseQuote } from '@/utils/pairs'
  * on it — where before, reaching a sibling surface meant going back up to the
  * header dropdown.
  *
- * BTC Dispenser is ONE entry covering two routes. Splitting it gave the row two
- * problems at once: /limit's own tab row already says Buy | Sell and means an
- * order side on the book by it, and /buy//sell have a Buy | Sell row of their
- * own that does the same job the split entry would. Naming the mechanism once
- * says what a reader actually needs — this is the vending-machine venue, not
- * the book — and the page's own tabs pick the direction, which is exactly
- * where that choice already lived.
+ * Buy and Sell are not here: they are the header's own entries.
  *
  * The pair travels with you. Clicking Limit from /swap/XCP/PEPECASH lands on
  * /limit/PEPECASH rather than an empty form. This is the ONLY carrying of
@@ -29,13 +23,7 @@ import { determineBaseQuote } from '@/utils/pairs'
 const TABS = [
   { label: 'Swap', href: '/swap', match: ['/swap'] },
   { label: 'Limit', href: '/limit', match: ['/limit'] },
-  // Lands on Buy, the overwhelmingly common side; the form's own row opens
-  // the other. Lit for both so /sell never looks like it left the section.
-  { label: 'BTC Dispenser', href: '/buy', match: ['/buy', '/sell'], startsGroup: true },
-  // The venue's other half: the dispenser sells you an asset for BTC, the
-  // pool lets you BE the seller in XCP. Named for the currency the way its
-  // neighbour is, so the pair reads as two ways of standing on either side.
-  { label: 'XCP Liquidity', href: '/liquidity', match: ['/liquidity'] },
+  { label: 'Liquidity', href: '/liquidity', match: ['/liquidity'] },
 ] as const
 
 /**
@@ -80,24 +68,18 @@ export function TradeTabs() {
   const subject = subjectAsset(pathname)
 
   return (
-    <div className="border-b border-zinc-800 px-4">
-      <nav className="flex items-center gap-5">
+    <div className="mx-auto max-w-[90rem] overflow-x-auto px-4 pt-2 sm:px-6">
+      <nav className="flex items-center gap-6">
         {TABS.map((t) => {
           const active = t.match.some((m) => pathname === m || pathname.startsWith(`${m}/`))
           return (
             <div key={t.href} className="contents">
-              {/* Pool and book on the left, dispensers on the right: the
-                  first two settle in XCP against a counterparty, the last
-                  two in BTC against a vending machine. */}
-              {'startsGroup' in t && t.startsGroup && (
-                <span aria-hidden className="h-3 w-px self-center bg-zinc-800" />
-              )}
               <Link
                 href={hrefFor(t.href, subject)}
-                className={`border-b-2 py-3 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                className={`whitespace-nowrap py-2.5 text-[15px] font-medium transition-colors ${
                   active
-                    ? 'border-green-500 text-zinc-100'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                    ? 'text-zinc-100'
+                    : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
                 {t.label}

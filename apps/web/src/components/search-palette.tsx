@@ -354,11 +354,12 @@ export function SearchPalette() {
       <D.Trigger asChild>
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-left text-xs text-zinc-500 transition-colors hover:border-zinc-700 sm:max-w-md"
+          aria-label="Search"
+          className="flex h-11 w-11 min-w-0 items-center justify-center gap-2.5 rounded-full bg-zinc-900 text-left text-[15px] text-zinc-500 transition-colors hover:bg-zinc-800 lg:w-full lg:max-w-sm lg:justify-start lg:px-4"
         >
-          <SearchIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Search markets…</span>
-          <kbd className="hidden shrink-0 rounded border border-zinc-700 px-1 py-px font-sans text-[10px] text-zinc-500 sm:block">
+          <SearchIcon className="size-4 shrink-0" />
+          <span className="hidden min-w-0 flex-1 truncate lg:block">Search any asset</span>
+          <kbd className="hidden shrink-0 rounded border border-zinc-700 px-1.5 py-px font-sans text-xs text-zinc-500 lg:block">
             /
           </kbd>
         </button>

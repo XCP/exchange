@@ -56,7 +56,7 @@ export function WalletButton() {
         <button
           onClick={wallet.start}
           disabled={wallet.connecting}
-          className="rounded-sm border border-green-500/30 bg-green-500/10 px-3 py-1 text-xs font-medium text-green-400 hover:bg-green-500/20 transition-colors disabled:opacity-50"
+          className="h-11 rounded-full bg-zinc-100 px-5 text-[15px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
         >
           {wallet.connecting ? 'Connecting...' : 'Connect'}
         </button>
@@ -75,14 +75,14 @@ export function WalletButton() {
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 rounded-sm border border-zinc-700 px-2.5 py-1 hover:border-zinc-500 transition-colors"
+        className="flex h-11 items-center gap-2 rounded-full bg-zinc-900 px-4 transition-colors hover:bg-zinc-800"
       >
-        <div className={`h-1.5 w-1.5 rounded-full ${proof.dot}`} title={proof.title} />
-        <span className="text-xs text-zinc-300 font-mono">{formatAddress(address!)}</span>
+        <div className={`size-2 rounded-full ${proof.dot}`} title={proof.title} />
+        <span className="text-sm text-zinc-200">{formatAddress(address!)}</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-56 rounded-sm border border-zinc-700 bg-zinc-900 shadow-lg z-50">
+        <div className="absolute right-0 top-full mt-2 w-64 overflow-hidden rounded-2xl bg-zinc-900 py-1 shadow-2xl shadow-black/60 z-50">
           {menu.wallet && (
             <p className="px-3 py-1.5 text-[10px] uppercase tracking-wide text-zinc-500">via {menu.wallet.name}</p>
           )}
@@ -105,7 +105,7 @@ export function WalletButton() {
           <Link
             href="/portfolio"
             onClick={() => setOpen(false)}
-            className="block px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+            className="block px-4 py-2.5 text-sm text-zinc-200 hover:bg-zinc-800 transition-colors"
           >
             Portfolio
           </Link>
@@ -120,7 +120,7 @@ export function WalletButton() {
               <div className="border-t border-zinc-800" />
               <button
                 onClick={() => { forgetWallet(); setOpen(false) }}
-                className="block w-full px-3 py-2 text-left text-xs text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300 transition-colors"
+                className="block w-full px-4 py-2.5 text-left text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-300 transition-colors"
               >
                 Switch wallet
               </button>
@@ -129,7 +129,7 @@ export function WalletButton() {
           <div className="border-t border-zinc-800" />
           <button
             onClick={() => { disconnect(); setOpen(false) }}
-            className="block w-full px-3 py-2 text-left text-xs text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300 transition-colors"
+            className="block w-full px-4 py-2.5 text-left text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-300 transition-colors"
           >
             Disconnect
           </button>

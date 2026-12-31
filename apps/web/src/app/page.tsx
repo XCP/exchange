@@ -1,6 +1,5 @@
-import { Suspense } from 'react'
 import type { Metadata } from 'next'
-import AnalyticsPage from '@/components/home/analytics-page'
+import { HomePage } from '@/components/home/home-page'
 
 export const metadata: Metadata = {
   title: 'XCP DEX - Trade Crypto Peer-to-Peer',
@@ -13,12 +12,5 @@ export const metadata: Metadata = {
 }
 
 export default function Page() {
-  // The timeframe is read from the query string, which needs a boundary to
-  // keep the rest of the page statically rendered — the same wrapper every
-  // Explore page uses for the same reason.
-  return (
-    <Suspense>
-      <AnalyticsPage />
-    </Suspense>
-  )
+  return <HomePage />
 }

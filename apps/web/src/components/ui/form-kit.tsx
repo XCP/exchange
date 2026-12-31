@@ -16,7 +16,7 @@ import { XCP_IMG_BASE } from '@/utils/constants'
 /** The card every form lives in. Reads as a surface lifted off the page. */
 export function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 ${className}`}>
+    <div className={`overflow-hidden rounded-3xl bg-zinc-900 ${className}`}>
       {children}
     </div>
   )
@@ -24,7 +24,7 @@ export function Panel({ children, className = '' }: { children: ReactNode; class
 
 /** One hairline-separated block inside a Panel. */
 export function PanelSection({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`border-b border-zinc-800 px-5 py-4 last:border-b-0 ${className}`}>{children}</div>
+  return <div className={`border-b border-zinc-950 px-6 py-5 last:border-b-0 ${className}`}>{children}</div>
 }
 
 /**
@@ -67,13 +67,13 @@ export function AmountField({
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-sm text-zinc-500">{label}</label>
+        <label htmlFor={id} className="text-[15px] text-zinc-400">{label}</label>
         {meta}
       </div>
       <div className="flex items-center gap-3">
         {readOnly ? (
           <span
-            className={`min-w-0 flex-1 truncate text-4xl font-light tabular-nums ${
+            className={`min-w-0 flex-1 truncate text-[2.75rem] font-medium leading-tight tracking-[-0.03em] tabular-nums ${
               value && value !== '0' ? 'text-zinc-100' : 'text-zinc-600'
             }`}
             style={{
@@ -109,7 +109,7 @@ export function AmountField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-error` : undefined}
             placeholder={placeholder}
-            className="min-w-0 flex-1 bg-transparent text-4xl font-light tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[2.75rem] font-medium leading-tight tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
           />
         )}
         <div className="shrink-0">{chip}</div>
@@ -172,10 +172,10 @@ export function AssetChip({
   )
 
   const className =
-    'flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 py-1.5 pl-1.5 pr-3 text-sm font-medium text-zinc-100'
+    'flex items-center gap-1.5 rounded-full bg-zinc-800 py-2 pl-2 pr-3.5 text-[15px] font-semibold text-zinc-100'
 
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${className} transition-colors hover:border-zinc-500`}>
+    <button type="button" onClick={onClick} className={`${className} transition-colors hover:bg-zinc-700`}>
       {inner}
     </button>
   ) : (
@@ -225,7 +225,7 @@ export function FlipButton({ onClick }: { onClick: () => void }) {
   const [flips, setFlips] = useState(0)
 
   return (
-    <div className="relative z-10 -my-4 flex justify-center">
+    <div className="relative z-10 -my-[1.375rem] flex justify-center">
       <button
         type="button"
         onClick={() => {
@@ -233,7 +233,7 @@ export function FlipButton({ onClick }: { onClick: () => void }) {
           onClick()
         }}
         aria-label="Flip direction"
-        className="flex size-9 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300 shadow-lg shadow-black/40 transition-colors hover:border-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 active:scale-95"
+        className="flex size-11 items-center justify-center rounded-full border-4 border-zinc-950 bg-zinc-800 text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 active:scale-95"
       >
         <span
           className="inline-flex transition-transform duration-300"
@@ -271,7 +271,7 @@ export function CTA({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`w-full rounded-xl py-4 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`w-full rounded-2xl py-4 text-[17px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         tone === 'sell'
           ? 'bg-red-500 text-white hover:bg-red-400 disabled:hover:bg-red-500'
           : tone === 'muted'

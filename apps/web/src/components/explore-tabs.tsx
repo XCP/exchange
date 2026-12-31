@@ -49,8 +49,8 @@ export function ExploreTabs() {
   }
 
   return (
-    <div className="border-b border-zinc-800 px-4">
-      <nav className="flex items-center gap-5">
+    <div className="mx-auto max-w-[90rem] overflow-x-auto px-4 pt-2 sm:px-6">
+      <nav className="flex items-center gap-6">
         {TABS.map((t) => {
           const active = pathname === t.href || pathname.startsWith(`${t.href}/`)
           return (
@@ -67,10 +67,10 @@ export function ExploreTabs() {
                 e.preventDefault()
                 go(t.href)
               }}
-              className={`border-b-2 py-3 text-xs font-semibold uppercase tracking-wider transition-colors ${
+              className={`whitespace-nowrap py-2.5 text-[15px] font-medium transition-colors ${
                 active
-                  ? 'border-green-500 text-zinc-100'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                  ? 'text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
               {t.label}
