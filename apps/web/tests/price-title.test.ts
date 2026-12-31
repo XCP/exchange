@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { priceTitle } from '@/lib/price-title'
+import { priceHeading, priceTitle } from '@/lib/price-title'
+
+it('heads the page plainly', () => {
+  expect(priceHeading('XCP')).toBe('XCP price')
+  expect(priceHeading('RATIO')).toBe('XCP to BTC price')
+})
 
 it('puts the price in the title, and leaves it out when unknown', () => {
   expect(priceTitle('XCP', 2.8)).toBe('XCP price today: $2.80')
