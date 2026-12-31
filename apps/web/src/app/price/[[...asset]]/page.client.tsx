@@ -192,7 +192,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
           <div className="-ml-1 flex"><Choices label="Price of" options={COINS} value={coin} onChange={select} /></div>
           <h1 className="mt-8 text-xl font-medium text-zinc-400">{priceHeading(coin)}</h1>
           <p className="mt-1 text-5xl font-semibold tabular-nums tracking-[-0.04em] text-zinc-50">{price != null ? show(price, coin) : '–'}</p>
-          <p className="mt-2 flex min-h-7 items-baseline gap-2 text-lg tabular-nums"><Change value={change} quiet /><span className="text-base text-zinc-500">{window_}</span></p>
+          <p className="mt-2 flex min-h-7 items-baseline gap-2 text-lg tabular-nums"><Change value={change} /><span className="text-base text-zinc-500">{window_}</span></p>
           <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-1">
             <Stat label="Market cap">{coin === 'RATIO' ? (capRatio != null ? `${(capRatio * 100).toFixed(5)}% of BTC` : '–') : marketCap != null ? `$${formatBig(marketCap)}` : '–'}</Stat>
             <Stat label={supplyLabel}>{supplyText}</Stat>
