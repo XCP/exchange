@@ -51,16 +51,3 @@ export function planFromLink(q: { get(name: string): string | null }, asset: str
     ? { kind: 'swap', give: against, giveLabel: against, get: asset, getLabel: label }
     : { kind: 'swap', give: asset, giveLabel: label, get: against, getLabel: against }
 }
-
-/** Where that same trade can be made from any other page. */
-export function planHref(plan: TradePlan): string {
-  switch (plan.kind) {
-    case 'order': return tradeHref(plan.label, { side: plan.side, way: 'limit', against: plan.quote, price: plan.price, amount: plan.amount })
-    case 'dispenser': return tradeHref(plan.label, { side: 'buy', way: 'btc', seller: plan.address })
-    case 'buy': return tradeHref(plan.label, { side: 'buy', way: 'btc' })
-    case 'vend': return tradeHref(plan.label, { side: 'sell', way: 'btc' })
-    case 'swap': return plan.get === 'XCP'
-      ? tradeHref(plan.giveLabel, { side: 'sell', way: 'swap' })
-      : tradeHref(plan.getLabel, { side: 'buy', way: 'swap', against: plan.give })
-  }
-}

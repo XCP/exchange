@@ -10,5 +10,7 @@ const options = {
 
 /** The SDK's compose → sign → broadcast pipeline, reporting each broadcast as a conversion. */
 export function useCompose() {
-  return useSdkCompose(options)
+  const compose = useSdkCompose(options)
+  // The SDK explains itself at length. In a form the fact is enough.
+  return compose.error?.startsWith('No spendable bitcoin') ? { ...compose, error: 'No BTC for the network fee' } : compose
 }

@@ -6,6 +6,7 @@ import { HomeTrade } from '@/components/home/home-trade'
 import { Change } from '@/components/home/live-table'
 import { Tagline } from '@/components/home/tagline'
 import { useHomeTrade } from '@/components/home/trade-state'
+import { useViewerAddress } from '@/components/home/use-viewer-address'
 import { Viewer } from '@/components/home/viewer'
 import { useBtcPrice, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { usePriceHistory } from '@/lib/hooks/usePriceHistory'
@@ -25,6 +26,7 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
   const own = asset != null
   const version = trade?.version ?? 0
   const pick = trade?.pick
+  useViewerAddress(!own)
 
   useEffect(() => {
     if (!version) return

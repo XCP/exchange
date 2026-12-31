@@ -362,7 +362,7 @@ export function PriceRow({ value, onChange, unit, placeholder = '0', error, sing
         )}
         {chips && <div className="flex shrink-0 items-center gap-1">{chips}</div>}
       </div>
-      {!single && (error
+      {single ? <div className="h-6" /> : (error
         ? <p id={`${id}-error`} role="alert" className="min-h-6 px-2 pt-1 text-sm text-amber-400">{error}</p>
         : <div className="min-h-6 px-2 pt-1 text-sm tabular-nums text-zinc-400">{hint}</div>)}
     </div>

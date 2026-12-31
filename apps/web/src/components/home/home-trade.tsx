@@ -150,7 +150,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
       </div>
       <div className="mb-2 flex min-h-10 items-center gap-1">
         {plain
-          ? <p className="px-2 text-zinc-300">{side === 'buy' ? 'At the cheapest price on offer' : 'At a price you set'}</p>
+          ? <span className="flex h-10 items-center rounded-full bg-zinc-800 px-4 font-medium text-zinc-50">{side === 'buy' ? 'Market' : 'Limit'}</span>
           : ([[false, 'Market', side === 'buy' ? 'Buy now, at the best price on offer' : 'Sell now, at the best price on offer'], [true, 'Limit', 'Set your own price and wait for someone to take it']] as const).map(([limit, label, title]) => (
             <button
               key={label}
@@ -238,7 +238,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
       <AssetSelect open={choosingMoney} onOpenChange={setChoosingMoney} onSelect={pickMoney} source="money" />
       {way === 'limit' && pick?.waiting && plan?.kind === 'order' && (
         <p className="mt-2 px-2 text-sm text-zinc-400">
-          That offer is still waiting for a block. If it is taken or never arrives, your order stays open.
+          Offer not confirmed yet
         </p>
       )}
     </div>

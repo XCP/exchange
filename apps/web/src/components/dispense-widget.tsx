@@ -1,8 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
-import { tradeHref } from '@/lib/trade-link'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, BalancePresets, FlipButton, MiniChip, PriceLine, DetailRow, PriceRow } from '@/components/ui/form-kit'
 import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
@@ -284,6 +282,7 @@ export function DispenseWidget({
         dispensers={dispensers}
         onMoney={onMoney}
         onFlip={onFlip}
+        onNamePrice={asset === 'XCP' ? undefined : onNamePrice}
         compose={composeDispenser}
         feeRate={feeRate}
         txStatus={txStatus}
@@ -347,9 +346,9 @@ export function DispenseWidget({
               }
               sub={
                 <AmountFoot
-                  left={lotOnly && each ? `Sold ${formatAmount(each.give_quantity_normalized)} at a time` : ''}
+                  left={lotOnly && each ? `Lots of ${formatAmount(each.give_quantity_normalized)}` : ''}
                   right={dispensers.length > 0 ? (
-                    <button type="button" onClick={() => setTokensInput(available)} title="Dispensers pay out one at a time, so this is the most one payment can buy" className="transition-colors hover:text-zinc-100">
+                    <button type="button" onClick={() => setTokensInput(available)} className="transition-colors hover:text-zinc-100">
                       {formatAmount(available)} available
                     </button>
                   ) : ''}
@@ -362,13 +361,12 @@ export function DispenseWidget({
             <PriceLine
               details={selected && wantedLots > 0 ? (
                 <>
-                  <DetailRow label="Bought from">{pinnedIndex >= 0 ? 'The dispenser you picked' : routedIndex === 0 ? 'The cheapest dispenser' : 'The cheapest dispenser with enough'}</DetailRow>
+                  <DetailRow label="From">{pinnedIndex >= 0 ? 'Your pick' : routedIndex === 0 ? 'Cheapest dispenser' : 'Cheapest with enough'}</DetailRow>
                   {effectiveFeeRate != null && (
-                    <DetailRow label="Bitcoin network fee">
+                    <DetailRow label="Network fee">
                       {feeUsd != null ? <>{money(feeUsd)} <span className="text-zinc-400">at {effectiveFeeRate} sat/vB</span></> : `${effectiveFeeRate} sat/vB`}
                     </DetailRow>
                   )}
-                  <DetailRow label="Arrives">By itself, once your bitcoin confirms</DetailRow>
                 </>
               ) : undefined}
             >
@@ -377,58 +375,30 @@ export function DispenseWidget({
           )}
 
           <PanelSection bare className="space-y-2">
-            {!validFeeRate(feeRate) && <FormNotice tone="error">Correct the fee rate in Settings before submitting.</FormNotice>}
+            {!validFeeRate(feeRate) && <FormNotice tone="error">Check settings</FormNotice>}
             {(shortOfStock || (shortOfBalance && btcKnown && n > 0) || rounded) && (
-              <FormNotice tone="warn">
-                {shortOfBalance
-                  ? `Your bitcoin covers ${formatAmount(tokens)} ${assetLabel}.`
-                  : shortOfStock ? `The most one dispenser holds is ${formatAmount(perLot.times(maxDispenses).toFixed())} ${assetLabel}.`
-                    : `This is sold ${formatAmount(selected?.give_quantity_normalized)} at a time.`}
-                {n > 0 && <>{' '}<button type="button" onClick={() => setTokensInput(perLot.times(n).toFixed())} className="font-medium underline underline-offset-4">Buy {formatAmount(tokens)} instead</button></>}
-              </FormNotice>
+              <FormNotice tone="warn" action={n > 0 && { label: `Buy ${formatAmount(tokens)}`, onClick: () => setTokensInput(perLot.times(n).toFixed()) }}>{shortOfBalance ? 'Not enough BTC' : shortOfStock ? 'One dispenser per payment' : `Lots of ${formatAmount(selected?.give_quantity_normalized)}`}</FormNotice>
             )}
             {cheapest && pinnedIndex < 0 && over >= 10 && !shortOfBalance && !shortOfStock && (
-              <FormNotice tone="warn">
-                {over >= 100 ? `${formatAmount(Math.round(over / 10 + 10) / 10)} times the cheapest price.` : `${over.toFixed(0)}% above the cheapest price.`} That seller has only {formatAmount(capacityTokens(cheapest).toFixed())}, and one payment reaches one seller.{' '}
-                <button type="button" onClick={() => setTokensInput(capacityTokens(cheapest).toFixed())} className="font-medium underline underline-offset-4">Buy {formatAmount(capacityTokens(cheapest).toFixed())} instead</button>
-              </FormNotice>
+              <FormNotice tone="warn" action={{ label: `Buy ${formatAmount(capacityTokens(cheapest).toFixed())}`, onClick: () => setTokensInput(capacityTokens(cheapest).toFixed()) }}>{over >= 100 ? `${formatAmount(Math.round(over / 10 + 10) / 10)}x the cheapest price` : `${over.toFixed(0)}% above the cheapest`}</FormNotice>
             )}
             {spending && !forSpend && dispensers.length > 0 && (
-              <FormNotice tone="info">
-                That is less than the smallest amount on sale.
-              </FormNotice>
+              <FormNotice tone="info">Below the smallest lot</FormNotice>
             )}
             {/* Keyed on the LIST, not on the routed pick. Nothing is routed
                 until an amount is typed, and "no open dispensers" beside a
                 full list of them is the worst kind of wrong. */}
             {dispensers.length === 0 && !dispensersLoading && (
-              <FormNotice tone="info">
-                No dispenser is selling {assetLabel} right now.{onNamePrice && asset !== 'XCP' && <>{' '}<button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">Offer your own price</button> in XCP instead.</>}
-              </FormNotice>
+              <FormNotice tone="info" action={onNamePrice && asset !== 'XCP' && { label: 'Offer XCP', onClick: onNamePrice }}>None for sale</FormNotice>
             )}
             {selected && contested.has(selected.tx_hash) && (
-              <FormNotice tone="warn">
-                Someone is already buying from this dispenser and their payment has not confirmed
-                yet. A dispenser pays in transaction order, so if it empties first your BTC is
-                spent and nothing is sent back. Wait a block, or pick another price.
-              </FormNotice>
+              <FormNotice tone="warn">Another buyer is ahead. You could pay and get nothing.</FormNotice>
             )}
             {oraclePriced && (
-              <FormNotice tone="error">
-                This dispenser is priced by an oracle and settles at the rate when your payment
-                confirms, so the amount you receive can&apos;t be fixed here. Pick another dispenser.
-              </FormNotice>
+              <FormNotice tone="error">Price not fixed, pick another</FormNotice>
             )}
             {alsoPays.length > 0 && (
-              <FormNotice tone="warn">
-                This payment also triggers {alsoPays.length} other dispenser
-                {alsoPays.length === 1 ? '' : 's'} at the same address, so you will additionally
-                receive{' '}
-                {alsoPays
-                  .map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`)
-                  .join(', ')}
-                . Dispensers priced above what you send are not triggered.
-              </FormNotice>
+              <FormNotice tone="warn">Also buys {alsoPays.map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`).join(', ')}</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
             {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
@@ -446,9 +416,6 @@ export function DispenseWidget({
                         ? 'Not enough BTC'
                         : `Buy ${assetLabel}`}
             </ConnectCTA>
-            <p className="px-1 text-center text-sm text-zinc-500">
-              Purchases are final. Yours arrives once the bitcoin confirms.
-            </p>
           </PanelSection>
         </Panel>
 
@@ -514,6 +481,7 @@ function CreateDispenser({
   dispensers,
   onMoney,
   onFlip,
+  onNamePrice,
   compose,
   txStatus,
   txid,
@@ -528,6 +496,7 @@ function CreateDispenser({
   dispensers: Dispenser[]
   onMoney?: () => void
   onFlip?: () => void
+  onNamePrice?: () => void
   compose: ReturnType<typeof useCompose>['composeDispenser']
   feeRate: number
   txStatus: string
@@ -629,8 +598,8 @@ function CreateDispenser({
   }
 
   /** How the price compares with what is already on sale. */
-  const standing = !cheapestSats ? '' : !(priceNum > 0) ? `Cheapest on sale ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
-    : big(price).times(SATS_PER_BTC).isLessThan(cheapestSats) ? 'Cheapest on sale' : big(price).times(SATS_PER_BTC).isEqualTo(cheapestSats) ? 'Same as the cheapest' : 'Cheaper ones sell first'
+  const standing = !cheapestSats ? '' : !(priceNum > 0) ? `Cheapest ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
+    : big(price).times(SATS_PER_BTC).isLessThan(cheapestSats) ? 'Cheapest' : big(price).times(SATS_PER_BTC).isEqualTo(cheapestSats) ? 'Ties cheapest' : `Cheapest ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
 
   const busy = txStatus === 'composing' || txStatus === 'signing' || txStatus === 'broadcasting'
   const overBalance = balanceKnown && big(escrow).isGreaterThan(big(balanceNormalized))
@@ -703,7 +672,7 @@ function CreateDispenser({
               error={single && price && !rateResult.ok ? rawErrorMessage(rateResult.error, 'BTC') : null}
               placeholder={single && cheapestSats ? cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8) : '0'}
               chip={<AssetChip asset="BTC" onClick={onMoney} />}
-              sub={<AmountFoot left={dispenses > 0 && usdPerToken ? money(usdPerToken * dispenses) : ''} right={dispenses > 1 ? 'If they all sell' : ''} />}
+              sub={<AmountFoot left={dispenses > 0 && usdPerToken ? money(usdPerToken * dispenses) : ''} right={dispenses > 1 ? 'If all sell' : ''} />}
             />
           </PanelSection>
 
@@ -726,37 +695,21 @@ function CreateDispenser({
 
           <PanelSection bare className="space-y-2">
             {inputError === 'unknown-divisibility' && detailsUnavailable && (
-              <FormNotice tone="error">
-                Couldn&apos;t load {asset}&apos;s details. Check the asset name or try again.
-              </FormNotice>
+              <FormNotice tone="error">{assetLabel} didn’t load</FormNotice>
             )}
             {balanceError && (
-              <FormNotice tone="error">
-                Couldn&apos;t load your spendable {assetLabel} balance.{' '}
-                <button className="underline" onClick={() => void refreshBalance()}>
-                  Retry
-                </button>
-                .
-              </FormNotice>
+              <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
             )}
             {/* Both of these are consequences of the price, not mistakes in
                 it — the dispenser works either way — so they warn. */}
             {minPurchase > 1 && !overBalance && (
-              <FormNotice tone="warn">
-                At this price buyers have to take at least {minPurchase} {assetLabel} at once, because
-                Bitcoin does not carry smaller payments. Raise the price, or <Link href={tradeHref(assetLabel, { side: 'sell', way: 'limit' })} className="underline">sell for XCP</Link> instead.
-              </FormNotice>
+              <FormNotice tone="warn" action={onNamePrice && { label: 'Sell for XCP', onClick: onNamePrice }}>Buyers must take {minPurchase}+</FormNotice>
             )}
             {escrowBelowOneLot && !overBalance && (
-              <FormNotice tone="error">
-                Sell at least 1 {assetLabel}. A dispenser hands over one at a time.
-              </FormNotice>
+              <FormNotice tone="error">Min 1</FormNotice>
             )}
             {strandedRemainder > 0 && !escrowBelowOneLot && !overBalance && (
-              <FormNotice tone="warn">
-                Dispensers hand over whole ones, so {formatAmount(strandedRemainder)} {assetLabel} cannot
-                sell. It comes back when you close the dispenser.
-              </FormNotice>
+              <FormNotice tone="warn">Whole ones only, {formatAmount(strandedRemainder)} won’t sell</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
             {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
@@ -776,9 +729,6 @@ function CreateDispenser({
                         ? `Not enough ${assetLabel}`
                         : 'Open dispenser'}
             </ConnectCTA>
-            <p className="px-1 text-center text-sm text-zinc-500">
-              Close the dispenser any time to get the rest back.
-            </p>
           </PanelSection>
         </Panel>
 

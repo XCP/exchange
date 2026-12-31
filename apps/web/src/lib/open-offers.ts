@@ -1,9 +1,7 @@
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import type { FeedRow } from '@/lib/live-feed'
-import { planHref, tradeHref } from '@/lib/trade-link'
 import { repeatTrade, takeOrder } from '@/lib/trade-plan'
-import { marketPath } from '@/utils/pairs'
 
 /** Less than this share left is a rounding crumb nobody can usefully take. */
 const CRUMB = 0.01
@@ -14,10 +12,13 @@ function progress(left: number, total: number, done: string): string {
   return share >= 1 ? `${share}% ${done}` : 'Open'
 }
 
-/** Orders someone could still fill: open, not run out, and with more than a crumb left. */
+/**
+ * Orders someone could still fill: open, not run out, and with more than a crumb left. Those paid
+ * in bitcoin are left out, since bitcoin trades through dispensers here and nothing on the site fills them.
+ */
 export function openOrders(orders: LatestOrder[], height: number | null): FeedRow[] {
   return orders
-    .filter((o) => o.status === 'open' && (height == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
+    .filter((o) => o.status === 'open' && o.base_asset !== 'BTC' && o.quote_asset !== 'BTC' && (height == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
     .map((o) => {
       const buying = /^(buy|bid)$/i.test(o.side)
       const trade = takeOrder({
@@ -30,7 +31,7 @@ export function openOrders(orders: LatestOrder[], height: number | null): FeedRo
         verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
         asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.remaining,
         paid: { amount: o.price * o.remaining, asset: o.quote_asset_longname ?? o.quote_asset },
-        state: progress(o.remaining, o.amount, 'filled'), href: trade ? planHref(trade) : marketPath(o.pair), trade,
+        state: progress(o.remaining, o.amount, 'filled'), trade,
       }
     })
 }
@@ -69,7 +70,6 @@ export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
       verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
       paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
       state: progress(d.give_remaining, d.escrow_quantity, 'sold'),
-      href: tradeHref(label, { side: 'buy', way: 'btc', seller: d.source }),
       trade: { kind: 'dispenser', asset: d.asset, label, address: d.source },
     }
   })

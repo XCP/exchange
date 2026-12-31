@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { forwardTrade } from '@/lib/trade-forward'
-import { planFromLink, planHref, tradeHref, withoutTrade } from '@/lib/trade-link'
+import { planFromLink, tradeHref, withoutTrade } from '@/lib/trade-link'
 import type { TradePlan } from '@/lib/trade-plan'
 
 describe('links to the old form pages', () => {
@@ -22,6 +22,18 @@ describe('links to the old form pages', () => {
     expect(forwardTrade('limit', ['RAREPEPE', 'PEPECASH'], { side: 'sell', price: '5', amount: '2' })).toBe('/RAREPEPE?side=sell&way=limit&with=PEPECASH&price=5&amount=2')
   })
 })
+
+function planHref(plan: TradePlan): string {
+  switch (plan.kind) {
+    case 'order': return tradeHref(plan.label, { side: plan.side, way: 'limit', against: plan.quote, price: plan.price, amount: plan.amount })
+    case 'dispenser': return tradeHref(plan.label, { side: 'buy', way: 'btc', seller: plan.address })
+    case 'buy': return tradeHref(plan.label, { side: 'buy', way: 'btc' })
+    case 'vend': return tradeHref(plan.label, { side: 'sell', way: 'btc' })
+    case 'swap': return plan.get === 'XCP'
+      ? tradeHref(plan.giveLabel, { side: 'sell', way: 'swap' })
+      : tradeHref(plan.getLabel, { side: 'buy', way: 'swap', against: plan.give })
+  }
+}
 
 describe('a trade put in a link', () => {
   const plans: TradePlan[] = [

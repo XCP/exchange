@@ -35,12 +35,23 @@ const TONES: Record<NoticeTone, string> = {
 export function FormNotice({
   tone = 'warn',
   children,
+  action,
 }: {
   tone?: NoticeTone
+  /** A few words. What to do about it belongs on the button. */
   children: ReactNode
+  /** The one thing that would put it right. */
+  action?: { label: string; onClick: () => void } | false | null
 }) {
   return (
-    <p className={`text-pretty rounded-2xl px-4 py-3 text-sm ${TONES[tone]}`}>{children}</p>
+    <div className={`flex min-h-11 items-center justify-between gap-3 rounded-2xl py-1.5 pl-4 pr-1.5 text-sm ${TONES[tone]}`}>
+      <p className="min-w-0 text-pretty">{children}</p>
+      {action && (
+        <button type="button" onClick={action.onClick} className="h-8 shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 font-medium text-zinc-50 transition-colors hover:bg-white/20">
+          {action.label}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -53,19 +64,10 @@ export function FormNotice({
  */
 export function TxBroadcast({ txid, onReset }: { txid: string; onReset: () => void }) {
   return (
-    <FormNotice tone="success">
-      Broadcast —{' '}
-      <a
-        href={`https://xcp.io/tx/${txid}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="underline"
-      >
-        view transaction
+    <FormNotice tone="success" action={{ label: 'New trade', onClick: onReset }}>
+      <a href={`https://xcp.io/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+        Broadcast
       </a>
-      <button onClick={onReset} className="ml-2 underline opacity-70 transition-opacity hover:opacity-100">
-        Reset
-      </button>
     </FormNotice>
   )
 }

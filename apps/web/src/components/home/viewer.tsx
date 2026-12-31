@@ -214,7 +214,11 @@ function Back({ page }: { page?: boolean }) {
   const arrow = <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5" /></svg>
   return page
     ? <Link href="/" className={look}>{arrow}Home</Link>
-    : <button type="button" onClick={() => trade?.close()} className={look}>{arrow}Back</button>
+    : <button type="button" onClick={() => {
+      trade?.close()
+      // The step the viewer added comes off with it.
+      if (window.location.pathname !== '/') window.history.back()
+    }} className={look}>{arrow}Back</button>
 }
 
 /** Moving along the list the pick came from. */

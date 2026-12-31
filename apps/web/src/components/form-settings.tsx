@@ -53,8 +53,8 @@ export function SettingInput({ value, onChange, label, min, max, integer = false
   </span>
 }
 
-/** One setting: its name and what it comes to, the choices in a row, and what it means. */
-function Setting({ name, now, children, note }: { name: string; now?: ReactNode; children: ReactNode; note: ReactNode }) {
+/** One setting: its name, what it comes to, and the choices in a row. */
+function Setting({ name, now, children, note }: { name: string; now?: ReactNode; children: ReactNode; /** Only when something needs putting right. */ note?: ReactNode }) {
   return (
     <div role="group" aria-label={name}>
       <p className="flex items-baseline justify-between gap-3">
@@ -62,7 +62,7 @@ function Setting({ name, now, children, note }: { name: string; now?: ReactNode;
         <span className="text-sm tabular-nums text-zinc-300">{now}</span>
       </p>
       <div className="mt-2.5 flex gap-1.5">{children}</div>
-      <p className="mt-2 text-pretty text-sm text-zinc-400">{note}</p>
+      {note && <p className="mt-2 text-sm text-amber-400">{note}</p>}
     </div>
   )
 }
@@ -76,7 +76,7 @@ function Choice({ active, onClick, children }: { active: boolean; onClick: () =>
 }
 
 /** Put right under the choices when what was typed cannot be used. */
-const between = (min: number, max: number, unit: string) => <span className="text-amber-400">Enter a number from {min} to {max.toLocaleString('en-US')}{unit}.</span>
+const between = (min: number, max: number, unit: string) => `${min} to ${max.toLocaleString('en-US')}${unit}`
 
 /**
  * The gear beside every form's tab row.
@@ -128,11 +128,9 @@ export function SlippageSetting({
 }) {
   return (
     <Setting
-      name="Slippage"
-      now={auto ? `${effective}% now` : undefined}
-      note={!auto && !Number.isFinite(value) ? between(0.01, 50, '%') : auto
-        ? 'How far the price may move before your trade goes in. Auto sets it from the size of the trade.'
-        : 'If the price moves further than this before your trade goes in, it waits as an open order instead.'}
+      name="Max slippage"
+      now={auto ? `${effective}%` : undefined}
+      note={!auto && !Number.isFinite(value) && between(0.01, 50, '%')}
     >
       <Choice active={auto} onClick={() => onAutoChange(true)}>Auto</Choice>
       {[0.5, 1, 3].map((s) => (
@@ -166,8 +164,8 @@ export function PoolSlippageSetting({
 }) {
   return (
     <Setting
-      name="Slippage"
-      note={!Number.isFinite(value) ? between(0.01, 50, '%') : 'If the pool moves further than this before yours goes in, nothing happens and you keep your tokens.'}
+      name="Max slippage"
+      note={!Number.isFinite(value) && between(0.01, 50, '%')}
     >
       {[0.5, 1, 2.5].map((s) => (
         <Choice key={s} active={value === s} onClick={() => onChange(s)}>{s}%</Choice>
@@ -194,9 +192,9 @@ export function ExpirationSetting({
   const presets = [[144, '1 day'], [1008, '1 week'], [5000, '5 weeks']] as const
   return (
     <Setting
-      name="Order stays open"
+      name="Order expires"
       now={Number.isFinite(value) && !presets.some(([blocks]) => blocks === value) ? days < 1 ? 'Under a day' : `About ${days} ${days === 1 ? 'day' : 'days'}` : undefined}
-      note={!Number.isFinite(value) ? between(1, 8064, ' blocks') : 'Whatever has not traded by then comes back to you. A block is about 10 minutes.'}
+      note={!Number.isFinite(value) && between(1, 8064, ' blocks')}
     >
       {presets.map(([blocks, label]) => (
         <Choice key={blocks} active={value === blocks} onClick={() => onChange(blocks)}>{label}</Choice>
@@ -214,26 +212,18 @@ export function FeeRateSetting({
   value,
   onChange,
   suggested,
-  hint,
 }: {
   /** 0 means "use the network rate at compose time". */
   value: number
   onChange: (v: number) => void
   suggested: number | null
-  /**
-   * What a higher fee actually buys HERE. Left generic by default: the
-   * dispenser wording ("goes to whoever confirms first") was hardcoded and so
-   * appeared on /swap, /limit and the liquidity gear, describing a race none
-   * of them run.
-   */
-  hint?: string
 }) {
   const fast = suggested == null ? null : Math.round(suggested * 200) / 100
   return (
     <Setting
-      name="Bitcoin network fee"
+      name="Network fee"
       now={Number.isFinite(value) && (value || suggested) ? `${value || suggested} sat/vB` : undefined}
-      note={!Number.isFinite(value) ? between(0, 10_000, ' sat/vB') : hint ?? 'Goes to Bitcoin miners, not to us. Paying more gets you into a block sooner.'}
+      note={!Number.isFinite(value) && between(0, 10_000, ' sat/vB')}
     >
       <Choice active={value === 0} onClick={() => onChange(0)}>Auto</Choice>
       {fast != null && <Choice active={value === fast} onClick={() => onChange(fast)}>Faster</Choice>}

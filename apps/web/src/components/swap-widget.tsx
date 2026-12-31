@@ -589,7 +589,7 @@ export function SwapWidget({
                 left={<>{usdLabel}{impact >= 3 && outRaw > 0 && <span className={`font-medium ${impactTone}`} title="How far a trade this size moves the price against you"> −{impact.toFixed(1)}%</span>}</>}
                 right={quote && outRaw > 0 && !staleQuote ? (
                   <span className={minBelowMempool ? 'text-red-400' : undefined} title={`Never less than this, with ${slippage}% slippage`}>
-                    At least {displayText(big(fromBase(minReceivedRaw, getDivisible)).toFormat())}
+                    Min {displayText(big(fromBase(minReceivedRaw, getDivisible)).toFormat())}
                   </span>
                 ) : null}
               />
@@ -607,8 +607,8 @@ export function SwapWidget({
             }
             details={quote && outRaw > 0 ? (
               <>
-                {quote.pool_exists && <Row label="Moves the price" tone={impact >= 5 ? 'danger' : impact >= 3 ? 'warn' : undefined}>{impact.toFixed(1)}%</Row>}
-                <Row label="Filled by">
+                {quote.pool_exists && <Row label="Price impact" tone={impact >= 5 ? 'danger' : impact >= 3 ? 'warn' : undefined}>{impact.toFixed(1)}%</Row>}
+                <Row label="From">
                   {poolShare >= 99.5
                     ? 'Liquidity pool'
                     : poolShare <= 0.5
@@ -618,15 +618,15 @@ export function SwapWidget({
                 {/* Counterparty charges 0.5% on a pool with an XCP leg and 1% on
                     any other pair, so the rate is worth stating rather than
                     leaving as a silent difference between two markets. */}
-                {quote.fee_bps != null && poolShare > 0.5 && <Row label="Pool fee, included">{(quote.fee_bps / 100).toFixed(quote.fee_bps % 100 === 0 ? 0 : 1)}%</Row>}
+                {quote.fee_bps != null && poolShare > 0.5 && <Row label="Pool fee">{(quote.fee_bps / 100).toFixed(quote.fee_bps % 100 === 0 ? 0 : 1)}%</Row>}
                 {effectiveFeeRate != null && (
-                  <Row label="Bitcoin network fee">
+                  <Row label="Network fee">
                     {txFeeUsd != null ? <>{money(txFeeUsd)} <span className="text-zinc-400">at {effectiveFeeRate} sat/vB</span></> : `${effectiveFeeRate} sat/vB`}
                   </Row>
                 )}
-                {mempoolQuote && <Row label="Unconfirmed trades ahead" title="If they confirm first, this trade gets less than the quote. Auto slippage allows for it.">{mempoolQuote.pendingCount}{mempoolDrop > 0 && `, −${mempoolDrop.toFixed(1)}%`}</Row>}
-                {afterMempoolRaw !== null && <Row label="If those confirm first">≈ {formatAmount(fromBaseNumber(afterMempoolRaw, getDivisible))} {getLabel}</Row>}
-                <Row label="Slippage allowed">{slippage}%{slippageAuto && <span className="text-zinc-400"> auto</span>}</Row>
+                {mempoolQuote && <Row label="Trades ahead">{mempoolQuote.pendingCount}{mempoolDrop > 0 && `, −${mempoolDrop.toFixed(1)}%`}</Row>}
+                {afterMempoolRaw !== null && <Row label="After them">≈ {formatAmount(fromBaseNumber(afterMempoolRaw, getDivisible))} {getLabel}</Row>}
+                <Row label="Max slippage">{slippage}%{slippageAuto && <span className="text-zinc-400"> auto</span>}</Row>
               </>
             ) : undefined}
           >
@@ -635,67 +635,41 @@ export function SwapWidget({
                 {rateText}
                 {rateBaseUsd !== null && <span className="text-zinc-400"> ({money(rateBaseUsd, true)})</span>}
               </button>
-            ) : staleQuote && giveBase !== null ? <span className="text-zinc-400">Finding the best price…</span> : null}
+            ) : staleQuote && giveBase !== null ? <span className="text-zinc-400">Getting price…</span> : null}
           </PriceLine>
         )}
 
         <PanelSection bare className="space-y-2">
           {minBelowMempool && (
-            <FormNotice tone="warn">
-              Trades waiting ahead of yours may push the price past your slippage. If they confirm first, this waits as an open order instead of filling. Auto slippage allows for them.
-            </FormNotice>
+            <FormNotice tone="warn">May not fill: trades ahead of yours</FormNotice>
           )}
           {tooMuch && (
-            <FormNotice tone="info">
-              There is not that much {getLabel} on offer right now. Try less{onNamePrice && <>, or <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">name your price</button></>}.
-            </FormNotice>
+            <FormNotice tone="info" action={onNamePrice && { label: 'Set a price', onClick: onNamePrice }}>Not enough on offer</FormNotice>
           )}
           {(quoteError || solveError) && !quote && (
-            <FormNotice tone="error">
-              Could not get a price just now. Change the amount to try again.
-            </FormNotice>
+            <FormNotice tone="error">No price right now</FormNotice>
           )}
           {detailsUnavailableAsset && (
-            <FormNotice tone="error">
-              Couldn&apos;t load {detailsUnavailableAsset}&apos;s details. Check the asset name or try again.
-            </FormNotice>
+            <FormNotice tone="error">{detailsUnavailableAsset} didn’t load</FormNotice>
           )}
           {samePair && (
-            <FormNotice tone="error">
-              {giveLabel} is both sides of this trade. Pick a different asset to swap it against.
-            </FormNotice>
+            <FormNotice tone="error">Pick two different assets</FormNotice>
           )}
           {noMarket && (
-            <FormNotice tone="info">
-              Nobody trades {giveLabel} for {getLabel} right now. {onNamePrice ? <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">Name your price</button> : 'Place a limit order'} and wait for a taker.
-            </FormNotice>
+            <FormNotice tone="info" action={onNamePrice && { label: 'Set a price', onClick: onNamePrice }}>No offers</FormNotice>
           )}
           {noLiquidity && (
-            <FormNotice tone="info">
-              Nothing on offer fills {formatAmount(amountNum)} {giveLabel} right now. Try another amount{onNamePrice && <>, or <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">name your price</button></>}.
-            </FormNotice>
+            <FormNotice tone="info" action={onNamePrice && { label: 'Set a price', onClick: onNamePrice }}>No offers for this amount</FormNotice>
           )}
           {partial && (
-            <FormNotice tone="warn">
-              Only {formatAmount(fromBaseNumber(filledRaw, giveDivisible))} of your{' '}
-              {formatAmount(amountNum)} {giveAsset} fills at this rate — the book runs out. The
-              remainder rests as an open order until someone takes it.
-            </FormNotice>
+            <FormNotice tone="warn">Fills {formatAmount(fromBaseNumber(filledRaw, giveDivisible))} of {formatAmount(amountNum)} {giveLabel}, the rest stays open</FormNotice>
           )}
-          {!settingsValid && <FormNotice tone="error">Correct the fee rate, slippage, or expiration in Settings before submitting.</FormNotice>}
+          {!settingsValid && <FormNotice tone="error">Check settings</FormNotice>}
           {priceMoved && (
-            <FormNotice tone="warn">
-              The quote changed or could not be reconfirmed. Review it and submit again.
-            </FormNotice>
+            <FormNotice tone="warn">Price changed</FormNotice>
           )}
           {balanceError && (
-            <FormNotice tone="error">
-              Couldn&apos;t load your spendable {giveLabel} balance.{' '}
-              <button className="underline" onClick={() => void refreshBalance()}>
-                Retry
-              </button>
-              .
-            </FormNotice>
+            <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
           {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
@@ -715,7 +689,7 @@ export function SwapWidget({
               : incomplete
                 ? 'Pick an asset'
                 : blocked
-                  ? 'Nothing to trade against'
+                  ? 'Pick two assets'
                   : giveBase === null && !solving && !tooMuch
                     ? 'Enter an amount'
                     : balanceError && !balanceKnown
@@ -725,11 +699,11 @@ export function SwapWidget({
                         : insufficient
                           ? `Not enough ${giveLabel}`
                           : staleQuote && outRaw === 0
-                            ? 'Finding the best price…'
+                            ? 'Getting price…'
                             : !balanceKnown
                               ? 'Checking balance…'
                               : impact >= 5
-                                ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, moves the price ${impact.toFixed(1)}%`
+                                ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, −${impact.toFixed(1)}%`
                                 : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
           </ConnectCTA>
         </PanelSection>

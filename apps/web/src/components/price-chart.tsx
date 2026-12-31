@@ -54,12 +54,12 @@ export function PriceChart({
   useEffect(() => {
     if (!plotRef.current) return
     const chart = createChart(plotRef.current, {
-      height: 280,
+      height: plotRef.current.clientHeight,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: '#52525b',
-        fontFamily: 'var(--font-geist-mono), monospace',
-        fontSize: 10,
+        textColor: '#a1a1aa',
+        fontFamily: 'var(--font-geist-sans), sans-serif',
+        fontSize: 12,
         attributionLogo: false,
       },
       grid: { vertLines: { visible: false }, horzLines: { color: '#18181b' } },
@@ -85,7 +85,7 @@ export function PriceChart({
 
     const ro = new ResizeObserver(([e]) => {
       const w = Math.floor(e.contentRect.width)
-      chart.applyOptions({ width: w })
+      chart.applyOptions({ width: w, height: Math.floor(e.contentRect.height) })
       // Width feeds the clustering threshold, so a resize re-groups the dots.
       setWidth(w)
     })
@@ -110,7 +110,7 @@ export function PriceChart({
         formatter: (v: number) =>
           coin === 'RATIO'
             ? `${Math.round(v).toLocaleString()}`
-            : `$${v < 10 ? v.toFixed(4) : v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+            : `$${v.toLocaleString(undefined, { maximumFractionDigits: v < 1 ? 4 : v < 1000 ? 2 : 0 })}`,
       },
     })
   }, [coin])
@@ -236,7 +236,7 @@ export function PriceChart({
         <button
           type="button"
           onClick={resetZoom}
-          className="absolute right-2 top-2 z-30 rounded-sm border border-zinc-700 bg-zinc-900/90 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100"
+          className="absolute left-2 top-2 z-30 h-8 rounded-full bg-zinc-800 px-3 text-sm font-medium text-zinc-100 transition-colors hover:bg-zinc-700"
         >
           Reset zoom
         </button>
@@ -271,7 +271,7 @@ export function PriceChart({
       )}
       <div
         ref={plotRef}
-        className="w-full cursor-crosshair"
+        className="h-72 w-full cursor-crosshair lg:h-[31rem]"
         onMouseDown={(e) => setDrag({ from: plotX(e), to: plotX(e) })}
         onMouseMove={(e) => drag && setDrag({ ...drag, to: plotX(e) })}
         onMouseUp={endDrag}

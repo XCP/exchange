@@ -25,13 +25,6 @@ import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
  * it are the prices that already exist, so nobody has to copy one across.
  */
 
-/** Roughly how long an order stays open, at ten minutes a block. */
-function waitingTime(blocks: number): string | null {
-  if (!validExpiration(blocks)) return null
-  const days = Math.round(blocks / 144)
-  return days < 1 ? 'a few hours' : days < 14 ? `${days} ${days === 1 ? 'day' : 'days'}` : `${Math.round(days / 7)} weeks`
-}
-
 export function LimitWidget({
   asset,
   assetLabel,
@@ -257,11 +250,6 @@ export function LimitWidget({
   /** Whether a price this good is already on offer, which is the thing a price is judged by. */
   const against = side === 'buy' ? [bestAsk, poolPrice] : [bestBid, poolPrice]
   const crosses = against.some((p) => p != null && (side === 'buy' ? big(price).gte(p) : big(price).lte(p)))
-  const wait = waitingTime(expiration)
-  const outcome = samePair || !asset ? '' : !(priceResult.ok && priceNum > 0)
-    ? `It costs only the network fee to ${side === 'buy' ? 'ask' : 'list'}.`
-    : crosses ? 'Fills in the next block, at this price or better.'
-      : wait ? `Waits up to ${wait}, then comes back to you.` : `Waits for a ${side === 'buy' ? 'seller' : 'buyer'}.`
 
   const exactTotal = totalResult.ok && totalResult.raw > 0 ? fromBase(totalResult.base, quoteDivisible) : ''
   const held = (extra = '') => !address ? null : balanceKnown ? (
@@ -274,8 +262,8 @@ export function LimitWidget({
   /** What the price is judged against: whoever is nearest on the other side, or the last sale. */
   const rivals = (
     <span className="inline-flex gap-3">
-      {(side === 'buy' ? bestAsk : bestBid) == null && lastPrice && <button type="button" onClick={() => setPrice(big(lastPrice).toFixed())} className="transition-colors hover:text-zinc-100">Last sold {formatAmount(lastPrice)}</button>}
-      {([['Highest buyer', bestBid], ['Cheapest seller', bestAsk]] as const).map(([label, p]) => p != null && !(bestBid != null && bestAsk != null && label !== (side === 'buy' ? 'Cheapest seller' : 'Highest buyer')) && (
+      {(side === 'buy' ? bestAsk : bestBid) == null && lastPrice && <button type="button" onClick={() => setPrice(big(lastPrice).toFixed())} className="transition-colors hover:text-zinc-100">Last {formatAmount(lastPrice)}</button>}
+      {([['Top bid', bestBid], ['Cheapest', bestAsk]] as const).map(([label, p]) => p != null && !(bestBid != null && bestAsk != null && label !== (side === 'buy' ? 'Cheapest' : 'Top bid')) && (
         <button key={label} type="button" onClick={() => setPrice(big(p).toFixed())} className="transition-colors hover:text-zinc-100">{label} {formatAmount(p)}</button>
       ))}
     </span>
@@ -314,7 +302,7 @@ export function LimitWidget({
         sub={
           <AmountFoot
             left={totalUsd ? money(totalUsd) : ''}
-            right={typedTotal !== null && exactTotal && !big(exactTotal).isEqualTo(big(typedTotal)) ? <span className="text-zinc-300">Comes to {formatAmount(exactTotal)} {quoteLabel}</span> : side === 'buy' ? held() : null}
+            right={typedTotal !== null && exactTotal && !big(exactTotal).isEqualTo(big(typedTotal)) ? <span className="text-zinc-300">Total {formatAmount(exactTotal)} {quoteLabel}</span> : side === 'buy' ? held() : null}
           />
         }
       />
@@ -344,37 +332,23 @@ export function LimitWidget({
           ) : undefined}
           hint={single ? rivals : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={rivals} />}
         />
-        <p className={`${single ? 'min-h-[3.125rem]' : 'min-h-6'} px-2 text-sm text-zinc-300`}>{outcome}</p>
 
         <PanelSection bare className="space-y-2">
-          {!validExpiration(expiration) && <FormNotice tone="error">Correct the expiration in Settings before submitting.</FormNotice>}
+          {!validExpiration(expiration) && <FormNotice tone="error">Check settings</FormNotice>}
           {samePair && (
-            <FormNotice tone="error">
-              {assetLabel} is on both sides of this order. Pick a different asset to price it in.
-            </FormNotice>
+            <FormNotice tone="error">Pick two different assets</FormNotice>
           )}
           {inputError && inputDetailsUnavailable && (
-            <FormNotice tone="error">
-              Couldn&apos;t load {inputError.asset}&apos;s details. Check the asset name or try again.
-            </FormNotice>
+            <FormNotice tone="error">{inputError.asset} didn’t load</FormNotice>
           )}
           {/* An indivisible quote asset has no fractions to round into, so a
               small price × amount lands on zero. Blocking without saying so
               looks like the button is broken. */}
           {totalResult.ok && totalResult.raw === 0 && priceNum > 0 && amountNum > 0 && (
-            <FormNotice tone="error">
-              This works out to less than one whole {quoteLabel}, which is indivisible. Raise the
-              price or the amount.
-            </FormNotice>
+            <FormNotice tone="error">Total is under 1 {quoteLabel}</FormNotice>
           )}
           {balanceError && (
-            <FormNotice tone="error">
-              Couldn&apos;t load your spendable {spendAsset} balance.{' '}
-              <button className="underline" onClick={() => void refreshBalance()}>
-                Retry
-              </button>
-              .
-            </FormNotice>
+            <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
           {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}

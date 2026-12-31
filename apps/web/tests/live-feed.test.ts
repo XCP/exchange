@@ -15,6 +15,12 @@ describe('mempoolRows', () => {
     expect(mempoolRows([sell, buy]).map((r) => [r.verb, r.asset, r.amount, r.paid?.amount])).toEqual([['Buy', 'CARD', 4, 2], ['Sell', 'CARD', 4, 2]])
   })
 
+  it('leaves out orders paid in bitcoin, but not payments to dispensers', () => {
+    const order = entry({ give_asset: 'XCP', get_asset: 'BTC', give_quantity_normalized: 2, get_quantity_normalized: 1 })
+    const paid = entry({ tx_hash: 'b', kind: 'dispense', event: 'DISPENSE', asset: 'XCP', btc_amount: 1000 })
+    expect(mempoolRows([order, paid]).map((r) => r.key)).toEqual(['b'])
+  })
+
   it('separates a new dispenser from a change to one', () => {
     const rows = mempoolRows([entry({ kind: 'dispenser', event: 'OPEN_DISPENSER', asset: 'XCP', timestamp: 2 }), entry({ tx_hash: 'b', kind: 'dispenser', event: 'DISPENSER_UPDATE', asset: 'XCP' })])
     expect(rows.map((r) => r.verb)).toEqual(['Sell', 'Update'])

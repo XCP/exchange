@@ -131,7 +131,7 @@ describe('production trading forms', () => {
     await waitFor(() => expect(submit.disabled).toBe(false))
     mocks.quoteFailure = true
     await userEvent.click(submit)
-    await screen.findByText(/could not be reconfirmed/)
+    await screen.findByText('Price changed')
     expect(mocks.compose).not.toHaveBeenCalled()
   })
   it('abandons a pending Swap recheck when the user changes the draft', async () => {
@@ -175,7 +175,7 @@ describe('production trading forms', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement).disabled).toBe(false))
     mocks.fetcher.mockImplementation(() => new Promise(() => {}))
     await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '5')
-    await userEvent.click(screen.getByRole('button', { name: 'Finding the best price…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Getting price…' }))
     expect(mocks.compose).not.toHaveBeenCalled()
   })
   it('never asks for more than the typed total covers in Limit', async () => {
@@ -279,9 +279,9 @@ describe('production trading forms', () => {
     const d = (tx_hash: string, satoshirate: number, left: number) => ({ asset: 'ASSET', source: tx_hash, tx_hash, give_quantity: 1, give_remaining: left, give_quantity_normalized: '1', satoshirate, price_normalized: String(satoshirate / 1e8) }) as unknown as Dispenser
     mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[d('cheap', 1000, 50), d('dear', 10000, 900)]} dispensersLoading={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
     await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '60')
-    expect(screen.getByText(/10 times the cheapest price/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Buy 50 instead' }))
-    expect(screen.queryByText(/times the cheapest price/)).toBeNull()
+    expect(screen.getByText('10x the cheapest price')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Buy 50' }))
+    expect(screen.queryByText(/the cheapest price/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
     expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'cheap', quantity: '50000', fee_rate: 1.56 })
   })
@@ -293,7 +293,7 @@ describe('production trading forms', () => {
     const submit = screen.getByRole('button', { name: 'Not enough BTC' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('3')
-    await userEvent.click(screen.getByRole('button', { name: 'Buy 1 instead' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Buy 1' }))
     expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('0.60000000')
   })
   it('retains a malformed Attach draft and sends an exact corrected quantity', async () => {

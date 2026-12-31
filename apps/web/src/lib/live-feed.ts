@@ -88,7 +88,7 @@ function fromEntry(e: MempoolEntry): FeedRow {
   }
 }
 
-/** Pending transactions as feed rows, newest first. */
+/** Pending transactions as feed rows, newest first. Orders paid in bitcoin are left out, as they are from the open ones. */
 export function mempoolRows(entries: MempoolEntry[]): FeedRow[] {
-  return entries.map(fromEntry).sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+  return entries.filter((e) => e.kind !== 'order' || (e.give_asset !== 'BTC' && e.get_asset !== 'BTC')).map(fromEntry).sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
 }

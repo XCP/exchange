@@ -76,10 +76,3 @@ export function splitPair(pair: string): { base: string; quote: string } | null 
   if (cut < 1 || cut === pair.length - 1) return null
   return { base: pair.slice(0, cut), quote: pair.slice(cut + 1) }
 }
-
-/** Where a market link goes: the page of the asset being priced. Its form is on that page. */
-export function marketPath(pair: string): string {
-  const parts = splitPair(pair)
-  if (!parts) return `/${encodeURIComponent(pair)}`
-  return `/${encodeURIComponent(parts.base)}`
-}

@@ -16,6 +16,7 @@ describe('openOrders', () => {
       order({ tx_hash: 'cancelled', status: 'cancelled' }),
       order({ tx_hash: 'crumb', remaining: 0.001 }),
       order({ tx_hash: 'expired', expire_index: 100 }),
+      order({ tx_hash: 'bitcoin', quote_asset: 'BTC' }),
     ], 100)
     expect(rows.map((r) => r.key)).toEqual(['open'])
   })
