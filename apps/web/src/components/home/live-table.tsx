@@ -12,44 +12,56 @@ import { useDispenserMarkets } from '@/lib/hooks/useDispenserStats'
 import { useBtcPrice, useLatestBlock, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useNow } from '@/lib/hooks/useNow'
 import { useDisplayPreferences } from '@/lib/display-preferences'
+import { quoteTabs } from '@/lib/quote-tabs'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import { marketPath } from '@/utils/pairs'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
-type Tab = 'mempool' | 'xcp' | 'btc' | 'other'
-
 const ROWS = 10
 const TAPE_ROWS = 14
+
+/** The month's markets in every currency. One request, shared by every tab that reads it. */
+function useMonth() {
+  return useMarkets({ timeframe: '30d', limit: 500 })
+}
 
 /**
  * What is happening on the exchange.
  *
  * Mempool is the tape: broadcast at the top, running down into what has just
- * settled. The other three are markets, by the currency they are priced in.
+ * settled. The rest are markets, by the currency they are priced in: XCP, BTC
+ * and PEPECASH always, then any currency busy enough this month to earn a tab
+ * (lib/quote-tabs), then Other.
  */
 export function LiveTable() {
   const { count } = useMempool()
-  const [tab, setTab] = useState<Tab>('mempool')
+  const { markets } = useMonth()
+  const { hot, other } = useMemo(() => quoteTabs(markets), [markets])
+  const [picked, setPicked] = useState('mempool')
 
-  const tabs: { id: Tab; label: string; icon?: string; count?: number }[] = [
+  const tabs: { id: string; label: string; icon?: string; count?: number }[] = [
     { id: 'mempool', label: 'Mempool', count },
-    { id: 'xcp', label: 'XCP', icon: 'XCP' },
-    { id: 'btc', label: 'BTC', icon: 'BTC' },
-    { id: 'other', label: 'Other' },
+    ...['XCP', 'BTC', 'PEPECASH', ...hot].map((asset) => ({ id: asset, label: asset, icon: asset })),
+    ...(other.length > 0 ? [{ id: 'other', label: 'Other' }] : []),
   ]
+  // A currency can cool off, and lose its tab, while someone is reading it.
+  const tab = tabs.some((t) => t.id === picked) ? picked : 'mempool'
 
   return (
     <section aria-label="Live activity">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-        <div role="tablist" className="flex items-center gap-5 sm:gap-7">
+        <div role="tablist" className="-mx-4 flex min-w-0 max-w-[100vw] items-center gap-5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-7 sm:px-0">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className={`flex h-11 items-center gap-2 text-lg font-semibold tracking-tight transition-colors sm:text-xl ${
+              onClick={(e) => {
+                setPicked(t.id)
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' })
+              }}
+              className={`flex h-11 shrink-0 items-center gap-2 text-lg font-semibold tracking-tight transition-colors sm:text-xl ${
                 tab === t.id ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
@@ -69,9 +81,9 @@ export function LiveTable() {
 
       <div className="mt-2">
         {tab === 'mempool' && <MempoolStream limit={TAPE_ROWS} />}
-        {tab === 'xcp' && <XcpMarkets />}
-        {tab === 'btc' && <BtcMarkets />}
-        {tab === 'other' && <OtherMarkets />}
+        {tab === 'BTC' && <BtcMarkets />}
+        {tab === 'other' && <OtherMarkets markets={other} />}
+        {tab !== 'mempool' && tab !== 'BTC' && tab !== 'other' && <QuoteMarkets key={tab} quote={tab} />}
       </div>
     </section>
   )
@@ -344,21 +356,22 @@ function useMarketFormat() {
   }
 }
 
-function XcpMarkets() {
-  const { markets, isLoading } = useMarkets({ timeframe: '30d', quote: 'XCP', limit: ROWS })
-  return <Markets markets={markets} loading={isLoading} empty="No XCP trades this month." more="All XCP markets" />
-}
-
-/** Everything priced in neither: assets traded directly for another asset. */
-function OtherMarkets() {
-  const { markets, isLoading } = useMarkets({ timeframe: '30d', limit: 500 })
-  const other = markets.filter((m) => m.quote_asset !== 'XCP' && m.quote_asset !== 'BTC')
-    .sort((a, b) => (b.last_trade_time ?? 0) - (a.last_trade_time ?? 0))
+/** What is priced in one currency, busiest first. */
+function QuoteMarkets({ quote }: { quote: string }) {
+  const { markets, isLoading } = useMonth()
+  const rows = markets.filter((m) => m.quote_asset === quote)
+    .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
     .slice(0, ROWS)
-  return <Markets markets={other} loading={isLoading} empty="Nothing else has traded this month." more="All markets" />
+  return <Markets markets={rows} loading={isLoading} empty={`Nothing has traded for ${quote} this month.`} />
 }
 
-function Markets({ markets, loading, empty, more }: { markets: MarketEntry[]; loading: boolean; empty: string; more: string }) {
+/** Everything else. Volumes here are in different currencies, so the latest trade leads instead. */
+function OtherMarkets({ markets }: { markets: MarketEntry[] }) {
+  const rows = [...markets].sort((a, b) => (b.last_trade_time ?? 0) - (a.last_trade_time ?? 0)).slice(0, ROWS)
+  return <Markets markets={rows} loading={false} empty="" />
+}
+
+function Markets({ markets, loading, empty }: { markets: MarketEntry[]; loading: boolean; empty: string }) {
   const now = useNow()
   const { xcpUsd } = useXcpPrice()
   const { fiat } = useDisplayPreferences()
@@ -388,7 +401,7 @@ function Markets({ markets, loading, empty, more }: { markets: MarketEntry[]; lo
           )
         })}
       </ul>
-      <More href="/explore/markets">{more}</More>
+      <More href="/explore/markets">All markets</More>
     </>
   )
 }
