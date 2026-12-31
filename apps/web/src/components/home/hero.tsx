@@ -60,7 +60,7 @@ function Welcome() {
     <div className="flex min-w-0 flex-col">
       <div className="px-5 pt-8 sm:px-10 sm:pt-12">
         <h1 className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] text-zinc-50 sm:text-[5.25rem]">
-          <span className="block">Trade XCP</span> <span className="block text-zinc-300">on Bitcoin</span>
+          <span className="block">Trade XCP</span> <span className="block text-zinc-400">on Bitcoin</span>
         </h1>
         <p className="mt-6 text-lg text-zinc-400">The Yahoo Finance of Counterparty&apos;s protocol.</p>
         <div className="mt-8 flex gap-x-10">
