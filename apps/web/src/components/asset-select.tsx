@@ -47,6 +47,7 @@ export function AssetSelect({
   onOpenChange,
   onSelect,
   source = 'pairs',
+  bitcoin = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -63,6 +64,8 @@ export function AssetSelect({
    *                  few others things are priced in, then anything
    */
   source?: AssetSource
+  /** Offers bitcoin as well, where the caller can turn that into a dispenser trade. */
+  bitcoin?: boolean
 }) {
   return (
     <Dialog
@@ -74,6 +77,7 @@ export function AssetSelect({
     >
       <AssetSearch
         source={source}
+        bitcoin={bitcoin}
         onPick={(asset, longname) => {
           onSelect(asset, longname)
           onOpenChange(false)
@@ -86,9 +90,11 @@ export function AssetSelect({
 /** Split out so its search state unmounts with the dialog and resets per open. */
 function AssetSearch({
   source,
+  bitcoin,
   onPick,
 }: {
   source: AssetSource
+  bitcoin: boolean
   onPick: (asset: string, longname: string | null) => void
 }) {
   const [query, setQuery] = useState('')
@@ -133,11 +139,14 @@ function AssetSearch({
     limit: 8,
     includeHidden: true,
   })
-  const common = commonAssets
+  const common = [
+    ...(bitcoin && source !== 'money' ? [{ asset: 'BTC', asset_longname: null }] : []),
+    ...commonAssets
     // Bitcoin trades through dispensers, so it is only ever the money side,
     // where it has a row of its own.
     .filter((a) => a.asset !== 'BTC' && (source !== 'money' || a.asset !== 'XCP'))
-    .slice(0, 5)
+    .slice(0, 5),
+  ]
 
   const browsing = query.length < 2
 
@@ -173,6 +182,10 @@ function AssetSearch({
             price: m.last_price,
           }))
 
+  const bitcoinRow: PickerRow[] = bitcoin && source !== 'money' && ['btc', 'bitcoin'].some((n) => n.startsWith(query.trim().toLowerCase()))
+    ? [{ asset: 'BTC', longname: null, label: 'BTC', detail: 'Bitcoin', price: null }]
+    : []
+
   const searchRows: PickerRow[] =
     source === 'dispensers'
       ? (data?.dispensers ?? []).map((d) => ({
@@ -185,14 +198,15 @@ function AssetSearch({
       : source === 'holdings'
         ? // Opening a dispenser MAKES the market, so the search is every
           // asset that exists rather than only ones already being traded.
-          (data?.assets ?? []).map((a) => ({
+          [...bitcoinRow, ...(data?.assets ?? []).map((a) => ({
             asset: a.asset,
             longname: a.asset_longname,
             label: a.asset_longname ?? a.asset,
             detail: null,
             price: null,
-          }))
+          }))]
         : [
+            ...bitcoinRow,
             ...(source === 'money' ? defaultRows.filter((r) => r.label.toLowerCase().includes(query.trim().toLowerCase())) : []),
             ...(data?.pairs ?? []).map((p) => ({
               asset: p.base_asset,
@@ -236,7 +250,7 @@ function AssetSearch({
       {/* Only while browsing, and only for the market picker: the dispenser
           and holdings pickers draw from populations where these are not
           special. */}
-      {browsing && source === 'pairs' && common.length > 0 && (
+      {browsing && (source === 'pairs' || bitcoin) && source !== 'money' && common.length > 0 && (
         <div className="px-5 pb-3">
           <div className="flex flex-wrap gap-1.5">
             {common.map((a) => (

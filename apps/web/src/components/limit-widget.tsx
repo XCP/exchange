@@ -386,6 +386,7 @@ export function LimitWidget({
         onOpenChange={setPicking}
         onSelect={onAssetChange}
         source={side === 'sell' && address ? 'holdings' : 'pairs'}
+        bitcoin
       />
     </>
   )

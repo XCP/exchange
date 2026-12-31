@@ -433,6 +433,7 @@ export function DispenseWidget({
 
         {onAssetChange && (
           <AssetSelect
+            bitcoin
             open={selectorOpen}
             onOpenChange={setSelectorOpen}
             onSelect={(next, longname) => {
@@ -746,6 +747,7 @@ function CreateDispenser({
 
         {onAssetChange && (
           <AssetSelect
+            bitcoin
             open={selectorOpen}
             onOpenChange={setSelectorOpen}
             onSelect={(next, longname) => {

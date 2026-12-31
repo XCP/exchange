@@ -715,6 +715,7 @@ export function SwapWidget({
         onSelect={(a, longname) => selectorLeg && onSelect(selectorLeg, a, longname)}
         // Paid with or paid in, against what is being bought or sold.
         source={(selectorLeg === 'give') === (side === 'buy') ? 'money' : side === 'sell' && address ? 'holdings' : 'pairs'}
+        bitcoin
       />
     </>
   )

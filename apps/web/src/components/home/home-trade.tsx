@@ -107,18 +107,28 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
     onChange(token)
   }
   const flip = () => turnTo(side === 'buy' ? 'sell' : 'buy')
+  const other = side === 'buy' ? 'sell' : 'buy'
+  /** Trades the two ends, which is what picking the far end's asset for this one asks for. */
+  const swapEnds = () => {
+    setTurn(turn + 1)
+    change({ side: other, money, limit: money.name === 'BTC' ? other === 'sell' : deal?.limit ?? false, seller: null })
+  }
   const pickToken = (name: string, longname: string | null) => {
     if (name === token.name) return
+    if (name === money.name) return swapEnds()
     const picked = { name, label: longname ?? name }
+    // Bitcoin, or XCP against something else, is what the far end is priced in: the same trade named from there.
+    if (name === 'BTC') return change({ token: money, money: BTC, side: other, limit: other === 'sell', seller: null })
+    if (name === 'XCP' && money.name !== 'BTC') return change({ token: money, money: XCP, side: other, limit: false, seller: null })
     const keeps = setup.money && !['BTC', 'XCP'].includes(money.name) && money.name !== name && name !== 'XCP'
     change({ token: picked, seller: null, ...(keeps ? {} : { money: null, limit: null }) })
   }
   const pickMoney = (name: string, longname: string | null) => {
     if (name === money.name) return
+    if (name === token.name) return swapEnds()
     const picked = { name, label: longname ?? name }
     // Trading XCP for anything but bitcoin is that thing's market, seen from the other side.
-    if (plain) return change({ token: picked, money: XCP, side: side === 'buy' ? 'sell' : 'buy', limit: false, seller: null })
-    if (name === token.name) return money.name === 'BTC' ? undefined : change({ token: money, money: token, seller: null })
+    if (plain) return change({ token: picked, money: XCP, side: other, limit: false, seller: null })
     change({ money: picked, limit: name === 'BTC' ? side === 'sell' : way === 'btc' ? !venues.some((p) => p.counter_asset === name) : way === 'limit', seller: null })
   }
 
