@@ -6,7 +6,7 @@ import {
   type Time,
 } from 'lightweight-charts'
 import { Choices, MAIN_BUTTON, PageShell } from '@/components/browse/page-shell'
-import { Change, PANEL } from '@/components/home/live-table'
+import { AssetArt, Change, PANEL } from '@/components/home/live-table'
 import { usePriceHistory, bitcoinSupply } from '@/lib/hooks/usePriceHistory'
 import { useBlockHeight } from '@/lib/hooks/useNetworkInfo'
 import { formatBig } from '@/utils/format-analytics'
@@ -53,39 +53,8 @@ const WINDOWS = [
   { label: 'All', days: Infinity, deep: true },
 ] as const
 
-/**
- * Where to actually get some — onboarding, not a trading surface.
- *
- * Someone reading a price page mostly has one question, and for these two
- * coins the honest answer is usually somewhere else: you cannot buy bitcoin
- * on a Counterparty DEX, and XCP's deepest venues include exchanges we do not
- * run. Linking out is more useful than pretending otherwise.
- *
- * Only Dispensers is ours. The rest are third parties listed as a convenience
- * — no affiliation, and nothing about you travels with the click.
- *
- * The two XCP venues link straight to their XCP market. The bitcoin ones stay
- * on their roots — those are swap widgets whose pair is chosen on the page,
- * and a guessed path that 404s is worse than one more click.
- */
-interface Venue {
-  label: string
-  href: string
-  hint: string
-  external?: boolean
-}
-const ACTIONS: Record<'BTC' | 'XCP', Venue[]> = {
-  BTC: [
-    { label: 'ChangeNow', href: 'https://changenow.io', hint: 'Card or crypto, no account', external: true },
-    { label: 'SimpleSwap', href: 'https://simpleswap.io', hint: 'Swap other coins, no account', external: true },
-    { label: 'SideShift', href: 'https://sideshift.ai', hint: 'Swap other coins, no account', external: true },
-  ],
-  XCP: [
-    { label: 'Dispensers', href: '/XCP', hint: 'Here, straight from other people' },
-    { label: 'Dex-Trade', href: 'https://dex-trade.com/spot/trading/XCPBTC', hint: 'An exchange, paid in bitcoin', external: true },
-    { label: 'Zaif.jp', href: 'https://zaif.jp/token_chart/xcp_jpy', hint: 'A Japanese exchange, paid in yen', external: true },
-  ],
-}
+/** Bitcoin is not sold here, so its button leads to an outside swap service we have no tie to. */
+const BUY_BTC = 'https://simpleswap.io'
 
 export default function PriceClient({ initial }: { initial: Coin }) {
   const [coin, setCoin] = useState<Coin>(initial)
@@ -214,7 +183,9 @@ export default function PriceClient({ initial }: { initial: Coin }) {
     <PageShell
       title={coin === 'RATIO' ? 'XCP in bitcoin' : `${coin} price`}
       lead={coin === 'RATIO' ? 'How many satoshis one XCP has cost, day by day.' : `What one ${coin} has cost in dollars, day by day.`}
-      action={coin !== 'BTC' && <Link href="/XCP" className={MAIN_BUTTON}>Buy XCP</Link>}
+      action={coin === 'BTC'
+        ? <a href={BUY_BTC} target="_blank" rel="noopener noreferrer nofollow" className={`${MAIN_BUTTON} gap-2`}><AssetArt asset="BTC" className="-ml-2 size-7 rounded-full" size={28} />Buy BTC</a>
+        : <Link href="/XCP" className={`${MAIN_BUTTON} gap-2`}><AssetArt asset="XCP" className="-ml-2 size-7 rounded-full" size={28} />Buy XCP</Link>}
     >
       <section aria-label="Price" className={PANEL}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -245,22 +216,6 @@ export default function PriceClient({ initial }: { initial: Coin }) {
         </dl>
       </section>
 
-      {/* The ratio is about both coins, so it offers both ways in. */}
-      {(coin === 'RATIO' ? (['BTC', 'XCP'] as const) : ([coin] as const)).map((c) => (
-        <section key={c} className="mt-8">
-          <h2 className="px-2 text-xl font-semibold text-zinc-100">Where to buy {c}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {ACTIONS[c].map((a) => {
-              const body = <><span className="font-semibold text-zinc-100">{a.label}</span><span className="block text-zinc-400">{a.hint}</span></>
-              const className = 'rounded-3xl bg-zinc-900/60 p-5 transition-colors hover:bg-zinc-900'
-              return a.external
-                ? <a key={a.href} href={a.href} target="_blank" rel="noopener noreferrer nofollow" className={className}>{body}</a>
-                : <Link key={a.href} href={a.href} className={className}>{body}</Link>
-            })}
-          </div>
-        </section>
-      ))}
-
       {/* Where every milestone came from, shown along with them. */}
       {annotations && chartEvents.length > 0 && (
         <section className="mt-8">
@@ -280,7 +235,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
       )}
 
       <p className="mt-6 max-w-3xl text-pretty px-2 text-sm text-zinc-500">
-        Past days come from XCP.io&apos;s daily prices, and today&apos;s XCP price is the cheapest dispenser. Bitcoin supply counts every coin issued, lost ones included. The other places to buy are listed for convenience; we have no tie to them.
+        Past days come from XCP.io&apos;s daily prices, and today&apos;s XCP price is the cheapest dispenser. Bitcoin supply counts every coin issued, lost ones included.{coin === 'BTC' && ' Buy BTC opens SimpleSwap, which we have no tie to.'}
       </p>
     </PageShell>
   )
