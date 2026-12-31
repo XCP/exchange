@@ -2,6 +2,7 @@ import useSWR from 'swr'
 import { counterpartyUrl, fetcher } from '@/lib/api/client'
 import type { FeedRow } from '@/lib/live-feed'
 import { bundleOf, fillsOf, matchOf, type ChainDispense, type ChainMatch, type ChainTx } from '@/lib/tx-details'
+import type { ChainOrder } from '@/lib/tx-story'
 
 interface Reply<T> { result?: T }
 
@@ -14,10 +15,12 @@ export function useTxDetails(row: FeedRow) {
   const tx = useSWR<Reply<ChainTx>>(settled ? counterpartyUrl(`/transactions/${row.txHash}?verbose=true`) : null, fetcher, once)
   const matches = useSWR<Reply<ChainMatch[]>>(orders ? counterpartyUrl(`/orders/${row.txHash}/matches?verbose=true&limit=100`) : null, fetcher, once)
   const sales = useSWR<Reply<ChainDispense[]>>(settled && row.kind === 'dispenser' ? counterpartyUrl(`/dispensers/${row.txHash}/dispenses?verbose=true&limit=100`) : null, fetcher, once)
+  const order = useSWR<Reply<ChainOrder>>(settled && row.kind === 'order' ? counterpartyUrl(`/orders/${row.txHash}`) : null, fetcher, once)
   const chain = tx.data?.result
   const found = matches.data?.result ?? []
   return {
     tx: chain,
+    order: order.data?.result,
     match: row.kind === 'match' ? matchOf(row, found) : undefined,
     fills: row.kind === 'order' ? fillsOf(row, found, chain) : (sales.data?.result ?? []).map((d) => ({ key: d.tx_hash, who: d.destination, amount: Number(d.dispense_quantity_normalized), time: d.block_time })),
     bundle: bundleOf(chain),

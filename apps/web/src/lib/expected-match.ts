@@ -19,6 +19,12 @@ const priceOf = (r: FeedRow) => (r.paid && r.amount ? r.paid.amount / r.amount :
 export const isWaitingOrder = (r: FeedRow) =>
   r.pending && r.offer && r.trade?.kind === 'swap' && r.paid?.asset === 'XCP' && r.tone !== 'plain'
 
+/** Whether an order would pay, or accept, this price. */
+export function meetsPrice(row: FeedRow, other: number | null): boolean {
+  const price = priceOf(row)
+  return price != null && other != null && (row.tone === 'buy' ? other <= price * (1 + HAIR) : other >= price * (1 - HAIR))
+}
+
 /**
  * Whether a waiting order meets someone's price, or will sit on the book until
  * someone meets its own. The node does not say: it opens waiting orders without
@@ -26,11 +32,9 @@ export const isWaitingOrder = (r: FeedRow) =>
  * take the same offer, and nothing pending is sure to be mined at all.
  */
 export function expect(row: FeedRow, waiting: FeedRow[], resting: Resting): Expected | null {
-  const price = priceOf(row)
-  if (!isWaitingOrder(row) || price == null || !row.amount) return null
+  if (!isWaitingOrder(row) || priceOf(row) == null || !row.amount) return null
   const buying = row.tone === 'buy'
-  const meets = (tone: string, other: number | null) =>
-    tone === (buying ? 'sell' : 'buy') && other != null && (buying ? other <= price * (1 + HAIR) : other >= price * (1 - HAIR))
+  const meets = (tone: string, other: number | null) => tone === (buying ? 'sell' : 'buy') && meetsPrice(row, other)
   if (resting.orders.some((o) => meets(o.tone, o.price))) return { will: 'match', why: 'Expected to match an open order when its block arrives. Not guaranteed.' }
   if (resting.pool && meets(buying ? 'sell' : 'buy', poolPrice(row, resting.pool))) return { will: 'match', why: 'Expected to trade with the pool when its block arrives. Not guaranteed.' }
   if (waiting.some((w) => w.key !== row.key && w.asset === row.asset && isWaitingOrder(w) && meets(w.tone, priceOf(w)))) {

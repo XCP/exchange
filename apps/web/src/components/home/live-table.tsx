@@ -17,6 +17,7 @@ import type { AssetTrade } from '@/lib/hooks/useAssetTrades'
 import { useAssetSummary } from '@/lib/hooks/useAssetSummary'
 import { useFullHistory } from '@/lib/hooks/useFullHistory'
 import { useHistory } from '@/lib/hooks/useHistory'
+import { useRateThen, type RateThen } from '@/lib/hooks/useRateThen'
 import { useHistoryPage, useHistoryTotal } from '@/lib/hooks/useHistoryPage'
 import { useLatestOrders, type LatestOrder } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest, type LatestDispense } from '@/lib/hooks/useDispensersLatest'
@@ -361,12 +362,13 @@ interface PastProps<T> extends Omit<FeedProps, 'loading'> {
 /** What is over. Everyone can look back a good way; holders of the pass can go to any page of it. */
 function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, ...feed }: PastProps<T>) {
   const { access, retry } = useFullHistory()
+  const rateThen = useRateThen()
   if (access === 'holder' && total != null && total > first) {
-    return <Paged<T> {...feed} over title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} />
+    return <Paged<T> {...feed} rateThen={rateThen} title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} />
   }
   return (
     <Growing
-      {...feed} over first={first} rows={rows} past={past}
+      {...feed} rateThen={rateThen} first={first} rows={rows} past={past}
       most={access === 'holder' ? undefined : first + FREE_CLICKS * MORE_ROWS}
       beyond={<HistoryGate access={access} total={total} what={what} onRetry={retry} />}
     />
@@ -577,8 +579,8 @@ interface FeedProps {
   rows: FeedRow[]
   loading: boolean
   empty: string
-  /** Trades long done, whose dollars are today's and not the day's. */
-  over?: boolean
+  /** For trades long done, what the currency was worth on the day. */
+  rateThen?: RateThen
   amount?: string
   /** What the money column is worth of: the whole trade, or one unit when nothing has been bought yet. */
   worth?: 'total' | 'each'
@@ -589,7 +591,7 @@ interface FeedProps {
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', over }: FeedProps) {
+function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', rateThen }: FeedProps) {
   const now = useNow()
   const expected = useExpected(rows)
   const trade = useHomeTrade()
@@ -618,7 +620,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
         {heading ? <div className="flex-1">{heading}</div> : <><span className="w-16">Type</span><span className="flex-1">{only ? 'From' : 'Asset'}</span></>}
         <span className={`flex ${priceWidth} justify-end gap-1.5`}><span>Price</span><span className={unitWidth} /></span>
         <span className={`hidden ${amountWidth} shrink-0 text-right lg:block`}>{amount}</span>
-        <span className="w-24 text-right">{worth === 'each' ? 'Each' : over ? 'Value now' : 'Value'}</span>
+        <span className="w-24 text-right" title={rateThen && 'In dollars on the day'}>{worth === 'each' ? 'Each' : 'Value'}</span>
         <span className="w-28 text-right">{status}</span>
         <span className="w-5" />
       </div>
@@ -630,9 +632,9 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const ink = void_ ? 'text-zinc-400' : 'text-zinc-100'
           const each = r.paid && r.amount ? r.paid.amount / r.amount : null
           const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
-          const rate = r.paid ? usdPer[r.paid.asset] : null
+          const rate = !r.paid ? null : rateThen ? rateThen(r.timestamp, r.paid.asset) : usdPer[r.paid.asset]
           const counted = worth === 'each' ? each : r.paid?.amount
-          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : r.paid ? MISSING : null
+          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : r.paid && rate !== undefined ? MISSING : null
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (

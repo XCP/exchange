@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Digits, PANEL } from '@/components/home/live-table'
+import { useNow } from '@/lib/hooks/useNow'
 import { useSales, type SalesRange } from '@/lib/hooks/useSales'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { priceRange } from '@/lib/sales'
@@ -26,6 +27,7 @@ export function SalesChart({ asset }: { asset: string }) {
   const [asked, setAsked] = useState<SalesRange | null>(null)
   const { sales, range, ranges, span, isLoading } = useSales(asset, asked)
   const { money, price } = useDisplayPreferences()
+  const now = useNow()
   const [pointed, setPointed] = useState<number | null>(null)
   if (!isLoading && sales.length < FEWEST) return null
 
@@ -34,7 +36,8 @@ export function SalesChart({ asset }: { asset: string }) {
   const usd = sales.map((s) => s.usd)
   const [low, high] = !drawn ? [1, 1] : span === 'sale' ? [Math.min(...usd), Math.max(...usd)] : priceRange(sales)
   const inside = (v: number) => Math.min(high, Math.max(low, v))
-  const [from, to] = drawn ? [sales[0].time, sales.at(-1)!.time] : [0, 0]
+  // It always runs to today: stopping at the last sale would make one from years ago look like yesterday's.
+  const [from, to] = drawn ? [sales[0].time, Math.max(now, sales.at(-1)!.time)] : [0, 0]
   const x = (t: number) => SIDE + (to === from ? 0.5 : (t - from) / (to - from)) * (100 - SIDE * 2)
   const y = (v: number) => FLOOR - (high === low ? 0.5 : Math.log(inside(v) / low) / Math.log(high / low)) * (FLOOR - TOP)
   const sale = drawn ? sales[Math.min(pointed ?? sales.length - 1, sales.length - 1)] : null
@@ -83,7 +86,7 @@ export function SalesChart({ asset }: { asset: string }) {
         </div>
       </div>
       <div aria-hidden className="mt-2 flex h-5 justify-between pl-2 pr-21 text-sm text-zinc-500">
-        {drawn && TICKS.map((t, i) => <span key={t} className={i % 3 ? 'hidden sm:block' : ''}>{date(from + t * (to - from), {})}</span>)}
+        {drawn && TICKS.map((t, i) => <span key={t} className={i % 3 ? 'hidden sm:block' : ''}>{t === 1 ? 'Today' : date(from + t * (to - from), {})}</span>)}
       </div>
     </section>
   )

@@ -5,6 +5,10 @@ export interface ChainTx {
   source: string
   destination: string | null
   btc_amount: number
+  block_index: number
+  block_time: number
+  /** What the miner got, in sats. */
+  fee: number
   events?: { event: string; params: Record<string, unknown> }[]
 }
 

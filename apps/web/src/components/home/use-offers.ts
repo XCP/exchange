@@ -6,8 +6,11 @@ import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useDispensersLatest } from '@/lib/hooks/useDispensersLatest'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
+import { useTradingMempool } from '@/lib/hooks/useMempool'
 import { useLatestBlock } from '@/lib/hooks/useNetworkInfo'
-import type { FeedRow } from '@/lib/live-feed'
+import { useSettledSoon } from '@/lib/hooks/useSettledSoon'
+import { incoming, type Taking } from '@/lib/incoming'
+import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import { openDispensers, openOrders } from '@/lib/open-offers'
 import { poolOffers } from '@/lib/pool-offers'
 import { poolFeeLabel } from '@/utils/pool-fee'
@@ -21,7 +24,16 @@ export interface Offer {
   pick: Pick
   /** The one in the form now. */
   chosen: boolean
+  /** Not on the chain yet: the only offer there is, still waiting for its block since then. */
+  waiting?: number | null
+  /** Waiting trades that will take from this one. */
+  taking?: Taking & { left: number | null; pool: boolean; next: Pick['price'] | null }
+  /** A better one on its way. */
+  arriving?: { pick: Pick; since: number | null; chosen: boolean }
 }
+
+/** The sale about to happen, at the price of the offer being taken. */
+export interface Deal { price: Pick['price'] | null; since: number | null }
 
 const same = (a: Pick, b: Pick | null) => b != null && JSON.stringify(a.plan) === JSON.stringify(b.plan)
 
@@ -31,7 +43,7 @@ const same = (a: Pick, b: Pick | null) => b != null && JSON.stringify(a.plan) ==
  * was clicked to get here fills the form and changes nothing here, so these
  * stay a fixed point to judge it against.
  */
-export function useOffers(asset: string, label: string, pick: Pick | null): { offers: Offer[]; loading: boolean } {
+export function useOffers(asset: string, label: string, pick: Pick | null): { offers: Offer[]; loading: boolean; deal: Deal | null } {
   const toPick = useToPick()
   const usdPer = useUsdPer()
   const height = useLatestBlock()?.height ?? null
@@ -41,26 +53,47 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
   const { info } = useAssetInfo(asset)
   const pool = asset === 'XCP' ? undefined : pools.find((p) => p.counter_asset === 'XCP')
   const divisible = info?.divisible
-  const { ask, bid } = useMemo(
+  const { entries } = useTradingMempool()
+  const waiting = useMemo(() => mempoolRows(entries), [entries])
+  useSettledSoon(waiting.filter((r) => r.asset === asset).map((r) => r.txHash))
+  const { ask, bid, after, soon } = useMemo(() => {
     // Rows kept on screen from the asset before must not price this one.
-    () => bestOffers([
-      ...[...openOrders(orders, height), ...openDispensers(dispensers)].filter((r) => r.asset === asset),
+    const book = openOrders(orders, height).filter((r) => r.asset === asset)
+    const open = [
+      ...book, ...openDispensers(dispensers).filter((r) => r.asset === asset),
       ...(pool && divisible != null ? poolOffers(asset, label, pool, divisible) : []),
-    ], usdPer),
-    [orders, dispensers, height, usdPer, asset, label, pool, divisible],
-  )
+    ]
+    const best = bestOffers(open, usdPer)
+    return {
+      ...best,
+      /** What would be best with these two gone. */
+      after: bestOffers(open.filter((r) => r !== best.ask && r !== best.bid), usdPer),
+      // One already on the chain can linger among the waiting for a few seconds.
+      soon: incoming(asset, waiting.filter((r) => !open.some((o) => o.txHash === r.txHash)), { ...best, orders: book, pool: pool ?? null }, usdPer),
+    }
+  }, [orders, dispensers, height, usdPer, asset, label, pool, divisible, waiting])
   const loading = ordersLoading || dispensersLoading || poolsLoading
-  const offer = (verb: Offer['verb'], row: FeedRow | null, from: string): Offer[] => {
+  const offer = (verb: Offer['verb'], row: FeedRow | null, from: string, better: FeedRow | null, by: Taking | null, next: FeedRow | null): Offer[] => {
+    const coming = better && toPick(better)
     const best = row && toPick(row)
     if (!best) {
       // XCP is what the others are priced in, so nobody can name a price for it in itself.
       if (loading || asset === 'XCP') return []
+      if (coming) return [{ verb, from: '', price: coming.price ?? null, pick: coming, chosen: same(coming, pick), waiting: better.timestamp }]
       const side = verb === 'Buy' ? 'buy' as const : 'sell' as const
       const blank: Pick = { key: `own:${asset}:${side}`, plan: { kind: 'order', side, asset, label, quote: 'XCP', quoteLabel: 'XCP', price: '', amount: '' }, summary: '' }
       return [{ verb, from: verb === 'Buy' ? 'Nobody is selling' : 'Nobody is buying', price: null, pick: blank, chosen: same(blank, pick) }]
     }
-    return [{ verb, from: row.trade?.kind === 'swap' ? `Pool, after ${poolFeeLabel(asset, 'XCP')} fee` : from, price: best.price ?? null, pick: best, chosen: same(best, pick) }]
+    const pooled = row.trade?.kind === 'swap'
+    return [{
+      verb, from: pooled ? `Pool, after ${poolFeeLabel(asset, 'XCP')} fee` : from, price: best.price ?? null, pick: best, chosen: same(best, pick),
+      taking: by ? { ...by, pool: pooled, left: by.claimed == null || row.amount == null ? null : Math.max(0, row.amount - by.claimed), next: (next && toPick(next)?.price) ?? null } : undefined,
+      arriving: coming ? { pick: coming, since: better.timestamp, chosen: same(coming, pick) } : undefined,
+    }]
   }
-  const offers = [...offer('Buy', ask, 'Cheapest seller'), ...offer('Sell', bid, 'Highest buyer')]
-  return { offers, loading }
+  const offers = [
+    ...offer('Buy', ask, 'Cheapest seller', soon.ask, soon.takingAsk, after.ask),
+    ...offer('Sell', bid, 'Highest buyer', soon.bid, soon.takingBid, after.bid),
+  ]
+  return { offers, loading, deal: soon.deal && { price: toPick(soon.deal.maker)?.price ?? null, since: soon.deal.since } }
 }

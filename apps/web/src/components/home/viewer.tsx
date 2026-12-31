@@ -3,17 +3,20 @@
 import { useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { AssetArt, Digits } from '@/components/home/live-table'
+import { AssetArt, Digits, LiveDot } from '@/components/home/live-table'
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
-import { useOffers, type Offer } from '@/components/home/use-offers'
+import { useOffers, type Deal, type Offer } from '@/components/home/use-offers'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useCard } from '@/lib/hooks/useCard'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useAssetTrades } from '@/lib/hooks/useAssetTrades'
+import { useRateThen } from '@/lib/hooks/useRateThen'
 import { useTradingMempool } from '@/lib/hooks/useMempool'
 import { useHolders } from '@/lib/hooks/useHolders'
 import { useNow } from '@/lib/hooks/useNow'
+import { meetsPrice } from '@/lib/expected-match'
+import { mempoolRows } from '@/lib/live-feed'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
 import { XCP_IMG_BASE } from '@/utils/constants'
@@ -38,6 +41,7 @@ interface ViewerProps {
  * from the form.
  */
 export function Viewer({ asset, label, pick, page }: ViewerProps) {
+  const { offers, loading, deal } = useOffers(asset, label, pick)
   return (
     <div className="grid min-w-0 grid-cols-1 sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
       <Stage key={asset} asset={asset} label={label} className="h-80 sm:h-auto sm:min-h-[30rem]" />
@@ -48,9 +52,9 @@ export function Viewer({ asset, label, pick, page }: ViewerProps) {
         </div>
         <Name label={label} page={page} />
         <Origin asset={asset} />
-        <Stats asset={asset} />
+        <Stats asset={asset} deal={deal} />
         <Notes pick={pick} />
-        <OfferList asset={asset} label={label} pick={pick} page={page} className="mt-5" />
+        <OfferList offers={offers} loading={loading} page={page} className="mt-5" />
         <Onward asset={asset} label={label} page={page} />
       </div>
     </div>
@@ -77,15 +81,17 @@ function Origin({ asset }: { asset: string }) {
 }
 
 /** What a collector asks first: how rare, how widely held, how old, and what the last one went for. */
-function Stats({ asset }: { asset: string }) {
+function Stats({ asset, deal }: { asset: string; deal: Deal | null }) {
   const { info } = useAssetInfo(asset)
   const { total: holders } = useHolders(asset)
   const { trades, isLoading } = useAssetTrades(asset, 'all', 200)
-  const { quantity, price } = useDisplayPreferences()
+  const { quantity, price, money } = useDisplayPreferences()
+  const rateThen = useRateThen()
   const now = useNow()
   // Swapped for a card, XCP is the money, and the card's price in reverse says nothing about XCP.
   const last = asset === 'XCP' ? trades.find((t) => t.quote_asset === 'BTC') : trades[0]
-  const sold = last && price(last.price, last.quote_asset)
+  const sold = deal?.price ?? (last && price(last.price, last.quote_asset))
+  const rate = last && !deal?.price && rateThen(last.block_time, last.quote_asset)
   const since = info?.first_issuance_block_time
   return (
     <dl className="mt-4 grid grid-cols-[auto_auto_1fr] gap-x-7 gap-y-3 tabular-nums">
@@ -93,14 +99,14 @@ function Stats({ asset }: { asset: string }) {
       <Stat name="Holders">{holders > 0 && quantity(holders)}</Stat>
       <Stat name="Issued">{since && new Date(since * 1000).getUTCFullYear()}</Stat>
       {/* Only trades made on the chain are known here; cards also change hands on Emblem, Telegram and so on. */}
-      <Stat name={last && now > 0 ? `Last DEX sale, ${age(last.block_time, now)} ago` : 'Last DEX sale'} wide>
-        {sold ? <><Digits>{sold.number}</Digits> <span className="text-base font-medium text-zinc-400">{sold.unit}</span></> : !isLoading && 'None yet'}
+      <Stat name={deal?.price ? <Waiting>Selling now, {age(deal.since, now)}</Waiting> : last && now > 0 ? `Last DEX sale, ${age(last.block_time, now)} ago` : 'Last DEX sale'} wide>
+        {sold ? <><Digits>{sold.number}</Digits> <span className="text-base font-medium text-zinc-400">{sold.unit}{rate ? `, ${money(last.price * rate, true)} then` : ''}</span></> : !isLoading && 'None yet'}
       </Stat>
     </dl>
   )
 }
 
-function Stat({ name, wide = false, children }: { name: string; wide?: boolean; children: React.ReactNode }) {
+function Stat({ name, wide = false, children }: { name: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
   return (
     <div className={wide ? 'col-span-full' : ''}>
       <dt className="text-sm text-zinc-400">{name}</dt>
@@ -120,9 +126,9 @@ const TAB = { order: 'Orders', dispenser: 'Dispensers', buy: 'Dispensers', swap:
 const VERB = { Buy: 'text-green-400', Sell: 'text-red-400' } as const
 
 /** Choosing one sets the form up beside it, and the chosen one stays lit. */
-function OfferList({ asset, label, pick, page, className }: ViewerProps & { className: string }) {
+function OfferList({ offers, loading, page, className }: { offers: Offer[]; loading: boolean; page?: boolean; className: string }) {
   const trade = useHomeTrade()
-  const { offers, loading } = useOffers(asset, label, pick)
+  const now = useNow()
   // On the asset's own page the offer is somewhere in the lists below; the homepage's lists are about everything.
   const take = (p: Pick) => trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p)
   if (offers.length === 0) {
@@ -135,7 +141,7 @@ function OfferList({ asset, label, pick, page, className }: ViewerProps & { clas
     )
   }
   return (
-    <ul className={`grid gap-1.5 ${className}`}>
+    <ul className={`grid grid-cols-1 gap-1.5 ${className}`}>
       {offers.map((o) => (
         <li key={o.verb}>
           <button
@@ -146,13 +152,53 @@ function OfferList({ asset, label, pick, page, className }: ViewerProps & { clas
           >
             <span className="flex items-baseline justify-between gap-3">
               <span className={`font-semibold ${VERB[o.verb]}`}>{o.verb}</span>
-              <span className="truncate text-sm text-zinc-400">{o.from}</span>
+              {o.waiting !== undefined ? <Waiting ring>Listing {age(o.waiting, now)}</Waiting> : <span className="truncate text-sm text-zinc-400">{o.from}</span>}
             </span>
             {o.price ? <Price offer={o.price} /> : <span className="block text-xl font-semibold tracking-[-0.01em] text-zinc-50">{o.verb === 'Buy' ? 'Make an offer' : 'Set your price'}</span>}
+            {o.taking && <Taken offer={o} />}
           </button>
+          {o.arriving && (
+            <button
+              type="button"
+              aria-pressed={o.arriving.chosen}
+              onClick={() => take(o.arriving!.pick)}
+              className={`mt-1.5 flex w-full items-baseline justify-between gap-3 rounded-2xl px-4 py-2.5 text-left tabular-nums ring-1 transition-colors ${o.arriving.chosen ? 'bg-zinc-800 ring-zinc-500' : 'ring-zinc-800 hover:bg-zinc-800/50'}`}
+            >
+              <span className="min-w-0 truncate font-medium text-zinc-100"><Digits>{o.arriving.pick.price?.number ?? ''}</Digits> <span className="text-sm text-zinc-400">{o.arriving.pick.price?.unit}</span></span>
+              <Waiting ring>{o.verb === 'Buy' ? 'Cheaper' : 'Higher'}, listing {age(o.arriving.since, now)}</Waiting>
+            </button>
+          )}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Something that has not happened yet: a full dot when it is about to trade, a ring when it is only joining the queue. */
+function Waiting({ ring, children }: { ring?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-amber-400">
+      {ring ? <span aria-hidden className="size-2 rounded-full border-[1.5px] border-amber-400" /> : <LiveDot />}
+      <span>{children}</span>
+    </span>
+  )
+}
+
+/** That others are already after this offer, and what that leaves. */
+function Taken({ offer: { verb, taking } }: { offer: Offer }) {
+  const { quantity } = useDisplayPreferences()
+  if (!taking) return null
+  const { count, claimed, all, left, pool, next } = taking
+  const then = all && next && <span className="text-zinc-400">Next is <span className="text-zinc-200">{next.number}</span> {next.unit}</span>
+  return (
+    <span className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+      <Waiting>
+        {pool ? `${count} ${count === 1 ? 'trade' : 'trades'} waiting, price may ${verb === 'Buy' ? 'rise' : 'fall'}`
+          : all ? 'Being taken now'
+            : claimed != null && left ? `${quantity(claimed)} being taken now, ${quantity(left)} left` : 'Someone is taking from this now'}
+      </Waiting>
+      {then && <span className="text-sm">{then}</span>}
+    </span>
   )
 }
 
@@ -251,8 +297,8 @@ function Notes({ pick }: { pick: Pick | null }) {
   const { dispensers, isLoading } = useAssetDispensers(plan?.kind === 'dispenser' ? plan.asset : '', 200)
   const { entries } = useTradingMempool()
   if (plan?.kind === 'order') {
-    const [gives, gets] = plan.side === 'buy' ? [plan.quote, plan.asset] : [plan.asset, plan.quote]
-    const ahead = entries.some((e) => e.kind === 'order' && e.give_asset === gives && e.get_asset === gets)
+    // Only one that would accept this price is in the way.
+    const ahead = plan.price !== '' && mempoolRows(entries).some((r) => r.kind === 'order' && r.tone === plan.side && r.asset === plan.asset && r.paid?.asset === plan.quote && meetsPrice(r, Number(plan.price)))
     return ahead && <Note>Someone else has an order waiting that may fill this first. If it does, yours stays open until it fills, expires or you cancel it.</Note>
   }
   if (plan?.kind !== 'dispenser' || isLoading) return null

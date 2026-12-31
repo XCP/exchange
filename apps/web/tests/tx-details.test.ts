@@ -7,7 +7,7 @@ const match = (over: Partial<ChainMatch>): ChainMatch => ({
   tx0_hash: 'mine', tx1_hash: 'theirs', tx0_address: 'maker', tx1_address: 'taker', forward_asset: 'CARD', forward_quantity_normalized: '2',
   backward_asset: 'XCP', backward_quantity_normalized: '9', block_time: 10, status: 'completed', ...over,
 })
-const tx = (events: ChainTx['events']): ChainTx => ({ source: 's', destination: null, btc_amount: 1, events })
+const tx = (events: ChainTx['events']): ChainTx => ({ source: 's', destination: null, btc_amount: 1, block_index: 1, block_time: 10, fee: 1, events })
 
 describe('bundleOf', () => {
   it('adds up what one payment bought, an asset at a time', () => {

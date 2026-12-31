@@ -27,6 +27,8 @@ export interface FeedRow {
   offer: boolean
   /** Where it stands, in a word or two. */
   state?: string
+  /** For a payment, the dispenser it empties. */
+  drains?: string
   /** For an order waiting for a block, the other side of it, for when nobody else looks set to take it first. */
   take?: TradePlan
   /** Where the row leads, when that is not the asset's own page. */
@@ -81,6 +83,7 @@ function fromEntry(e: MempoolEntry): FeedRow {
     amount: e.give_quantity_normalized,
     // A dispenser still waiting for its block cannot be paid yet, so it gets no trade.
     trade: buying ? { kind: 'buy', asset, label: asset } : undefined,
+    drains: buying ? e.dispenser_tx_hash ?? undefined : undefined,
     paid: buying && e.btc_amount ? { amount: e.btc_amount / 1e8, asset: 'BTC' } : null,
   }
 }

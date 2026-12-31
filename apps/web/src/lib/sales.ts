@@ -18,7 +18,7 @@ interface Rate { day: string; xcp: number; btc: number }
 const DAY = 86_400
 
 /** Dollars per XCP or BTC on the day of a time, or the newest known for a week not over yet. Nothing else has a daily rate. */
-function rater(days: Rate[]) {
+export function rater(days: Rate[]) {
   const rates = new Map(days.map((d) => [d.day, d]))
   const newest = days.at(-1)
   return (time: number, quote: string): number | null => {
