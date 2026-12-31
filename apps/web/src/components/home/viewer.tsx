@@ -180,7 +180,7 @@ function Back({ page }: { page?: boolean }) {
 /** Moving along the list the pick came from. */
 function Controls() {
   const trade = useHomeTrade()
-  if (!trade?.pick || !trade.place) return null
+  if (!trade?.pick || !trade.place || trade.place.of < 2) return null
   return (
     <div className="-mr-2 flex h-11 shrink-0 items-center justify-end">
       <Round label="Previous" onClick={trade.previous} path="M10 3L5 8l5 5" />
