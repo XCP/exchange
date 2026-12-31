@@ -40,7 +40,7 @@ const PAST_ROWS = 10
 export const PANEL = 'rounded-3xl bg-zinc-900/60 p-3 sm:p-5'
 
 const TABS = ['Orders', 'Matches', 'Dispensers', 'Pool', 'Mempool'] as const
-type Tab = (typeof TABS)[number]
+export type Tab = (typeof TABS)[number]
 
 const FOOT = 'inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100'
 
@@ -64,9 +64,10 @@ const Only = createContext<string | null>(null)
 /**
  * The market in three lists, and off to the side the mempool, for watching
  * rather than acting. Each list starts with its own pending transactions, so a
- * new order shows up here before it is on the chain.
+ * new order shows up here before it is on the chain. `beside` is what goes next
+ * to them, which can depend on the list that is open.
  */
-export function LiveActivity({ asset }: { asset?: string }) {
+export function LiveActivity({ asset, beside }: { asset?: string; beside?: (tab: Tab) => React.ReactNode }) {
   const { entries } = useTradingMempool()
   const count = asset ? mempoolRows(entries).filter((r) => r.asset === asset).length : entries.length
   const [tab, setTab] = useState<Tab>('Orders')
@@ -82,6 +83,7 @@ export function LiveActivity({ asset }: { asset?: string }) {
     if (trade?.pick?.tab) setTab(trade.pick.tab)
   }
   return (
+    <>
     <section id="activity" aria-label="Live activity" className={`min-w-0 scroll-mt-24 ${PANEL}`}>
       <TabRow
         label="Activity"
@@ -108,6 +110,8 @@ export function LiveActivity({ asset }: { asset?: string }) {
         <BlockClock />
       </div>
     </section>
+    {beside?.(tab)}
+    </>
   )
 }
 
@@ -527,7 +531,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               <span className="hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:flex" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}</span>
               <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
               <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              {pool ? <span className="shrink-0 text-right text-sm text-zinc-400 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span><span className="text-zinc-100">Open</span> <span role="img" aria-label="never expires" className="ml-0.5 text-lg leading-none text-zinc-500">∞</span></span> : <a
+              {pool ? <span className="shrink-0 text-right text-sm text-zinc-500 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span>Always</span> : <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"

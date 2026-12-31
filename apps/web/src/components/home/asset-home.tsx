@@ -27,12 +27,17 @@ export function AssetHome({ asset: asked }: { asset: string }) {
       <HomeTradeProvider key={asset}>
         <Hero asset={{ name: asset, label }} />
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
-          <LiveActivity asset={asset} />
-          <div className="space-y-4">
-            <SalesChart asset={asset} />
-            <DepthCard asset={asset} label={label} />
-            {prices.size >= WALL && <SellWall assets={[asset]} />}
-          </div>
+          <LiveActivity
+            asset={asset}
+            // Sales belong beside everything; the chart under them is about the list that is open.
+            beside={(tab) => (
+              <div className="space-y-4">
+                <SalesChart asset={asset} />
+                {(tab === 'Orders' || tab === 'Pool') && <DepthCard asset={asset} label={label} />}
+                {tab === 'Dispensers' && prices.size >= WALL && <SellWall assets={[asset]} />}
+              </div>
+            )}
+          />
         </div>
       </HomeTradeProvider>
     </main>
