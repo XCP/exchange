@@ -27,6 +27,13 @@ import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
  * another page and copying a number across.
  */
 
+/** Roughly how long an order stays open, at ten minutes a block. */
+function waitingTime(blocks: number): string | null {
+  if (!validExpiration(blocks)) return null
+  const days = Math.round(blocks / 144)
+  return days < 1 ? 'a few hours' : days < 14 ? `${days} ${days === 1 ? 'day' : 'days'}` : `${Math.round(days / 7)} weeks`
+}
+
 export function LimitWidget({
   asset,
   assetLabel,
@@ -38,6 +45,7 @@ export function LimitWidget({
   expiration,
   compact = false,
   showLadder = false,
+  poolPrice = null,
   seedPrice,
   seedAmount,
 }: {
@@ -58,6 +66,8 @@ export function LimitWidget({
    * rate and minimum-received lines do.
    */
   compact?: boolean
+  /** What the pair's pool would trade one at right now, fee included. Orders fill from it too. */
+  poolPrice?: number | null
   /**
    * The resting book beside the form. Off by default: the asset-page rail is
    * already a narrow column beside a chart and has no room for a second one.
@@ -73,7 +83,7 @@ export function LimitWidget({
   seedPrice?: string
   seedAmount?: string
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
   const { status: txStatus, txid, error: txError, composeOrder, reset } = useCompose()
   const { xcpUsd } = useXcpPrice()
@@ -244,13 +254,22 @@ export function LimitWidget({
     setPrice(adjusted.toFixed(DIVISIBLE_DECIMALS, 1).replace(/\.?0+$/, ''))
   }
 
+  /** Whether a price this good is already on offer, which is the thing a price is judged by. */
+  const against = side === 'buy' ? [bestAsk, poolPrice] : [bestBid, poolPrice]
+  const crosses = against.some((p) => p != null && (side === 'buy' ? big(price).gte(p) : big(price).lte(p)))
+  const wait = waitingTime(expiration)
+  const outcome = samePair || !asset ? '' : !(priceResult.ok && priceNum > 0)
+    ? `Name the ${side === 'buy' ? 'most you would pay' : 'least you would take'}. It costs only the network fee to ask.`
+    : crosses ? 'Fills in the next block at this price or better. Anything left over waits.'
+      : `Waits for a ${side === 'buy' ? 'seller' : 'buyer'}${wait ? `, up to ${wait}. Then it comes back to you` : ''}.`
+
   return (
     <div className="contents">
       <div className="min-w-0">
       <Panel>
         <PanelSection>
           <AmountField
-            label={asset && !samePair ? `Price · ${quoteLabel} per ${assetLabel}` : 'Price'}
+            label="Price each"
             value={price}
             error={price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null}
             onChange={(v) => setPrice(sanitizeAmountInput(v))}
@@ -291,8 +310,8 @@ export function LimitWidget({
             sub={
               <div className="flex items-center justify-between gap-2">
                 <span className="flex gap-3">
-                  {bestBid != null && <span>Bid: {formatAmount(bestBid)}</span>}
-                  {bestAsk != null && <span>Ask: {formatAmount(bestAsk)}</span>}
+                  {bestBid != null && <span>Highest buyer {formatAmount(bestBid)}</span>}
+                  {bestAsk != null && <span>Cheapest seller {formatAmount(bestAsk)}</span>}
                 </span>
                 {/* Buying spends the QUOTE, and the quote chip is on this
                     field — the swap form puts a balance under the field whose
@@ -327,7 +346,7 @@ export function LimitWidget({
               // what makes the sections equal height. Without one, this field
               // rendered visibly shorter than the rest of the card.
               <div className="flex items-center justify-between gap-2">
-                <span>{totalUsd != null ? `≈ ${fiat(totalUsd)}` : ''}</span>
+                <span>{totalUsd ? money(totalUsd) : ''}</span>
                 {address && spendAsset && side === 'sell' && balanceKnown ? (
                   <button
                     onClick={() => setAmount(balanceNormalized)}
@@ -344,19 +363,20 @@ export function LimitWidget({
         </PanelSection>
 
         {compact ? (
-          <PanelSection className="text-xs">
+          <PanelSection>
             {/* The swap form's price line: one row, primary reading on the
                 left and its secondary on the right, no labels stacked above
                 values. Fixed height so it doesn't jump when the fiat value
                 appears. */}
             <div className="flex h-6 items-center justify-between gap-2">
-              <span className="text-zinc-500">
-                Total <span className="text-zinc-300">{total > 0 ? formatAmount(total) : '0'} {quoteLabel}</span>
+              <span className="text-zinc-400">
+                Total <span className="font-medium text-zinc-50">{total > 0 ? formatAmount(total) : '0'} {quoteLabel}</span>
               </span>
-              <span className="text-zinc-500">
-                {totalUsd != null ? `≈ ${fiat(totalUsd)}` : ''}
+              <span className="text-zinc-300">
+                {totalUsd ? money(totalUsd) : ''}
               </span>
             </div>
+            <p className="mt-1 min-h-10 text-pretty text-sm text-zinc-400">{outcome}</p>
           </PanelSection>
         ) : (
           <PanelSection>
@@ -365,7 +385,7 @@ export function LimitWidget({
               value={total > 0 ? formatAmount(total) : ''}
               readOnly
               chip={<AssetChip asset={quoteAsset} label={quoteLabel} />}
-              sub={totalUsd != null ? `≈ ${fiat(totalUsd)}` : undefined}
+              sub={totalUsd ? money(totalUsd) : undefined}
               meta={
                 address && side === 'buy' ? (
                   <span className="text-xs text-zinc-500">
@@ -377,9 +397,9 @@ export function LimitWidget({
           </PanelSection>
         )}
 
-        <PanelSection className="space-y-2">
+        <PanelSection bare className="space-y-2">
           {!validExpiration(expiration) && <FormNotice tone="error">Correct the expiration in Settings before submitting.</FormNotice>}
-          {amountResult.ok && totalResult.ok && <p className="break-all text-xs text-zinc-300">
+          {amountResult.ok && totalResult.ok && <p className="break-words px-1 text-sm text-zinc-300">
             {side === 'buy' ? 'Spend at most' : 'Receive at least'} {fromBase(totalResult.base, quoteDivisible)} {quoteLabel} for {fromBase(amountResult.base, baseDivisible)} {assetLabel}.
           </p>}
           {samePair && (

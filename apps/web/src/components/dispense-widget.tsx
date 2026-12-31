@@ -62,6 +62,7 @@ export function DispenseWidget({
   feeRate,
   lotOnly,
   seedAmount,
+  onNamePrice,
 }: {
   asset: string
   /** The route's canonical name — a subasset's longname where it has one. */
@@ -85,8 +86,10 @@ export function DispenseWidget({
   lotOnly?: boolean
   /** Tokens to open with. A starting value: the form owns it from there. */
   seedAmount?: string
+  /** Moves on to naming a price, where the form has that to offer. */
+  onNamePrice?: () => void
 }) {
-  const { formatAmount, fiat, displayText } = useDisplayPreferences()
+  const { formatAmount, money, displayText } = useDisplayPreferences()
   const { address } = useWallet()
   const { status: txStatus, txid, error: txError, composeDispense, composeDispenser, reset } = useCompose()
   const { satsMode } = useSatsMode()
@@ -297,7 +300,7 @@ export function DispenseWidget({
         <Panel>
           <PanelSection>
             <AmountField
-              label="You receive"
+              label="You get"
               value={tokensInput}
               error={tokensInput && !requestedResult.ok ? rawErrorMessage(requestedResult.error, asset) : null}
               onChange={(v) => setTokensInput(sanitizeAmountInput(v))}
@@ -312,7 +315,7 @@ export function DispenseWidget({
                 <div className="flex items-center gap-1">
                   {/* A share of what you can take, not a fixed count — see
                       affordableLots. Each still lands on a whole lot. */}
-                  {maxLots > 0 &&
+                  {maxLots > 3 &&
                     [25, 50].map((pct) => {
                       const lots = Math.max(
                         1,
@@ -328,7 +331,7 @@ export function DispenseWidget({
                         </MiniChip>
                       )
                     })}
-                  {maxLots > 0 && (
+                  {maxLots > 1 && (
                     <MiniChip
                       active={n === maxLots}
                       onClick={() => setTokensInput(perLot.times(maxLots).toFixed())}
@@ -343,7 +346,7 @@ export function DispenseWidget({
                   <>
                     {rounded
                       ? `Choose a whole-lot amount: ${n} × ${formatAmount(selected.give_quantity_normalized)} = ${formatAmount(tokens)} ${asset}`
-                      : `${n} dispense${n === 1 ? '' : 's'} × ${formatAmount(selected.give_quantity_normalized)} each`}
+                      : perLot.isEqualTo(1) ? '' : `${n} × ${formatAmount(selected.give_quantity_normalized)}`}
                     {/* Most dispensers vend a single unit, so only an unusual lot
                         size needs calling out — that is when "why can't I buy 7?"
                         comes up. */}
@@ -353,19 +356,21 @@ export function DispenseWidget({
                       </span>
                     )}
                   </>
-                ) : undefined
+                ) : dispensers[0]?.price_normalized ? (
+                  `From ${displayText(big(dispensers[0].price_normalized).toFormat())} BTC each`
+                ) : ''
               }
             />
           </PanelSection>
 
           <PanelSection>
             <AmountField
-              label="You send"
+              label="You pay"
               value={btc > 0 ? displayText(formatBtcAmount(btc, satsMode, false)) : ''}
               readOnly
               placeholder={satsMode ? '0' : '0.00000000'}
               chip={<AssetChip asset="BTC" />}
-              sub={btcUsd != null && btc > 0 ? `≈ ${fiat(btcUsd)}` : undefined}
+              sub={btcUsd != null && btc > 0 ? money(btcUsd) : ''}
               meta={
                 /**
                  * What is available, in the units being bought. "170
@@ -374,7 +379,7 @@ export function DispenseWidget({
                  * lots of 10 the two numbers differ by an order of magnitude.
                  */
                 selected && maxDispenses > 0 ? (
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-sm text-zinc-400">
                     {formatAmount(perLot.times(maxDispenses).toFixed())} {assetLabel} available
                   </span>
                 ) : undefined
@@ -382,15 +387,17 @@ export function DispenseWidget({
             />
           </PanelSection>
 
-          <PanelSection className="space-y-2">
+          <PanelSection bare className="space-y-2">
             {!validFeeRate(feeRate) && <FormNotice tone="error">Correct the fee rate in Settings before submitting.</FormNotice>}
-            {typed && n > 0 && <p className="break-all text-xs text-zinc-300">Pay {satsOwed.toFixed(0)} sats ({fromBase(satsOwed.toFixed(0), true)} BTC) for {perLot.times(n).toFixed()} {assetLabel}.</p>}
-            {(shortOfStock || shortOfBalance || rounded) && n > 0 && <button type="button" onClick={() => setTokensInput(perLot.times(n).toFixed())} className="text-xs text-amber-400 underline">Use {perLot.times(n).toFixed()} {assetLabel} ({n} whole lots)</button>}
+            {typed && n > 0 && <p className="break-words px-1 text-sm text-zinc-300">Pay exactly {fromBase(satsOwed.toFixed(0), true)} BTC for {displayText(perLot.times(n).toFormat())} {assetLabel}.</p>}
+            {(shortOfStock || shortOfBalance || rounded) && n > 0 && <button type="button" onClick={() => setTokensInput(perLot.times(n).toFixed())} className="px-1 text-sm text-amber-300 underline underline-offset-4">Use {perLot.times(n).toFixed()} {assetLabel} ({n} whole lots)</button>}
             {/* Keyed on the LIST, not on the routed pick. Nothing is routed
                 until an amount is typed, and "no open dispensers" beside a
                 full list of them is the worst kind of wrong. */}
             {dispensers.length === 0 && !dispensersLoading && (
-              <FormNotice tone="error">No open dispensers for {assetLabel}.</FormNotice>
+              <FormNotice tone="info">
+                No dispenser is selling {assetLabel} right now.{onNamePrice && asset !== 'XCP' && <>{' '}<button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">Offer your own price</button> in XCP instead.</>}
+              </FormNotice>
             )}
             {selected && contested.has(selected.tx_hash) && (
               <FormNotice tone="warn">
@@ -436,8 +443,8 @@ export function DispenseWidget({
             <ConnectCTA onClick={submit} disabled={!ready}>
               {busy ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…' : `Buy ${asset}`}
             </ConnectCTA>
-            <p className="text-center text-[11px] text-zinc-500">
-              Tokens arrive automatically once your bitcoin confirms. Purchases are final.
+            <p className="px-1 text-center text-sm text-zinc-500">
+              Arrives by itself once your bitcoin confirms. Purchases are final.
             </p>
           </PanelSection>
         </Panel>
@@ -559,7 +566,7 @@ function CreateDispenser({
   txError: string | null
   reset: () => void
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
   const btcPrice = useBtcPrice()
   const [price, setPrice] = useState('')
@@ -683,7 +690,7 @@ function CreateDispenser({
               chip — it was on the lot field, which no longer exists. */}
           <PanelSection>
             <AmountField
-              label={`Price per ${assetLabel}`}
+              label="Price each"
               value={price}
               onChange={(v) => setPrice(sanitizeAmountInput(v))}
               error={price && !rateResult.ok ? rawErrorMessage(rateResult.error, 'BTC') : null}
@@ -712,16 +719,16 @@ function CreateDispenser({
               sub={
                 priceNum > 0
                   ? usdPerToken != null
-                    ? `≈ ${fiat(usdPerToken)}`
+                    ? money(usdPerToken, true)
                     : undefined
-                  : 'Each payment releases one token.'
+                  : ''
               }
             />
           </PanelSection>
 
           <PanelSection>
             <AmountField
-              label="Amount to escrow"
+              label="Amount to sell"
               value={escrow}
               onChange={(v) => setEscrow(sanitizeAmountInput(v))}
               error={escrow && !escrowResult.ok ? rawErrorMessage(escrowResult.error, asset) : null}
@@ -736,21 +743,21 @@ function CreateDispenser({
                 address && balanceKnown ? (
                   <button
                     onClick={() => setEscrow(balanceNormalized)}
-                    className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+                    className="text-sm text-zinc-400 transition-colors hover:text-zinc-300"
                   >
                     Available: {formatAmount(balance)}
                   </button>
                 ) : address ? (
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-sm text-zinc-400">
                     Available: {balanceLoading ? 'loading…' : 'unavailable'}
                   </span>
                 ) : undefined
               }
-              sub={dispenses > 0 ? `${dispenses} dispense${dispenses === 1 ? '' : 's'}` : undefined}
+              sub={dispenses > 0 && usdPerToken ? `${money(usdPerToken * dispenses)} if it all sells` : ''}
             />
           </PanelSection>
 
-          <PanelSection className="space-y-2">
+          <PanelSection bare className="space-y-2">
             {inputError && (
               <FormNotice tone="error">
                 {inputError === 'unknown-divisibility' && detailsUnavailable
@@ -805,8 +812,8 @@ function CreateDispenser({
                     : 'Checking balance…'
                   : 'Open dispenser'}
             </ConnectCTA>
-            <p className="text-center text-[11px] text-zinc-500">
-              Escrowed tokens leave your balance until the dispenser is emptied or closed.
+            <p className="px-1 text-center text-sm text-zinc-500">
+              These leave your balance until they sell or you close the dispenser.
             </p>
           </PanelSection>
         </Panel>

@@ -16,18 +16,20 @@ import type { ReactNode } from 'react'
  *  - `error`   you cannot submit until this changes. Red, boxed.
  *  - `warn`    you can submit, but the outcome is not what you'd assume.
  *  - `success` it is done.
+ *  - `info`    nothing is wrong; there is simply nothing to do here.
  *
  * That rule is deliberately mechanical. "How bad is this?" invites a
  * judgement call per message and is what let the copies drift; "does the
  * button work?" has exactly one answer per condition and can be checked
  * against the `ready` expression sitting a few lines away.
  */
-export type NoticeTone = 'error' | 'warn' | 'success'
+export type NoticeTone = 'error' | 'warn' | 'success' | 'info'
 
 const TONES: Record<NoticeTone, string> = {
-  error: 'border-red-500/30 bg-red-500/10 text-red-400',
-  warn: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
-  success: 'border-green-500/30 bg-green-500/10 text-green-400',
+  error: 'bg-red-500/10 text-red-300',
+  warn: 'bg-amber-400/15 text-amber-200',
+  success: 'bg-green-500/10 text-green-300',
+  info: 'bg-zinc-800/50 text-zinc-300',
 }
 
 export function FormNotice({
@@ -38,7 +40,7 @@ export function FormNotice({
   children: ReactNode
 }) {
   return (
-    <p className={`rounded-lg border px-2.5 py-2 text-xs leading-snug ${TONES[tone]}`}>{children}</p>
+    <p className={`text-pretty rounded-2xl px-4 py-3 text-sm ${TONES[tone]}`}>{children}</p>
   )
 }
 

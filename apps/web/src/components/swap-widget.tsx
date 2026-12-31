@@ -112,6 +112,8 @@ export function SwapWidget({
   getLabel,
   onSelect,
   onFlip,
+  side = 'buy',
+  onNamePrice,
   slippage,
   slippageAuto,
   onAutoSlippage,
@@ -125,6 +127,10 @@ export function SwapWidget({
   /** Which leg the picker is changing. */
   onSelect: (leg: 'give' | 'get', asset: string, longname: string | null) => void
   onFlip: () => void
+  /** Which way the trade reads to whoever is making it. */
+  side?: 'buy' | 'sell'
+  /** Moves on to naming a price, where the form has that to offer. */
+  onNamePrice?: () => void
   /** The tolerance actually in force — already resolved from Auto upstream. */
   slippage: number
   slippageAuto: boolean
@@ -134,7 +140,7 @@ export function SwapWidget({
   feeRate: number
   expiration: number
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, displayText, money, price: readPrice } = useDisplayPreferences()
   const { address } = useWallet()
   const { status: txStatus, txid, error: txError, composeOrder, reset } = useCompose()
   const { xcpUsd } = useXcpPrice()
@@ -267,7 +273,7 @@ export function SwapWidget({
   // through one.
   const xcpLeg = giveAsset === 'XCP' ? amountNum : getAsset === 'XCP' ? out : null
   const legUsd = xcpUsd && xcpLeg != null ? xcpLeg * xcpUsd : null
-  const usdLabel = legUsd != null ? `≈ ${fiat(legUsd)}` : undefined
+  const usdLabel = legUsd ? money(legUsd) : undefined
 
   /**
    * The rate, priced off what actually FILLS.
@@ -277,12 +283,14 @@ export function SwapWidget({
    */
   const filledGive = fromBaseNumber(filledRaw, giveDivisible) || amountNum
   const rate = out > 0 && filledGive > 0 ? out / filledGive : null
+  /** Prices in XCP and BTC carry eight decimals here as everywhere else; rounded shorter, two different ones read the same. */
+  const each = (value: number, name: string, label: string) => (name === 'XCP' || name === 'BTC') && value < 1 ? readPrice(value, name).number + ' ' + readPrice(value, name).unit : `${formatAmount(value)} ${label}`
   const rateText =
     rate === null
       ? null
       : rateInverted
-        ? `1 ${getLabel} = ${formatAmount(1 / rate)} ${giveLabel}`
-        : `1 ${giveLabel} = ${formatAmount(rate)} ${getLabel}`
+        ? `1 ${getLabel} = ${each(1 / rate, giveAsset, giveLabel)}`
+        : `1 ${giveLabel} = ${each(rate, getAsset, getLabel)}`
   // A unit price in dollars is only knowable through the XCP leg. With no XCP
   // on either side there is no route to a rate this form can vouch for, so it
   // shows none rather than inventing one.
@@ -315,7 +323,7 @@ export function SwapWidget({
       ? ((effectiveFeeRate * ORDER_VBYTES) / 1e8) * btcUsdPrice
       : null
   const impactTone =
-    impact >= 5 ? 'text-red-400' : impact >= 3 ? 'text-amber-400' : 'text-zinc-500'
+    impact >= 5 ? 'text-red-400' : impact >= 3 ? 'text-amber-400' : 'text-zinc-400'
 
   /**
    * Depth of the asset being bought, from the pool reserve.
@@ -522,7 +530,7 @@ export function SwapWidget({
       <Panel>
         <PanelSection>
           <AmountField
-            label="Sell"
+            label="You pay"
             value={amount}
             onChange={(v) => { setAmount(sanitizeAmountInput(v)); setPriceMoved(false) }}
             error={amountError ? rawErrorMessage(amountError, giveAsset) : null}
@@ -556,32 +564,28 @@ export function SwapWidget({
 
         <PanelSection>
           <AmountField
-            label="Buy"
+            label="You get"
             value={out > 0 ? formatAmount(out) : ''}
             readOnly
             dim={staleQuote && out > 0}
             chip={getChip}
             meta={
               availableGet != null ? (
-                <span className="text-xs text-zinc-500">
-                  Available: {formatAmount(availableGet)}
+                <span className="text-sm text-zinc-400">
+                  {formatAmount(availableGet)} in the pool
                 </span>
               ) : undefined
             }
             sub={
               <div className="flex items-center justify-between gap-2">
                 <span>{usdLabel}</span>
-                <span className="text-zinc-500">
-                  Slippage: {slippage}%
-                  {slippageAuto && <span className="text-zinc-600"> · auto</span>}
-                </span>
               </div>
             }
           />
         </PanelSection>
 
         {quote && outRaw > 0 && (
-          <PanelSection className="text-xs">
+          <PanelSection className="text-sm">
             {/* The price line sits above the receipt, not inside it: the rate,
                 what the trade costs you in impact, and how old the number is
                 are the three things worth reading before pressing the button.
@@ -595,15 +599,10 @@ export function SwapWidget({
               >
                 {rateText}
                 {rateBaseUsd !== null && (
-                  <span className="text-zinc-500"> ({fiat(rateBaseUsd)})</span>
+                  <span className="text-zinc-500"> ({money(rateBaseUsd, true)})</span>
                 )}
               </button>
               <span className="flex shrink-0 items-center gap-2">
-                {quote.pool_exists && (
-                  <span className={impact >= 3 ? `font-medium ${impactTone}` : impactTone}>
-                    Price impact {impact.toFixed(1)}%
-                  </span>
-                )}
                 {mempoolQuote && (
                   <span
                     className={mempoolDrop >= 3 ? 'font-medium text-amber-400' : 'text-zinc-500'}
@@ -626,7 +625,8 @@ export function SwapWidget({
                 before pressing; Route/fees/minimum are the small print. Run
                 together in one stack, "Price impact" reads as just another
                 line item rather than the headline number it is. */}
-            <dl className="mt-2 space-y-1.5 border-t border-zinc-800 pt-2">
+            <dl className="mt-2 space-y-1.5 border-t border-zinc-700/50 pt-2">
+            {quote.pool_exists && <Row label="Moves the price"><span className={impact >= 3 ? `font-medium ${impactTone}` : ''}>{impact.toFixed(1)}%</span></Row>}
             <Row label="Route">
               {poolShare >= 99.5
                 ? 'Pool'
@@ -647,7 +647,7 @@ export function SwapWidget({
                 <span className={feeRate > 0 ? 'text-zinc-200' : undefined}>
                   {effectiveFeeRate} sat/vB
                   {txFeeUsd != null && (
-                    <span className="text-zinc-500"> (~{fiat(txFeeUsd)})</span>
+                    <span className="text-zinc-500"> ({money(txFeeUsd)})</span>
                   )}
                 </span>
               </Row>
@@ -658,7 +658,7 @@ export function SwapWidget({
               </Row>
             )}
             <Row
-              label="Minimum received"
+              label={`At least, with ${slippage}% slippage`}
               tone={minBelowMempool ? 'danger' : undefined}
               title={
                 minBelowMempool
@@ -666,14 +666,14 @@ export function SwapWidget({
                   : undefined
               }
             >
-              {fromBase(minReceivedRaw, getDivisible)} {getAsset}
+              {displayText(big(fromBase(minReceivedRaw, getDivisible)).toFormat())} {getLabel}
               {minBelowMempool && <span className="text-zinc-500"> · above the mempool estimate</span>}
             </Row>
             </dl>
           </PanelSection>
         )}
 
-        <PanelSection className="space-y-2">
+        <PanelSection bare className="space-y-2">
           {amountError && (
             <FormNotice tone="error">
               {amountError === 'unknown-divisibility' && detailsUnavailableAsset === giveAsset
@@ -692,22 +692,13 @@ export function SwapWidget({
             </FormNotice>
           )}
           {noMarket && (
-            <FormNotice tone="error">
-              No pool or open orders for {giveAsset}/{getAsset}. You can still{' '}
-              <a href={`/limit/${encodeURIComponent(getAsset)}`} className="underline">
-                place a limit order
-              </a>{' '}
-              and wait for someone to take it.
+            <FormNotice tone="info">
+              Nobody trades {giveLabel} for {getLabel} right now. {onNamePrice ? <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">Name your price</button> : 'Place a limit order'} and wait for a taker.
             </FormNotice>
           )}
           {noLiquidity && (
-            <FormNotice tone="error">
-              Nothing on the book fills {formatAmount(amountNum)} {giveAsset} right now. Try a
-              smaller amount, or{' '}
-              <a href={`/limit/${encodeURIComponent(getAsset)}`} className="underline">
-                set your own price
-              </a>
-              .
+            <FormNotice tone="info">
+              Nothing on offer fills {formatAmount(amountNum)} {giveLabel} right now. Try another amount{onNamePrice && <>, or <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">name your price</button></>}.
             </FormNotice>
           )}
           {partial && (
@@ -748,7 +739,7 @@ export function SwapWidget({
           <ConnectCTA
             onClick={submit}
             disabled={!ready}
-            tone={incomplete ? 'muted' : impact >= 5 && ready ? 'sell' : 'primary'}
+            tone={incomplete ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
           >
             {busy
               ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
@@ -795,8 +786,8 @@ function Row({
 }) {
   return (
     <div className="flex justify-between gap-2" title={title}>
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className={tone === 'danger' ? 'text-red-400' : tone === 'warn' ? 'text-amber-400' : 'text-zinc-300'}>
+      <dt className="text-zinc-400">{label}</dt>
+      <dd className={tone === 'danger' ? 'text-red-400' : tone === 'warn' ? 'text-amber-400' : 'text-zinc-100'}>
         {children}
       </dd>
     </div>

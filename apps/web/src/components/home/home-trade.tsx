@@ -7,16 +7,19 @@ import { FormSettings, ExpirationSetting, FeeRateSetting, SlippageSetting } from
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
-import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
+import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
+import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useFeeRate } from '@/lib/hooks/useNetworkInfo'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
 import { usePools } from '@/lib/hooks/usePools'
+import { poolOffers } from '@/lib/pool-offers'
+import type { Way } from '@/lib/trade-link'
+import type { TradePlan } from '@/lib/trade-plan'
 import type { Dispenser } from '@/types/trading'
 
 interface Leg { name: string; label: string }
 const XCP: Leg = { name: 'XCP', label: 'XCP' }
-type Mode = 'swap' | 'buy' | 'limit'
 
 /** Smallest payment the network will carry, which a cheap token's single unit can fall short of. */
 const DUST_SATS = 546
@@ -27,12 +30,29 @@ function smallestBuy(d: Dispenser): string {
   return lots.times(d.give_quantity_normalized).toFixed()
 }
 
+/** What is being traded, which way, and how. Everything the three forms have in common, so changing how keeps the rest. */
+interface Setup {
+  side: 'buy' | 'sell'
+  /** Null until it is known what this asset trades through. */
+  way: Way | null
+  token: Leg
+  /** The other side of it, when that is not bitcoin. */
+  money: Leg
+  seller: string | null
+}
+
+function fromPlan(plan: TradePlan): Setup {
+  if (plan.kind === 'order') return { side: plan.side, way: 'limit', token: { name: plan.asset, label: plan.label }, money: { name: plan.quote, label: plan.quoteLabel }, seller: null }
+  if (plan.kind !== 'swap') return { side: plan.kind === 'vend' ? 'sell' : 'buy', way: 'btc', token: { name: plan.asset, label: plan.label }, money: XCP, seller: plan.kind === 'dispenser' ? plan.address : null }
+  const [give, get] = [{ name: plan.give, label: plan.giveLabel }, { name: plan.get, label: plan.getLabel }]
+  return get.name === 'XCP' ? { side: 'sell', way: 'swap', token: give, money: get, seller: null } : { side: 'buy', way: 'swap', token: get, money: give, seller: null }
+}
+
 /**
- * The homepage's trade card: the site's real forms, not a picture of them.
- *
- * Swap opens against the busiest XCP pool so there is a live quote to look at
- * the moment an amount is typed. Picking a row anywhere on the page sets the
- * matching form up here, so nobody loses the list they were reading.
+ * The trade card: the site's real forms, not a picture of them. Buy or sell
+ * comes first, because that is what someone arrives knowing; how comes second.
+ * Picking a row anywhere on the page sets it up, so nobody loses the list they
+ * were reading.
  */
 export function HomeTrade({ asset }: { asset?: Leg }) {
   const trade = useHomeTrade()
@@ -42,59 +62,89 @@ export function HomeTrade({ asset }: { asset?: Leg }) {
 
 function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the forms to start from. */ asset?: Leg; pick: Pick | null; onClear: () => void }) {
   const plan = pick?.plan
-  const token = asset && asset.name !== 'XCP' ? asset : null
-  const [picked, setMode] = useState<Mode | null>(plan?.kind === 'order' ? 'limit' : plan ? (plan.kind === 'swap' ? 'swap' : 'buy') : token ? null : asset ? 'buy' : 'swap')
-  // With a pool there is a price to be had now, usually far better than the few orders left waiting; without one, name your own.
-  const { pools: venues } = useAssetPoolVenue(picked == null ? token?.name : null)
-  const mode = picked ?? (venues.some((p) => p.counter_asset === 'XCP') ? 'swap' : 'limit')
-  const [chosen, setChosen] = useState<{ give: Leg; get: Leg } | null>(
-    plan?.kind === 'swap' ? { give: { name: plan.give, label: plan.giveLabel }, get: { name: plan.get, label: plan.getLabel } } : token ? { give: XCP, get: token } : null,
-  )
-  const [buying, setBuying] = useState<Leg>(plan?.kind === 'dispenser' || plan?.kind === 'buy' ? { name: plan.asset, label: plan.label } : token ?? XCP)
-  const [seller, setSeller] = useState<string | null>(plan?.kind === 'dispenser' ? plan.address : null)
-  const [order, setOrder] = useState<{ side: 'buy' | 'sell'; base: Leg | null; quote: Leg }>(
-    plan?.kind === 'order'
-      ? { side: plan.side, base: { name: plan.asset, label: plan.label }, quote: { name: plan.quote, label: plan.quoteLabel } }
-      : { side: 'buy', base: token, quote: XCP },
-  )
+  const [setup, setSetup] = useState<Setup>(() => plan ? fromPlan(plan) : { side: 'buy', way: asset && asset.name !== 'XCP' ? null : 'btc', token: asset ?? XCP, money: XCP, seller: null })
+  /** Counts changes of direction made here, after which an amount already typed means something else. */
+  const [turn, setTurn] = useState(0)
+  const { side, token, money, seller } = setup
+  const { pools: venues, isLoading: venuesLoading } = useAssetPoolVenue(token.name === 'XCP' ? null : token.name)
+  const { info } = useAssetInfo(token.name || null)
+  const { dispensers, isLoading } = useAssetDispensers(setup.way === 'limit' || setup.way === 'swap' ? '' : token.name, 200)
+  // With a pool there is a price to be had now, usually far better than the few orders left waiting. Without one, most sell by order.
+  const way = setup.way ?? (venuesLoading ? null : venues.some((p) => p.counter_asset === 'XCP') ? 'swap' : 'limit')
   const settings = useFormSettings()
   const suggested = useFeeRate()
   const { pools } = usePools(0, 10, 'volume_30d_value', 'desc', { status: 'active' })
-  const { dispensers, isLoading } = useAssetDispensers(mode === 'buy' ? buying.name : '', 200)
-
   const busiest = pools.find((p) => p.asset_a === 'XCP' || p.asset_b === 'XCP')
-  const counter = busiest ? (busiest.asset_a === 'XCP' ? busiest.asset_b : busiest.asset_a) : ''
-  const busy = { name: counter, label: counter }
-  const { give, get } = chosen ?? { give: XCP, get: busy }
-  const base = order.base ?? busy
+  const busy = busiest ? (busiest.asset_a === 'XCP' ? busiest.asset_b : busiest.asset_a) : ''
+
+  /** Once the form is about something else, the row it started from no longer describes it. */
+  const change = (next: Partial<Setup>, about = true) => {
+    setSetup({ ...setup, way, ...next })
+    if (about) onClear()
+  }
+  const go = (to: Way) => {
+    if (to === way) return
+    // XCP is what the others are priced in, so swapping it or naming a price takes something else to trade.
+    change({ way: to, seller: null, ...(to !== 'btc' && token.name === 'XCP' ? { token: { name: busy, label: busy }, money: XCP } : {}) })
+  }
+  const turnTo = (to: Setup['side']) => {
+    if (to === side) return
+    setTurn(turn + 1)
+    change({ side: to, way, seller: null })
+  }
+  /** Puts an asset on one leg. XCP is always the money, whichever leg it was put on, and picking the other leg's asset swaps them round. */
+  const put = (leg: 'token' | 'money', name: string, longname: string | null) => {
+    const picked = { name, label: longname ?? name }
+    const [other, twin] = leg === 'token' ? [money, 'money' as const] : [token, 'token' as const]
+    const next = other.name === name ? { token: money, money: token } : { token, money, [leg]: picked, [twin]: other }
+    const turned = next.token.name === 'XCP' && next.money.name !== 'XCP'
+    const flip = (other.name === name) !== turned
+    change({ ...(turned ? { token: next.money, money: next.token } : next), side: flip && way === 'swap' ? (side === 'buy' ? 'sell' : 'buy') : side, seller: null })
+  }
 
   const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
   const units = inStock.filter((d) => Number(d.give_quantity_normalized) === 1)
   const pinned = seller ? inStock.find((d) => d.source === seller) : undefined
   // A chosen seller may sell in lots the ordinary list leaves out.
   const offered = pinned ? inStock : units.length > 0 ? units : inStock
-  /** Once the form is about something else, the row it started from no longer describes it. */
-  const moveOn = () => { setSeller(null); onClear() }
+  const [give, get] = side === 'buy' ? [money, token] : [token, money]
+  const pool = venues.find((p) => p.counter_asset === money.name)
+  const poolRow = pool && info && poolOffers(token.name, token.label, pool, info.divisible).find((r) => r.tone === (side === 'buy' ? 'sell' : 'buy'))
+  const poolPrice = poolRow?.paid && poolRow.amount ? poolRow.paid.amount / poolRow.amount : null
 
   return (
     <div className="min-w-0">
-      <div className="mb-3 flex items-center gap-1">
-        {([['swap', 'Swap'], ['buy', 'Buy with BTC'], ['limit', 'Limit']] as const).map(([id, label]) => (
+      <div className="mb-3 flex items-center gap-2">
+        <div role="group" aria-label="Side" className="flex flex-1 rounded-2xl bg-zinc-800/50 p-1">
+          {(['buy', 'sell'] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={side === s}
+              onClick={() => turnTo(s)}
+              className={`h-11 flex-1 rounded-xl text-[17px] font-semibold transition-colors ${side !== s ? 'text-zinc-400 hover:text-zinc-100' : s === 'buy' ? 'bg-zinc-700/70 text-green-400' : 'bg-zinc-700/70 text-red-400'}`}
+            >
+              {s === 'buy' ? 'Buy' : 'Sell'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mb-2 flex items-center gap-1">
+        {([['swap', 'Swap'], ['btc', side === 'buy' ? 'With BTC' : 'For BTC'], ['limit', 'Limit']] as const).map(([id, label]) => (
           <button
             key={id}
             type="button"
-            aria-pressed={mode === id}
-            onClick={() => { if (id !== mode) { setMode(id); moveOn() } }}
-            className={`h-10 rounded-full px-4 text-[15px] font-medium transition-colors ${
-              mode === id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
+            aria-pressed={way === id}
+            title={{ swap: 'Trade now at the going rate', btc: side === 'buy' ? 'Buy from a dispenser with bitcoin' : 'Open a dispenser that sells for bitcoin', limit: 'Name your price and wait for a taker' }[id]}
+            onClick={() => go(id)}
+            className={`h-10 rounded-full px-4 font-medium transition-colors ${way === id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-100'}`}
           >
             {label}
           </button>
         ))}
         <span className="ml-auto">
           <FormSettings>
-            {mode === 'swap' && (
+            {way === 'swap' && (
               <SlippageSetting
                 value={settings.customSlippage}
                 onChange={settings.setCustomSlippage}
@@ -104,33 +154,22 @@ function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the
               />
             )}
             <FeeRateSetting value={settings.feeRate} onChange={settings.setFeeRate} suggested={suggested} />
-            {mode !== 'buy' && <ExpirationSetting value={settings.expiration} onChange={settings.setExpiration} />}
+            {way !== 'btc' && <ExpirationSetting value={settings.expiration} onChange={settings.setExpiration} />}
           </FormSettings>
         </span>
       </div>
-      {mode === 'limit' && !pick && (
-        <div role="group" aria-label="Side" className="mb-2 flex rounded-full bg-zinc-900/60 p-1">
-          {(['buy', 'sell'] as const).map((side) => (
-            <button
-              key={side}
-              type="button"
-              aria-pressed={order.side === side}
-              onClick={() => setOrder({ ...order, side })}
-              className={`h-10 flex-1 rounded-full font-semibold transition-colors ${order.side === side ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              {side === 'buy' ? 'Buy' : 'Sell'}
-            </button>
-          ))}
-        </div>
-      )}
-      {mode === 'swap' && (
+      {way == null && <div aria-busy="true" className="h-[23rem]" />}
+      {way === 'swap' && (
         <SwapWidget
+          key={turn}
+          side={side}
           giveAsset={give.name}
           getAsset={get.name}
           giveLabel={give.label}
           getLabel={get.label}
-          onSelect={(leg, name, longname) => { setChosen({ give, get, [leg]: { name, label: longname ?? name } }); onClear() }}
-          onFlip={() => { setChosen({ give: get, get: give }); onClear() }}
+          onSelect={(leg, name, longname) => put((leg === 'give') === (side === 'buy') ? 'money' : 'token', name, longname)}
+          onFlip={() => change({ side: side === 'buy' ? 'sell' : 'buy' })}
+          onNamePrice={() => go('limit')}
           slippage={settings.slippage}
           slippageAuto={settings.slippageAuto}
           onAutoSlippage={settings.setAutoSlippage}
@@ -138,38 +177,42 @@ function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the
           expiration={settings.expiration}
         />
       )}
-      {mode === 'buy' && (
+      {way === 'btc' && (
         <DispenseWidget
-          key={pinned?.tx_hash ?? 'any'}
-          asset={buying.name}
-          assetLabel={buying.label}
-          onAssetChange={(name, longname) => { setBuying({ name, label: longname ?? name }); moveOn() }}
-          dispensers={offered}
+          key={`${side}:${pinned?.tx_hash ?? 'any'}`}
+          asset={token.name}
+          assetLabel={token.label}
+          onAssetChange={(name, longname) => change({ token: { name, label: longname ?? name }, seller: null })}
+          dispensers={side === 'buy' ? offered : units.length > 0 ? units : inStock}
           dispensersLoading={isLoading}
           showLadder={false}
           pinnedAddress={pinned ? seller : null}
           seedAmount={pinned && smallestBuy(pinned)}
-          mode="buy"
+          mode={side}
           feeRate={settings.feeRate}
           lotOnly={units.length === 0 && inStock.length > 0}
+          onNamePrice={() => go('limit')}
         />
       )}
-      {mode === 'limit' && (
+      {way === 'limit' && (
         <LimitWidget
-          asset={base.name}
-          assetLabel={base.label}
-          onAssetChange={(name, longname) => { setOrder({ ...order, base: { name, label: longname ?? name } }); onClear() }}
-          quoteAsset={order.quote.name}
-          quoteLabel={order.quote.label}
-          onQuoteChange={(name, longname) => { setOrder({ ...order, quote: { name, label: longname ?? name } }); onClear() }}
-          side={order.side}
+          // A price named for one asset must never carry over to another.
+          key={`${token.name}/${money.name}`}
+          asset={token.name}
+          assetLabel={token.label}
+          onAssetChange={(name, longname) => put('token', name, longname)}
+          quoteAsset={money.name}
+          quoteLabel={money.label}
+          onQuoteChange={(name, longname) => put('money', name, longname)}
+          side={side}
           expiration={settings.expiration}
           compact
-          seedPrice={plan?.kind === 'order' ? plan.price : undefined}
-          seedAmount={plan?.kind === 'order' ? plan.amount : undefined}
+          poolPrice={poolPrice}
+          seedPrice={plan?.kind === 'order' && plan.asset === token.name ? plan.price : undefined}
+          seedAmount={plan?.kind === 'order' && plan.asset === token.name ? plan.amount : undefined}
         />
       )}
-      {mode === 'limit' && pick?.waiting && plan?.kind === 'order' && (
+      {way === 'limit' && pick?.waiting && plan?.kind === 'order' && (
         <p className="mt-2 px-2 text-sm text-zinc-400">
           That offer is still waiting for a block. If it is taken or never arrives, your order stays open.
         </p>

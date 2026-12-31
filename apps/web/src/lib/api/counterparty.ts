@@ -19,8 +19,13 @@ export function orderMatchesUrl(market: string, limit: number = 50): string {
   return counterpartyUrl(`/orders/${reversedMarket}/matches?status=completed&verbose=true&limit=${limit}`)
 }
 
+/** Everything the chain records about an asset itself. */
+export function assetInfoUrl(asset: string): string {
+  return counterpartyUrl(`/assets/${encodeURIComponent(asset)}?verbose=true`)
+}
+
 export function holdersUrl(asset: string, limit: number = 30): string {
-  return counterpartyUrl(`/assets/${asset}/balances?limit=${limit}&sort=quantity:desc&verbose=true`)
+  return counterpartyUrl(`/assets/${encodeURIComponent(asset)}/balances?limit=${limit}&sort=quantity:desc&verbose=true`)
 }
 
 // Asset-specific

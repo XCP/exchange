@@ -8,6 +8,8 @@ export type TradePlan =
   | { kind: 'dispenser'; asset: string; label: string; address: string }
   /** Buy from whichever dispenser is cheapest. */
   | { kind: 'buy'; asset: string; label: string }
+  /** Open a dispenser, to sell for bitcoin. */
+  | { kind: 'vend'; asset: string; label: string }
   /** Trade a pair at the market. */
   | { kind: 'swap'; give: string; giveLabel: string; get: string; getLabel: string }
 

@@ -1,6 +1,8 @@
 'use client'
 
+import { Suspense } from 'react'
 import { DepthCard } from '@/components/home/depth-card'
+import { FromLink } from '@/components/home/from-link'
 import { HoldersCard } from '@/components/home/holders-card'
 import { Hero } from '@/components/home/hero'
 import { LiveActivity } from '@/components/home/live-table'
@@ -31,6 +33,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
   return (
     <main className="mx-auto max-w-7xl px-4 pb-24 sm:px-6">
       <HomeTradeProvider key={asset}>
+        <Suspense><FromLink asset={asset} label={label} /></Suspense>
         <Hero asset={{ name: asset, label }} />
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
           <LiveActivity

@@ -3,6 +3,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 
 import type { PairStats } from '@/lib/hooks/usePairStats'
 import type { DispenserStats } from '@/lib/hooks/useDispenserStats'
+import { assetInfoUrl, holdersUrl } from '@/lib/api/counterparty'
 import { discard } from '@/lib/net'
 
 /**
@@ -220,6 +221,25 @@ export async function assetExists(asset: string): Promise<'yes' | 'no' | 'unknow
   } catch {
     return 'unknown'
   }
+}
+
+/**
+ * The node's own words about an asset and its holders, to send with the page.
+ * As text: quantities too large for a JSON number have to reach the browser's
+ * own parser unread. Never waits long, since the page can ask again itself.
+ */
+export async function fetchAssetFacts(asset: string): Promise<{ info: string | null; holders: string | null }> {
+  const read = async (url: string) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2_500), next: { revalidate: 300 } })
+      if (!res.ok) return discard(res).then(() => null)
+      return await res.text()
+    } catch {
+      return null
+    }
+  }
+  const [info, holders] = await Promise.all([read(assetInfoUrl(asset)), read(holdersUrl(asset))])
+  return { info, holders }
 }
 
 export async function fetchAssetInfo(asset: string): Promise<AssetInfoResult | null> {

@@ -2,29 +2,30 @@
 
 import Image from 'next/image'
 import { useId, useState, type ReactNode } from 'react'
+import { splitZeros } from '@/lib/read-number'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
 /**
- * The shared grammar of the trading forms — one card, hairline-divided
- * sections, a big light numeral per section with its asset on the right.
+ * The shared grammar of the trading forms — a tile per
+ * decision, with a big light numeral with its asset on the right.
  *
  * Every piece here exists because all three surfaces (swap, limit,
  * dispense) draw the same shapes; keeping them in one file is what stops
  * the three pages from drifting into three slightly different forms.
  */
 
-/** The card every form lives in. Reads as a surface lifted off the page. */
+/** A form: its tiles, one under the other. The surface behind them belongs to the page. */
 export function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-3xl bg-zinc-900 ${className}`}>
+    <div className={`space-y-1.5 ${className}`}>
       {children}
     </div>
   )
 }
 
-/** One hairline-separated block inside a Panel. */
-export function PanelSection({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`border-b border-zinc-950 px-6 py-5 last:border-b-0 ${className}`}>{children}</div>
+/** One tile of a form, or, `bare`, the messages and button at its foot. */
+export function PanelSection({ children, className = '', bare }: { children: ReactNode; className?: string; bare?: boolean }) {
+  return <div className={`${bare ? 'pt-1.5' : 'rounded-2xl bg-zinc-800/50 px-5 py-4'} ${className}`}>{children}</div>
 }
 
 /**
@@ -65,17 +66,19 @@ export function AmountField({
 }) {
   const id = useId()
   // An eight-decimal amount is wider than a phone at full size, and a cut-off price is worse than a smaller one.
-  const size = (value || placeholder || '').length > 7 ? 'text-[1.875rem] sm:text-[2.75rem]' : 'text-[2.75rem]'
+  const size = (value || placeholder || '').length > 7 ? 'text-[1.75rem] sm:text-[2.25rem]' : 'text-[2.25rem]'
+  // Padding zeros step back here as they do in every list.
+  const [before, digits, after] = splitZeros(value)
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-[15px] text-zinc-400">{label}</label>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <label htmlFor={id} className="text-zinc-400">{label}</label>
         {meta}
       </div>
       <div className="flex items-center gap-3">
         {readOnly ? (
           <span
-            className={`min-w-0 flex-1 truncate ${size} font-medium leading-[3.4375rem] tracking-[-0.03em] tabular-nums ${
+            className={`min-w-0 flex-1 truncate ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums ${
               value && value !== '0' ? 'text-zinc-100' : 'text-zinc-600'
             }`}
             style={{
@@ -85,7 +88,7 @@ export function AmountField({
               transition: dim ? 'none' : 'opacity 250ms ease-in-out',
             }}
           >
-            {value || placeholder}
+            {value ? <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}</> : placeholder}
           </span>
         ) : (
           <input
@@ -111,12 +114,12 @@ export function AmountField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-error` : undefined}
             placeholder={placeholder}
-            className={`min-w-0 flex-1 bg-transparent ${size} font-medium leading-[3.4375rem] tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none`}
+            className={`min-w-0 flex-1 bg-transparent ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none`}
           />
         )}
         <div className="shrink-0">{chip}</div>
       </div>
-      {sub && <div className="mt-1.5 text-xs text-zinc-500">{sub}</div>}
+      {sub != null && <div className="min-h-5 text-sm tabular-nums text-zinc-400">{sub}</div>}
       {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-amber-400">{error}</p>}
     </div>
   )
@@ -159,7 +162,7 @@ export function AssetChip({
     ) : (
       <span
         aria-hidden
-        className="flex size-5 items-center justify-center rounded-full bg-zinc-700 text-[9px] font-bold text-zinc-400"
+        className="flex size-5 items-center justify-center rounded-full bg-zinc-700 text-[9px] font-bold text-zinc-300"
       >
         {(label ?? asset ?? '?').slice(0, 2).toUpperCase()}
       </span>
@@ -174,10 +177,10 @@ export function AssetChip({
   )
 
   const className =
-    'flex items-center gap-1.5 rounded-full bg-zinc-800 py-2 pl-2 pr-3.5 text-[15px] font-semibold text-zinc-100'
+    'flex items-center gap-1.5 rounded-full bg-zinc-700/70 py-2 pl-2 pr-3.5 text-[15px] font-semibold text-zinc-100'
 
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${className} transition-colors hover:bg-zinc-700`}>
+    <button type="button" onClick={onClick} className={`${className} transition-colors hover:bg-zinc-600/70`}>
       {inner}
     </button>
   ) : (
@@ -205,7 +208,7 @@ export function SelectAssetChip({
     <button
       type="button"
       onClick={onClick}
-      className="flex shrink-0 items-center gap-1 rounded-full bg-green-500 py-2 pl-3.5 pr-3 text-sm font-semibold text-zinc-950 transition-colors hover:bg-green-400"
+      className="flex shrink-0 items-center gap-1 rounded-full bg-zinc-100 py-2 pl-3.5 pr-3 text-[15px] font-semibold text-zinc-950 transition-colors hover:bg-white"
     >
       <span>{label}</span>
       <span className="text-zinc-950/50">▾</span>
@@ -235,7 +238,7 @@ export function FlipButton({ onClick }: { onClick: () => void }) {
           onClick()
         }}
         aria-label="Flip direction"
-        className="flex size-11 items-center justify-center rounded-full border-4 border-zinc-950 bg-zinc-800 text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 active:scale-95"
+        className="flex size-11 items-center justify-center rounded-full border-4 border-[#121215] bg-zinc-800 text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 active:scale-95"
       >
         <span
           className="inline-flex transition-transform duration-300"
@@ -266,7 +269,8 @@ export function CTA({
    * asset chip. Two saturated greens would give a visitor two answers to
    * "what do I do here", and only one of them is right.
    */
-  tone?: 'primary' | 'sell' | 'muted'
+  /** 'plain' is for steps that are neither buying nor selling, connecting first among them. */
+  tone?: 'primary' | 'sell' | 'muted' | 'plain'
 }) {
   return (
     <button
@@ -277,7 +281,9 @@ export function CTA({
         tone === 'sell'
           ? 'bg-red-500 text-white hover:bg-red-400 disabled:hover:bg-red-500'
           : tone === 'muted'
-            ? 'bg-green-500/15 text-green-400 hover:bg-green-500/25 disabled:hover:bg-green-500/15'
+            ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 disabled:hover:bg-zinc-800'
+          : tone === 'plain'
+            ? 'bg-zinc-100 text-zinc-950 hover:bg-white disabled:hover:bg-zinc-100'
             : 'bg-green-500 text-zinc-950 hover:bg-green-400 disabled:hover:bg-green-500'
       }`}
     >
@@ -300,10 +306,8 @@ export function MiniChip({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md border px-1.5 py-0.5 text-[11px] transition-colors ${
-        active
-          ? 'border-green-500/40 bg-green-500/10 text-green-400'
-          : 'border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+      className={`h-7 rounded-full px-2.5 text-sm font-medium transition-colors ${
+        active ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-700/60 text-zinc-300 hover:bg-zinc-600/70 hover:text-zinc-50'
       }`}
     >
       {children}

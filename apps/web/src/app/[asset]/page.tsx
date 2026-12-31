@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { assetExists, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetchPool } from '@/lib/api/server'
+import { assetExists, fetchAssetFacts, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetchPool } from '@/lib/api/server'
 import { buildPoolMetadata } from '@/lib/metadata'
 import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
+import { AssetFacts } from '@/components/asset-facts'
 import { AssetHome } from '@/components/home/asset-home'
 
 interface Props {
@@ -73,6 +74,10 @@ export default async function Page({ params }: Props) {
   // Both are pages about an asset; only one of them is useful about this one.
   const pool = await loadPool(upper)
   if (pool) return <PoolDetailPage lpAsset={upper} />
-  if ((await assetExists(asset)) === 'no') notFound()
-  return <AssetHome asset={decodeURIComponent(asset)} />
+  const name = decodeURIComponent(asset)
+  // What the page itself will ask for: a subasset's own name as typed, anything else in capitals.
+  const key = name.includes('.') ? name : upper
+  const [exists, facts] = await Promise.all([assetExists(asset), fetchAssetFacts(key)])
+  if (exists === 'no') notFound()
+  return <AssetFacts asset={key} {...facts}><AssetHome asset={name} /></AssetFacts>
 }

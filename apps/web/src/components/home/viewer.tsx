@@ -82,8 +82,8 @@ function Origin({ asset }: { asset: string }) {
 
 /** What a collector asks first: how rare, how widely held, how old, and what the last one went for. */
 function Stats({ asset, deal }: { asset: string; deal: Deal | null }) {
-  const { info } = useAssetInfo(asset)
-  const { total: holders } = useHolders(asset)
+  const { info, isLoading: infoLoading } = useAssetInfo(asset)
+  const { total: holders, isLoading: holdersLoading } = useHolders(asset)
   const { trades, isLoading } = useAssetTrades(asset, 'all', 200)
   const { quantity, price, money } = useDisplayPreferences()
   const rateThen = useRateThen()
@@ -95,9 +95,9 @@ function Stats({ asset, deal }: { asset: string; deal: Deal | null }) {
   const since = info?.first_issuance_block_time
   return (
     <dl className="mt-4 grid grid-cols-[auto_auto_1fr] gap-x-7 gap-y-3 tabular-nums">
-      <Stat name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info && quantity(info.supply_normalized)}</Stat>
-      <Stat name="Holders">{holders > 0 && quantity(holders)}</Stat>
-      <Stat name="Issued">{since && new Date(since * 1000).getUTCFullYear()}</Stat>
+      <Stat name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info ? quantity(info.supply_normalized) : !infoLoading && '–'}</Stat>
+      <Stat name="Holders">{holders > 0 ? quantity(holders) : !holdersLoading && '–'}</Stat>
+      <Stat name="Issued">{since ? new Date(since * 1000).getUTCFullYear() : !infoLoading && '–'}</Stat>
       {/* Only trades made on the chain are known here; cards also change hands on Emblem, Telegram and so on. */}
       <Stat name={deal?.price ? <Waiting>Selling now, {age(deal.since, now)}</Waiting> : last && now > 0 ? `Last DEX sale, ${age(last.block_time, now)} ago` : 'Last DEX sale'} wide>
         {sold ? <><Digits>{sold.number}</Digits> <span className="text-base font-medium text-zinc-400">{sold.unit}{rate ? `, ${money(last.price * rate, true)} then` : ''}</span></> : !isLoading && 'None yet'}
@@ -121,7 +121,7 @@ function Name({ label, page }: { label: string; page?: boolean }) {
 }
 
 /** The list each kind of offer is found in. A pool has a line among the orders. */
-const TAB = { order: 'Orders', dispenser: 'Dispensers', buy: 'Dispensers', swap: 'Orders' } as const
+const TAB = { order: 'Orders', dispenser: 'Dispensers', buy: 'Dispensers', vend: 'Dispensers', swap: 'Orders' } as const
 
 const VERB = { Buy: 'text-green-400', Sell: 'text-red-400' } as const
 
