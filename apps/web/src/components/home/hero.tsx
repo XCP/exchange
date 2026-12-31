@@ -68,8 +68,8 @@ function Welcome() {
         </h1>
         <Tagline />
         <div className="mt-8 flex gap-x-10">
-          <Ticker asset="XCP" usd={xcpUsd} change={xcpToday} />
           <Ticker asset="BTC" usd={btcUsd} change={sinceYesterday(btcUsd, month.map((r) => r.btc))} />
+          <Ticker asset="XCP" usd={xcpUsd} change={xcpToday} />
         </div>
       </div>
       <Month values={month.map((r) => r.xcp)} up={(xcpToday ?? 0) >= 0.05} />

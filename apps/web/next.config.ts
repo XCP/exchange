@@ -42,6 +42,7 @@ const nextConfig: NextConfig = {
       // Pages few people opened, now part of the ones they do. Temporary, so a
       // browser does not hold on to them if one is brought back.
       { source: '/explore/assets', destination: '/', permanent: false },
+      { source: '/explore/markets', destination: '/', permanent: false },
       { source: '/stats', destination: '/', permanent: false },
       { source: '/deals', destination: '/explore/dispensers', permanent: false },
       { source: '/mempool', destination: '/#mempool', permanent: false },
