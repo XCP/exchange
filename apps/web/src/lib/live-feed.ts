@@ -35,7 +35,7 @@ const VERB: Record<string, string> = {
   match: 'Match',
 }
 
-/** Trades lead: they are what a trading site's reader is watching for. */
+/** Each trade is its own event; everything else folds when repeated. */
 const TRADES = new Set(['order', 'match', 'dispense', 'dispenser'])
 
 const MONEY = new Set(['XCP', 'BTC'])
@@ -76,23 +76,22 @@ function fromEntry(e: MempoolEntry): FeedRow {
   }
 }
 
-/** Pending transactions as feed rows: repeats folded together, trades first, newest first. */
+/** Pending transactions as feed rows: repeats folded together, newest first. */
 export function mempoolRows(entries: MempoolEntry[]): FeedRow[] {
-  const folded = new Map<string, FeedRow & { trade: boolean }>()
+  const folded = new Map<string, FeedRow>()
   for (const entry of entries) {
     const row = fromEntry(entry)
     const trade = TRADES.has(entry.kind)
     const key = trade ? row.key : `${entry.kind}:${row.source}:${row.asset}`
     const seen = folded.get(key)
     if (!seen) {
-      folded.set(key, { ...row, key, trade })
+      folded.set(key, { ...row, key })
       continue
     }
     seen.count += 1
     seen.amount = seen.amount == null || row.amount == null ? null : seen.amount + row.amount
     if ((row.timestamp ?? 0) > (seen.timestamp ?? 0)) seen.timestamp = row.timestamp
   }
-  return [...folded.values()].sort(
-    (a, b) => Number(b.trade) - Number(a.trade) || (b.timestamp ?? 0) - (a.timestamp ?? 0),
-  )
+  return [...folded.values()]
+    .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
 }
