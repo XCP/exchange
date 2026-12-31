@@ -25,7 +25,7 @@ export function HomePage() {
         </div>
         <HomeTrade />
       </div>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <LiveActivity />
         <SellWall />
       </div>

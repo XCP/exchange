@@ -61,7 +61,7 @@ export function SellWall() {
             <span className="text-lg text-zinc-400">{money(btcUsd == null ? null : best.price * btcUsd, true)}</span>
           </p>
           <p className="mt-2 px-2 text-zinc-400">
-            <b className="font-semibold text-zinc-100">{usd(level.clears)}</b> buys all {quantity(level.upTo)} {asset}
+            <b className="font-semibold text-zinc-100">{usd(level.clears)}</b> buys {quantity(level.upTo)} {asset}
           </p>
           <Depth levels={levels} pointed={pointed} average={level.clears / level.upTo} onPoint={setPointed} />
           <div aria-hidden className="mt-4 flex h-8 items-center px-2 text-sm text-zinc-500">
