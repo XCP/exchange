@@ -1,5 +1,5 @@
 import type { MempoolEntry } from '@/lib/hooks/useMempool'
-import { repeatTrade, type TradePlan } from '@/lib/trade-plan'
+import { repeatTrade, takeOrder, type TradePlan } from '@/lib/trade-plan'
 
 /**
  * One line in the live feed: what happened, to which asset, in words.
@@ -23,6 +23,8 @@ export interface FeedRow {
   offer: boolean
   /** Where it stands, in a word or two. */
   state?: string
+  /** For an order waiting for a block, the other side of it, for when nobody else looks set to take it first. */
+  take?: TradePlan
   /** Where the row leads, when that is not the asset's own page. */
   href?: string
   /** What picking the row sets the form up to do, when there is something to do. */
@@ -56,9 +58,10 @@ function fromEntry(e: MempoolEntry): FeedRow {
       label: asset,
       amount,
       paid: paidAmount == null ? null : { amount: paidAmount, asset: quote },
-      // Never the other side of it: most orders still waiting are about to fill against
-      // one already on the book, and would be gone before an answer to them arrived.
+      // Not the other side of it by default: many orders still waiting are about to fill
+      // against one already on the book, and would be gone before an answer to them arrived.
       trade: repeatTrade({ side, asset, quote }),
+      take: e.kind === 'order' && amount != null && paidAmount != null ? takeOrder({ side, asset, quote, amount, total: paidAmount }) : undefined,
     }
   }
   const asset = e.asset ?? e.give_asset ?? ''

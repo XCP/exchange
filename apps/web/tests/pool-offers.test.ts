@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bestOffers } from '@/lib/best-offers'
-import { poolOffers } from '@/lib/pool-offers'
+import { poolLadder, poolOffers } from '@/lib/pool-offers'
 
 const each = (r: { amount: number | null; paid: { amount: number } | null }) => r.paid!.amount / r.amount!
 
@@ -26,5 +26,24 @@ describe('poolOffers', () => {
   })
   it('has nothing to offer when empty', () => {
     expect(poolOffers('CARD', 'CARD', { asset_reserve: 0, counter_reserve: 5 }, true)).toEqual([])
+  })
+})
+
+describe('poolLadder', () => {
+  const pool = { asset_reserve: 1_000_000, counter_reserve: 1000 }
+  it('runs from dearest to cheapest, each rung worth its price or better', () => {
+    const rows = poolLadder('CARD', 'CARD', pool, true)
+    expect(rows.map((r) => r.tone)).toEqual(['sell', 'sell', 'buy', 'buy'])
+    const prices = rows.map(each)
+    expect([...prices].sort((a, b) => b - a)).toEqual(prices)
+    // Buying both rungs through the pool's own arithmetic costs no more than they say.
+    const [far, near] = rows
+    const bought = far.amount! + near.amount!
+    const cost = (1000 * bought) / ((1_000_000 - bought) * 0.995)
+    expect(cost).toBeLessThan(far.paid!.amount + near.paid!.amount)
+    expect(cost).toBeGreaterThan((far.paid!.amount + near.paid!.amount) * 0.97)
+  })
+  it('leaves out rungs too small for a whole unit', () => {
+    expect(poolLadder('CARD', 'CARD', { asset_reserve: 30, counter_reserve: 1000 }, false)).toEqual([])
   })
 })

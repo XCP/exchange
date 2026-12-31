@@ -169,6 +169,11 @@ function TradeCard({ asset, pick, onClear }: { /** The page's own asset, for the
           seedAmount={plan?.kind === 'order' ? plan.amount : undefined}
         />
       )}
+      {mode === 'limit' && pick?.waiting && plan?.kind === 'order' && (
+        <p className="mt-2 px-2 text-sm text-zinc-400">
+          That offer is still waiting for a block. If it is taken or never arrives, your order stays open.
+        </p>
+      )}
     </div>
   )
 }

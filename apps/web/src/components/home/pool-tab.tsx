@@ -11,8 +11,8 @@ import { repeatTrade } from '@/lib/trade-plan'
 import { poolFeeLabel } from '@/utils/pool-fee'
 
 /** Trades through a pool, and what people have put in and taken out, newest first. */
-export function usePoolRows(asset: string, venue: PoolVenue, limit: number): { rows: FeedRow[]; isLoading: boolean } {
-  const { matches, deposits, withdrawals, isLoading } = usePool(venue.lp_asset, 50)
+export function usePoolRows(asset: string, venue: PoolVenue): { rows: FeedRow[]; isLoading: boolean } {
+  const { matches, deposits, withdrawals, isLoading } = usePool(venue.lp_asset, 100)
   const other = venue.counter_asset
   const rows = useMemo(() => {
     const base = (t: { tx_hash: string; block_time: number; source: string }, kind: string) => ({
@@ -31,14 +31,14 @@ export function usePoolRows(asset: string, venue: PoolVenue, limit: number): { r
       }),
       ...deposits.map((d): FeedRow => ({ ...base(d, 'deposit'), verb: 'Add', tone: 'plain', state: 'Added', amount: moved(d), paid: null })),
       ...withdrawals.map((w): FeedRow => ({ ...base(w, 'withdrawal'), verb: 'Remove', tone: 'plain', state: 'Removed', amount: moved(w), paid: null })),
-    ].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)).slice(0, limit)
-  }, [matches, deposits, withdrawals, asset, other, limit])
+    ].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+  }, [matches, deposits, withdrawals, asset, other])
   return { rows, isLoading }
 }
 
 /** What the pool holds, what it charges, and what that has earned the people who fill it. */
 export function PoolFacts({ asset, venue }: { asset: string; venue: PoolVenue }) {
-  const { pool } = usePool(venue.lp_asset, 50)
+  const { pool } = usePool(venue.lp_asset, 100)
   const { quantity, money } = useDisplayPreferences()
   const usdPer = useUsdPer()
   const other = venue.counter_asset

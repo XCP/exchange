@@ -5,7 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { AssetArt, Digits } from '@/components/home/live-table'
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
-import { same, useOffers, type Offer } from '@/components/home/use-offers'
+import { useOffers, type Offer } from '@/components/home/use-offers'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useCard } from '@/lib/hooks/useCard'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
@@ -15,7 +15,6 @@ import { useHolders } from '@/lib/hooks/useHolders'
 import { useNow } from '@/lib/hooks/useNow'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
-import { isPool } from '@/lib/pool-offers'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
 /** The asset a pick is about: whichever side of it is not the money. */
@@ -119,27 +118,22 @@ const VERB = { Buy: 'text-green-400', Sell: 'text-red-400' } as const
 /** Choosing one sets the form up beside it, and the chosen one stays lit. */
 function OfferList({ asset, label, pick, page, className }: ViewerProps & { className: string }) {
   const trade = useHomeTrade()
-  const opened = trade?.opened ?? null
-  const { offers, loading } = useOffers(asset, label, pick, opened)
-  // A trade that happened, or an order not in a block yet, is why this is open but nothing to take.
-  const seen = opened?.price && opened.plan.kind !== 'order' && opened.plan.kind !== 'dispenser' && !(isPool(opened) && offers.some((o) => same(o.pick, opened))) ? opened : null
+  const { offers, loading } = useOffers(asset, label, pick)
   // On the asset's own page the offer is somewhere in the lists below; the homepage's lists are about everything.
-  const take = (p: Pick) => { if (!same(p, pick)) trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p) }
-  const line = seen?.price && <p className="pb-1 text-sm tabular-nums text-zinc-400">{seen.summary} <span className="whitespace-nowrap text-zinc-200"><Digits>{seen.price.number}</Digits> {seen.price.unit}</span></p>
+  const take = (p: Pick) => trade?.use(page ? { ...p, tab: TAB[p.plan.kind] } : p)
   if (offers.length === 0) {
     return (
-      <div className={`min-h-16 ${className}`}>
-        {line}
-        <p className="text-zinc-400">{loading ? 'Finding offers…' : seen?.waiting ? 'Nothing else is open yet. Check back once it is in a block.' : 'Nothing is open right now. Set your own price under Limit.'}</p>
-      </div>
+      <p className={`min-h-16 text-zinc-400 ${className}`}>
+        {loading ? 'Finding offers…' : trade?.opened?.waiting && trade.opened.price
+          ? <>{trade.opened.summary} <span className="whitespace-nowrap text-zinc-200">{trade.opened.price.number} {trade.opened.price.unit}</span>. Nothing else is open yet.</>
+          : 'Nothing is open right now. Set your own price under Limit.'}
+      </p>
     )
   }
   return (
     <ul className={`grid gap-1.5 ${className}`}>
-      {line && <li>{line}</li>}
       {offers.map((o) => (
-        // On a phone the form is what a pick is for, so only the picked one stands above it.
-        <li key={o.key} className={pick && !page && !o.chosen && offers.some((x) => x.chosen) ? 'hidden sm:block' : ''}>
+        <li key={o.verb}>
           <button
             type="button"
             aria-pressed={o.chosen}
@@ -152,11 +146,6 @@ function OfferList({ asset, label, pick, page, className }: ViewerProps & { clas
             </span>
             {o.price && <Price offer={o.price} />}
           </button>
-          {o.better && (
-            <button type="button" onClick={() => o.better && take(o.better.pick)} className={`block min-h-8 w-full rounded-lg px-4 text-left text-sm font-medium tabular-nums underline-offset-4 hover:underline ${same(o.better.pick, pick) ? 'text-zinc-400' : 'text-amber-300'}`}>
-              {same(o.better.pick, pick) ? 'Using the better price,' : o.verb === 'Buy' ? 'Cheaper elsewhere,' : 'Someone pays more,'} {o.better.price.number} {o.better.price.unit}
-            </button>
-          )}
         </li>
       ))}
     </ul>
