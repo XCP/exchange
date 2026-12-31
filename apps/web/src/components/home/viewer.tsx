@@ -323,7 +323,9 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
   const [playing, setPlaying] = useState(false)
   const large = useRef<HTMLDialogElement>(null)
   const whole = `${XCP_IMG_BASE}/full/${asset}`
-  const src = film ? `${whole}?image=1` : whole
+  const still = `${whole}?image=1`
+  // The CDN's own smaller copy, moving pictures included. The original waits for the larger view.
+  const src = film ? still : `${XCP_IMG_BASE}/card/${asset}`
   const frame = `relative flex items-center justify-center ${className}`
   if (asset === 'BTC') return <div className={frame}><AssetArt asset={asset} className="size-32 rounded-3xl sm:size-48" size={192} /></div>
   if (broken) return <div className={frame}><span aria-hidden className="flex size-32 items-center justify-center rounded-3xl bg-zinc-800 text-5xl font-semibold tracking-[-0.03em] text-zinc-500 sm:size-48 sm:text-7xl">{label.slice(0, 2)}</span></div>
@@ -345,8 +347,8 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
         )}
       </button>
       <dialog ref={large} aria-label={label} onClick={() => large.current?.close()} onClose={() => setPlaying(false)} className="m-auto h-[92dvh] w-[92vw] cursor-zoom-out bg-transparent outline-none backdrop:bg-black/85">
-        {film ? playing && <video src={whole} poster={src} controls autoPlay loop playsInline onClick={(e) => e.stopPropagation()} className="size-full object-contain" />
-          : <Image src={src} alt={label} fill unoptimized sizes="92vw" loading="lazy" className="object-contain" />}
+        {film ? playing && <video src={whole} poster={still} controls autoPlay loop playsInline onClick={(e) => e.stopPropagation()} className="size-full object-contain" />
+          : <Image src={whole} alt={label} fill unoptimized sizes="92vw" loading="lazy" className="object-contain" />}
       </dialog>
     </>
   )
