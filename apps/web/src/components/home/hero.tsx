@@ -6,6 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { HomeTrade } from '@/components/home/home-trade'
 import { AssetArt, Change, Digits } from '@/components/home/live-table'
+import { Tagline } from '@/components/home/tagline'
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useTradingMempool } from '@/lib/hooks/useMempool'
@@ -62,7 +63,7 @@ function Welcome() {
         <h1 className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] text-zinc-50 sm:text-[5.25rem]">
           <span className="block">Trade XCP</span> <span className="block text-zinc-400">on Bitcoin</span>
         </h1>
-        <p className="mt-6 text-lg text-zinc-400">The Yahoo Finance of Counterparty&apos;s protocol.</p>
+        <Tagline />
         <div className="mt-8 flex gap-x-10">
           <Ticker asset="XCP" usd={xcpUsd} change={xcpToday} />
           <Ticker asset="BTC" usd={btcUsd} change={sinceYesterday(btcUsd, month.map((r) => r.btc))} />
