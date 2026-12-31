@@ -703,7 +703,7 @@ function Feed({ title, rows, loading, room = 6, empty, action, amount = 'Amount'
           const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
           const rate = !r.paid ? null : rateThen ? rateThen(r.timestamp, r.paid.asset) : usdPer[r.paid.asset]
           const counted = worth === 'each' ? each : r.paid?.amount
-          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : r.paid && rate !== undefined ? MISSING : null
+          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : r.paid ? MISSING : null
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
