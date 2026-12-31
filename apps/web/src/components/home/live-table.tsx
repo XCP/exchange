@@ -275,7 +275,7 @@ export function PoolTape({ asset, lpAsset, against }: { asset: string; lpAsset: 
 function useMatchRows() {
   const { matches, isLoading } = useMatches(useContext(Extra) ? MOST_ROWS : 40)
   const rows = useMemo(() => matches.map((m): FeedRow => ({
-    key: m.key, kind: 'match', txHash: m.txHash, pending: false, offer: false, state: 'Filled', source: m.taker, timestamp: m.time,
+    key: m.key, kind: 'match', txHash: m.txHash, pending: false, offer: false, state: 'Completed', source: m.taker, timestamp: m.time,
     verb: m.side === 'buy' ? 'Buy' : 'Sell', tone: m.side,
     asset: m.base, label: m.baseLabel, amount: m.amount, paid: { amount: m.total, asset: m.quote },
     trade: repeatTrade({ side: m.side, asset: m.base, label: m.baseLabel, quote: m.quoteAsset, quoteLabel: m.quote }),
@@ -295,7 +295,7 @@ function AssetMatches({ asset }: { asset: string }) {
   const past = useHistory<AssetTrade>(path, 'trades')
   const { trades: total } = useAssetSummary(asset)
   const toRows = (trades: AssetTrade[]) => trades.map((t): FeedRow => ({
-    key: `trade:${t.kind}:${t.id}`, kind: 'match', txHash: t.tx_hash, pending: false, offer: false, state: 'Filled', source: t.counterparty, timestamp: t.block_time,
+    key: `trade:${t.kind}:${t.id}`, kind: 'match', txHash: t.tx_hash, pending: false, offer: false, state: 'Completed', source: t.counterparty, timestamp: t.block_time,
     verb: t.side === 'buy' ? 'Buy' : 'Sell', tone: t.side,
     asset, label: asset, amount: t.amount, paid: { amount: t.price * t.amount, asset: t.quote_asset },
     trade: repeatTrade({ side: t.side, asset, quote: t.quote_asset }),

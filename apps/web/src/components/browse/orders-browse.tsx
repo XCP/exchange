@@ -10,14 +10,18 @@ import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import { useLatestBlock } from '@/lib/hooks/useNetworkInfo'
 import { openOrders, pastOrders } from '@/lib/open-offers'
 
-const TABS = [{ id: 'open', label: 'Open' }, { id: 'filled', label: 'Filled' }, { id: 'matches', label: 'Matches' }, { id: 'cancelled', label: 'Cancelled' }, { id: 'expired', label: 'Expired' }]
+const TABS = [{ id: 'open', label: 'Open' }, { id: 'matches', label: 'Matches' }, { id: 'cancelled', label: 'Cancelled' }, { id: 'expired', label: 'Expired' }]
+/** Filled orders told the same story as matches with less in it, so links to them land there. */
+const WAS: Record<string, string> = { filled: 'matches' }
 const SIDES = [['', 'All'], ['sell', 'Selling'], ['buy', 'Buying']] as const
 const SORTS = [['', 'Newest'], ['ending', 'Ending soon']] as const
 
 /** Every order there is, open or over, in any currency. */
 export function OrdersBrowse() {
   const [query, set] = useAddressQuery()
-  const tab = TABS.some((t) => t.id === query.get('tab')) ? query.get('tab')! : 'open'
+  const asked = query.get('tab') ?? ''
+  const wanted = WAS[asked] ?? asked
+  const tab = TABS.some((t) => t.id === wanted) ? wanted : 'open'
   const collection = query.get('v')
   const side = query.get('side') === 'buy' ? 'buy' : query.get('side') === 'sell' ? 'sell' : ''
   const sort = query.get('sort') === 'ending' ? 'ending' : ''

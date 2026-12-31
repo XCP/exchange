@@ -25,7 +25,7 @@ export function usePoolRows(asset: string, venue: Pick<PoolVenue, 'lp_asset' | '
         const sold = m.forward_asset !== asset
         const [amount, total] = sold ? [m.backward_quantity, m.forward_quantity] : [m.forward_quantity, m.backward_quantity]
         return {
-          ...base(m, 'match'), kind: 'match', verb: sold ? 'Sell' : 'Buy', tone: sold ? 'sell' : 'buy', state: 'Filled', amount, paid: { amount: total, asset: other },
+          ...base(m, 'match'), kind: 'match', verb: sold ? 'Sell' : 'Buy', tone: sold ? 'sell' : 'buy', state: 'Completed', amount, paid: { amount: total, asset: other },
           trade: repeatTrade({ side: sold ? 'sell' : 'buy', asset, quote: other }),
         }
       }),
