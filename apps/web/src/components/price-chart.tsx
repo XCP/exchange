@@ -264,7 +264,7 @@ export function PriceChart({
           {hover.cluster.events.map((e) => (
             <div key={e.day} className="text-sm leading-snug text-zinc-100">
               {e.label}
-              <span className="ml-1.5 text-zinc-400">{e.day}</span>
+              <span className="ml-1.5 text-zinc-400">{e.when ?? e.day}</span>
             </div>
           ))}
         </div>

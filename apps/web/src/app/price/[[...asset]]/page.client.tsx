@@ -61,14 +61,10 @@ export default function PriceClient({ initial }: { initial: Coin }) {
   const [coin, setCoin] = useState<Coin>(initial)
   const [window_, setWindow] = useState<(typeof WINDOWS)[number]['label']>('1M')
   /**
-   * Milestone dots, off until asked for.
-   *
-   * Unexplained marks on a price line read as a defect — the first question is
-   * "what are these?" rather than "what happened here?". Behind a button they
-   * arrive already answered, which also means their styling has to carry much
-   * less: a dot you switched on does not need to justify itself.
+   * Milestone dots, on from the start: behind a button nobody found them. The
+   * list under the chart says what each one is.
    */
-  const [annotations, setAnnotations] = useState(false)
+  const [annotations, setAnnotations] = useState(true)
   const height = useBlockHeight()
 
   const spec = WINDOWS.find((w) => w.label === window_) ?? WINDOWS[0]
@@ -232,7 +228,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
           <dl className={`mt-3 ${PANEL}`}>
             {[...chartEvents].sort((a, b) => a.day.localeCompare(b.day)).map((e) => (
               <div key={e.day} className="flex flex-wrap items-baseline gap-x-4 px-2 py-2">
-                <dt className="w-28 shrink-0 tabular-nums text-zinc-500">{e.day}</dt>
+                <dt className="w-28 shrink-0 tabular-nums text-zinc-500">{e.when ?? e.day}</dt>
                 <dd className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
                   <span className="text-zinc-100">{e.label}</span>
                   {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 truncate text-zinc-400 underline-offset-4 hover:text-zinc-100 hover:underline">{e.note}</a> : <span className="min-w-0 truncate text-zinc-500">{e.note}</span>}
