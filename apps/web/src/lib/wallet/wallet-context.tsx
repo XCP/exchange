@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import {
   type ProofStatus,
   type WalletReadyState,
@@ -29,7 +29,6 @@ const STATUS: Record<WalletReadyState, XcpWalletStatus> = {
 // The wallet funnel: every trade is behind a signature, and the number that matters is who tried and could not.
 const events = {
   onMissing: () => trackWallet('missing'),
-  onConnected: (address: string) => trackWallet('connected', address),
   onRejected: () => trackWallet('rejected'),
 }
 
@@ -40,7 +39,24 @@ const wallets = discoverWallets(
 )
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  return <SdkWalletProvider wallets={wallets} events={events}>{children}</SdkWalletProvider>
+  return (
+    <SdkWalletProvider wallets={wallets} events={events}>
+      <ConnectedVisitor />
+      {children}
+    </SdkWalletProvider>
+  )
+}
+
+/**
+ * Counts a visitor with a connected wallet, once per session and address. The SDK's `onConnected` only
+ * fires for a click on Connect, so a returning visitor whose grant was restored would never be counted.
+ */
+function ConnectedVisitor() {
+  const { address, status } = useWallet()
+  useEffect(() => {
+    if (address && status === 'connected') trackWallet('connected', address)
+  }, [address, status])
+  return null
 }
 
 export function useWallet() {
