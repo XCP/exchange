@@ -2,10 +2,6 @@ import type { MempoolEntry } from '@/lib/hooks/useMempool'
 
 /**
  * One line in the live feed: what happened, to which asset, in words.
- *
- * `count` is above one when the same address did the same thing to the same
- * asset several times. A batch of twenty burns is one event to a reader, and
- * listing it twenty times pushes every trade off the screen.
  */
 export interface FeedRow {
   key: string
@@ -21,26 +17,12 @@ export interface FeedRow {
   source: string | null
   timestamp: number | null
   txHash: string
-  count: number
   pending: boolean
   /** Where an order stands, in a word. */
   state?: string
   /** Where the row leads, when that is not the asset's own page. */
   href?: string
 }
-
-const VERB: Record<string, string> = {
-  dispense: 'Buy',
-  dispenser: 'Dispenser',
-  send: 'Send',
-  issuance: 'Issue',
-  destruction: 'Burn',
-  sweep: 'Sweep',
-  match: 'Match',
-}
-
-/** Each trade is its own event; everything else folds when repeated. */
-const TRADES = new Set(['order', 'match', 'dispense', 'dispenser'])
 
 const MONEY = new Set(['XCP', 'BTC'])
 
@@ -50,7 +32,6 @@ function fromEntry(e: MempoolEntry): FeedRow {
     source: e.source,
     timestamp: e.timestamp,
     txHash: e.tx_hash,
-    count: 1,
     pending: true,
   }
   if ((e.kind === 'order' || e.kind === 'match') && e.give_asset && e.get_asset) {
@@ -69,33 +50,20 @@ function fromEntry(e: MempoolEntry): FeedRow {
     }
   }
   const asset = e.asset ?? e.give_asset ?? ''
+  const buying = e.kind === 'dispense'
+  const opening = e.event === 'OPEN_DISPENSER'
   return {
     ...base,
-    verb: VERB[e.kind] ?? 'Transaction',
-    tone: e.kind === 'dispense' ? 'buy' : 'plain',
+    verb: buying ? 'Buy' : opening ? 'Sell' : 'Update',
+    tone: buying ? 'buy' : opening ? 'sell' : 'plain',
     asset,
     label: asset,
     amount: e.give_quantity_normalized,
-    paid: e.kind === 'dispense' && e.btc_amount ? { amount: e.btc_amount / 1e8, asset: 'BTC' } : null,
+    paid: buying && e.btc_amount ? { amount: e.btc_amount / 1e8, asset: 'BTC' } : null,
   }
 }
 
-/** Pending transactions as feed rows: repeats folded together, newest first. */
+/** Pending transactions as feed rows, newest first. */
 export function mempoolRows(entries: MempoolEntry[]): FeedRow[] {
-  const folded = new Map<string, FeedRow>()
-  for (const entry of entries) {
-    const row = fromEntry(entry)
-    const trade = TRADES.has(entry.kind)
-    const key = trade ? row.key : `${entry.kind}:${row.source}:${row.asset}`
-    const seen = folded.get(key)
-    if (!seen) {
-      folded.set(key, { ...row, key })
-      continue
-    }
-    seen.count += 1
-    seen.amount = seen.amount == null || row.amount == null ? null : seen.amount + row.amount
-    if ((row.timestamp ?? 0) > (seen.timestamp ?? 0)) seen.timestamp = row.timestamp
-  }
-  return [...folded.values()]
-    .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+  return entries.map(fromEntry).sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
 }

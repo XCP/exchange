@@ -7,7 +7,7 @@ import { useSatsMode } from '@/lib/sats-context'
 
 const LINKS = [
   { label: 'Portfolio', href: '/portfolio' },
-  { label: 'Pools', href: '/explore/pools' },
+  { label: 'Mempool', href: '/mempool' },
   { label: 'Launches', href: '/launches' },
   { label: 'Stats', href: '/stats' },
   { label: 'Settings', href: '/settings' },

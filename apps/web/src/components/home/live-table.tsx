@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
-import { useMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
+import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest } from '@/lib/hooks/useDispensersLatest'
@@ -20,7 +20,7 @@ const TAPE_ROWS = 14
 /** The same soft panel the swap form sits in. */
 export const PANEL = 'rounded-3xl bg-zinc-900/60 p-3 sm:p-5'
 
-const TABS = ['Mempool', 'Orders', 'Matches', 'Dispensers', 'Dispenses'] as const
+const TABS = ['Latest', 'Orders', 'Matches', 'Dispensers', 'Dispenses'] as const
 type Tab = (typeof TABS)[number]
 
 /** Which pending transactions belong at the top of each feed. */
@@ -37,16 +37,16 @@ const PENDING: Partial<Record<Tab, MempoolEntry['kind']>> = {
  * transactions, so a new order shows up here before it is on the chain.
  */
 export function LiveActivity() {
-  const { count } = useMempool()
-  const [tab, setTab] = useState<Tab>('Mempool')
+  const { count } = useTradingMempool()
+  const [tab, setTab] = useState<Tab>('Latest')
   return (
     <section aria-label="Live activity" className={`min-w-0 ${PANEL}`}>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-        <TabRow label="Activity" value={tab} onChange={(t) => setTab(t as Tab)} tabs={TABS.map((t) => ({ id: t, label: t, count: t === 'Mempool' ? count : 0 }))} />
+        <TabRow label="Activity" value={tab} onChange={(t) => setTab(t as Tab)} tabs={TABS.map((t) => ({ id: t, label: t, count: t === 'Latest' ? count : 0 }))} />
         <BlockClock />
       </div>
       <div className="mt-2">
-        {tab === 'Mempool' && <MempoolStream limit={TAPE_ROWS} />}
+        {tab === 'Latest' && <MempoolStream limit={TAPE_ROWS} />}
         {tab === 'Orders' && <Orders />}
         {tab === 'Matches' && <Matches />}
         {tab === 'Dispensers' && <Dispensers />}
@@ -58,7 +58,7 @@ export function LiveActivity() {
 
 /** A feed's settled rows under whatever of its kind is still waiting. */
 function useWithPending(tab: Tab, settled: FeedRow[]): FeedRow[] {
-  const { entries } = useMempool()
+  const { entries } = useTradingMempool()
   return useMemo(() => {
     const pending = mempoolRows(entries.filter((e) => e.kind === PENDING[tab]))
     const waiting = new Set(pending.map((r) => r.txHash))
@@ -73,7 +73,7 @@ function Orders() {
   const settled = useMemo(() => orders.map((o): FeedRow => {
     const buying = /^(buy|bid)$/i.test(o.side)
     return {
-      key: o.tx_hash, txHash: o.tx_hash, count: 1, pending: false, source: o.source, timestamp: o.block_time,
+      key: o.tx_hash, txHash: o.tx_hash, pending: false, source: o.source, timestamp: o.block_time,
       verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
       asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.amount,
       paid: { amount: o.price * o.amount, asset: o.quote_asset_longname ?? o.quote_asset },
@@ -86,7 +86,7 @@ function Orders() {
 function useMatchRows() {
   const { matches, isLoading } = useMatches()
   const rows = useMemo(() => matches.map((m): FeedRow => ({
-    key: m.key, txHash: m.txHash, count: 1, pending: false, source: m.taker, timestamp: m.time,
+    key: m.key, txHash: m.txHash, pending: false, source: m.taker, timestamp: m.time,
     verb: m.side === 'buy' ? 'Buy' : 'Sell', tone: m.side,
     asset: m.base, label: m.baseLabel, amount: m.amount, paid: { amount: m.total, asset: m.quote },
   })), [matches])
@@ -103,7 +103,7 @@ function Dispensers() {
   const settled = useMemo(() => dispensers.map((d): FeedRow => {
     const label = d.asset_longname ?? d.asset
     return {
-      key: d.tx_hash, txHash: d.tx_hash, count: 1, pending: false, source: d.source, timestamp: d.block_time,
+      key: d.tx_hash, txHash: d.tx_hash, pending: false, source: d.source, timestamp: d.block_time,
       verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
       paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
       href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
@@ -115,7 +115,7 @@ function Dispensers() {
 function useDispenseRows() {
   const { dispenses, isLoading } = useDispensesLatest({ includeTotal: false }, 40)
   const rows = useMemo(() => dispenses.map((d): FeedRow => ({
-    key: `${d.tx_hash}:${d.dispense_index}`, txHash: d.tx_hash, count: 1, pending: false, source: d.destination, timestamp: d.block_time,
+    key: `${d.tx_hash}:${d.dispense_index}`, txHash: d.tx_hash, pending: false, source: d.destination, timestamp: d.block_time,
     verb: 'Buy', tone: 'buy', asset: d.asset, label: d.asset_longname ?? d.asset, amount: d.dispense_quantity,
     paid: { amount: d.quote_volume, asset: 'BTC' },
   })), [dispenses])
@@ -162,7 +162,7 @@ function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec
 
 /** Pending transactions, running straight on into the trades that just settled. */
 export function MempoolStream({ limit }: { limit: number }) {
-  const { entries, isLoading, upstreamOk } = useMempool()
+  const { entries, isLoading, upstreamOk } = useTradingMempool()
   const { rows: settled, loading } = useSettled()
   const pending = useMemo(() => mempoolRows(entries), [entries])
   // A trade can be in both feeds for a moment as its block lands.
@@ -259,7 +259,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
   return (
     <>
       <div aria-hidden className={HEAD}>
-        <span className="w-12">Type</span>
+        <span className="w-16">Type</span>
         <span className="flex-1">Asset</span>
         <span className="w-36 text-right">Price</span>
         <span className="hidden w-26 shrink-0 text-right md:block lg:hidden xl:block">{amount}</span>
@@ -274,13 +274,12 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
             : <>{short(each)} <Unit>{r.paid.asset}</Unit></>)
           return (
             <li key={r.key} className="feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4">
-              <span className={`hidden w-12 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
+              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
               <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />
               <div className="min-w-0 flex-1">
                 <Link href={r.href ?? `/${encodeURIComponent(r.label)}`} className="block truncate font-medium text-zinc-100">
                   <span aria-hidden className="absolute inset-0" />
                   {r.label}
-                  {r.count > 1 && <span className="font-normal text-zinc-500"> × {r.count}</span>}
                 </Link>
                 <span className={`block text-sm font-medium sm:hidden ${TONE[r.tone]}`}>{r.verb}</span>
               </div>
@@ -289,7 +288,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
               </span>
               <span className="hidden w-26 shrink-0 text-right md:block lg:hidden xl:block text-zinc-300">{r.amount == null ? '' : formatAmount(r.amount)}</span>
               {phone === 'price' && <span className="shrink-0 text-right text-zinc-100 sm:hidden">{price}</span>}
-              <span className={`shrink-0 text-right text-zinc-100 sm:block sm:w-28 ${phone === 'price' ? 'hidden' : ''}`}>
+              <span className={`shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block sm:w-28 ${phone === 'price' ? 'hidden' : ''}`}>
                 {r.paid
                   ? <>{short(r.paid.amount)} <Unit>{r.paid.asset}</Unit></>
                   : <span className="text-zinc-300 sm:hidden">{r.amount == null ? '' : formatAmount(r.amount)}</span>}

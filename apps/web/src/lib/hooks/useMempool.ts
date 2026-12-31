@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import useSWR from 'swr'
 import { fetcher, dexUrl } from '@/lib/api/client'
 
@@ -63,6 +64,16 @@ export function useMempool(kind?: string) {
     upstreamOk: data?.upstream_ok ?? true,
     isLoading,
   }
+}
+
+/** What counts as trading here. Sends, burns and issuances belong on an explorer. */
+const TRADING = new Set(['order', 'match', 'dispense', 'dispenser'])
+
+/** The mempool as a trader cares about it: orders, matches, dispensers and dispenses. */
+export function useTradingMempool() {
+  const { entries, upstreamOk, isLoading } = useMempool()
+  const trading = useMemo(() => entries.filter((e) => TRADING.has(e.kind)), [entries])
+  return { entries: trading, count: trading.length, upstreamOk, isLoading }
 }
 
 /**

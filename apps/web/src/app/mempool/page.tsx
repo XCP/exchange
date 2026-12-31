@@ -10,7 +10,7 @@ export default function MempoolPage() {
         <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-50">Mempool</h1>
         <BlockClock />
       </div>
-      <p className="mb-6 mt-3 text-zinc-400">Broadcast, but not in a block yet. Anything pending can still be replaced or dropped.</p>
+      <p className="mb-6 mt-3 text-zinc-400">Orders, dispensers and dispenses that are broadcast, but not in a block yet. Anything pending can still be replaced or dropped.</p>
       <MempoolStream limit={40} />
     </main>
   )
