@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import useSWR from 'swr'
 import { usePreference } from '@/lib/preferences'
+import { readMoney, readPrice, readQuantity } from '@/lib/read-number'
 import { displayAmount, displayFiat, isCurrency, isNumberPreference, localizeDisplay, parseFxTable, type Currency, type NumberLocale, type NumberPreference } from '@/lib/display-format'
 
 export async function fetchDisplayFx() {
@@ -17,6 +18,9 @@ function formatters(locale: NumberLocale, currency: Currency, rate: number) {
     formatAmount: (value: Parameters<typeof displayAmount>[0], usd = false, pct = false) => displayAmount(value, locale, usd, pct),
     displayText: (value: string) => localizeDisplay(value, locale),
     fiat: (usd: number) => displayFiat(usd, currency, rate, locale),
+    quantity: (value: Parameters<typeof readQuantity>[0]) => readQuantity(value, locale),
+    price: (value: Parameters<typeof readPrice>[0], quote: string) => readPrice(value, quote, locale),
+    money: (usd: Parameters<typeof readMoney>[0], each = false) => readMoney(usd, currency, rate, locale, each),
   }
 }
 

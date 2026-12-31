@@ -8,8 +8,9 @@ import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest } from '@/lib/hooks/useDispensersLatest'
-import { useLatestBlock } from '@/lib/hooks/useNetworkInfo'
+import { useBtcPrice, useLatestBlock, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useNow } from '@/lib/hooks/useNow'
+import { splitZeros } from '@/lib/read-number'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import { marketPath } from '@/utils/pairs'
@@ -22,6 +23,15 @@ export const PANEL = 'rounded-3xl bg-zinc-900/60 p-3 sm:p-5'
 
 const TABS = ['Latest', 'Orders', 'Matches', 'Dispensers', 'Dispenses'] as const
 type Tab = (typeof TABS)[number]
+
+/** Where each feed carries on, in every currency. */
+const MORE: Record<Tab, { label: string; href: string }> = {
+  Latest: { label: 'More activity, every currency', href: '/mempool' },
+  Orders: { label: 'All orders, every currency', href: '/explore/orders' },
+  Matches: { label: 'All markets, every currency', href: '/explore/markets' },
+  Dispensers: { label: 'All dispensers', href: '/explore/dispensers' },
+  Dispenses: { label: 'All dispensers', href: '/explore/dispensers' },
+}
 
 /** Which pending transactions belong at the top of each feed. */
 const PENDING: Partial<Record<Tab, MempoolEntry['kind']>> = {
@@ -46,12 +56,13 @@ export function LiveActivity() {
         <BlockClock />
       </div>
       <div className="mt-2">
-        {tab === 'Latest' && <MempoolStream limit={TAPE_ROWS} />}
+        {tab === 'Latest' && <MempoolStream limit={TAPE_ROWS} mainOnly />}
         {tab === 'Orders' && <Orders />}
         {tab === 'Matches' && <Matches />}
         {tab === 'Dispensers' && <Dispensers />}
         {tab === 'Dispenses' && <Dispenses />}
       </div>
+      <Link href={MORE[tab].href} className="ml-2 mt-1 inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100">{MORE[tab].label}</Link>
     </section>
   )
 }
@@ -62,9 +73,16 @@ function useWithPending(tab: Tab, settled: FeedRow[]): FeedRow[] {
   return useMemo(() => {
     const pending = mempoolRows(entries.filter((e) => e.kind === PENDING[tab]))
     const waiting = new Set(pending.map((r) => r.txHash))
-    return [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].slice(0, TAPE_ROWS)
+    return [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].filter(inMainCurrency).slice(0, TAPE_ROWS)
   }, [entries, settled, tab])
 }
+
+/**
+ * The homepage is the XCP and BTC market. Pairs priced in anything else are a
+ * few trades in a hundred, and their prices mean nothing to most readers;
+ * Explore has them.
+ */
+const inMainCurrency = (row: FeedRow) => row.paid == null || row.paid.asset === 'XCP' || row.paid.asset === 'BTC'
 
 const STATE: Record<string, string> = { open: 'Open', filled: 'Filled', cancelled: 'Cancelled', expired: 'Expired' }
 
@@ -109,7 +127,7 @@ function Dispensers() {
       href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
     }
   }), [dispensers])
-  return <Feed rows={useWithPending('Dispensers', settled)} loading={isLoading} empty="No open dispensers to show right now." amount="For sale" phone="price" />
+  return <Feed rows={useWithPending('Dispensers', settled)} loading={isLoading} empty="No open dispensers to show right now." amount="For sale" worth="each" />
 }
 
 function useDispenseRows() {
@@ -161,13 +179,13 @@ function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec
 }
 
 /** Pending transactions, running straight on into the trades that just settled. */
-export function MempoolStream({ limit }: { limit: number }) {
+export function MempoolStream({ limit, mainOnly = false }: { limit: number; mainOnly?: boolean }) {
   const { entries, isLoading, upstreamOk } = useTradingMempool()
   const { rows: settled, loading } = useSettled()
   const pending = useMemo(() => mempoolRows(entries), [entries])
   // A trade can be in both feeds for a moment as its block lands.
   const waiting = new Set(pending.map((r) => r.txHash))
-  const rows = [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].slice(0, limit)
+  const rows = [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].filter((r) => !mainOnly || inMainCurrency(r)).slice(0, limit)
   return (
     <>
       {!upstreamOk && <p className="px-2 py-3 text-amber-300">Could not reach the Counterparty node just now, so this list may be incomplete.</p>}
@@ -250,10 +268,19 @@ const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 sm:flex'
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { rows: FeedRow[]; loading: boolean; empty: string; amount?: string; phone?: 'price' | 'total' }) {
+function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
+  rows: FeedRow[]
+  loading: boolean
+  empty: string
+  amount?: string
+  /** What the money column is worth of: the whole trade, or one unit when nothing has been bought yet. */
+  worth?: 'total' | 'each'
+}) {
   const now = useNow()
-  const { formatAmount } = useDisplayPreferences()
-  const { short } = useMarketFormat()
+  const { quantity, price: readPrice, money } = useDisplayPreferences()
+  const { xcpUsd } = useXcpPrice()
+  const btcUsd = useBtcPrice()
+  const usdPer: Record<string, number | null | undefined> = { XCP: xcpUsd, BTC: btcUsd }
   if (rows.length === 0) return loading ? <Skeleton /> : <Empty>{empty}</Empty>
 
   return (
@@ -262,16 +289,19 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
         <span className="w-16">Type</span>
         <span className="flex-1">Asset</span>
         <span className="w-36 text-right">Price</span>
-        <span className="hidden w-26 shrink-0 text-right md:block lg:hidden xl:block">{amount}</span>
-        <span className="w-28 text-right">Total</span>
+        <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
+        <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
         <span className="w-24 text-right">Status</span>
       </div>
       <ul>
         {rows.map((r) => {
           const each = r.paid && r.amount ? r.paid.amount / r.amount : null
-          const price = each != null && r.paid && (r.paid.asset === 'BTC'
-            ? <>{short(each * 1e8)} <Unit>sats</Unit></>
-            : <>{short(each)} <Unit>{r.paid.asset}</Unit></>)
+          const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
+          const rate = r.paid ? usdPer[r.paid.asset] : null
+          const counted = worth === 'each' ? each : r.paid?.amount
+          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : null
+          const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
+          const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
             <li key={r.key} className="feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4">
               <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
@@ -281,23 +311,19 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
                   <span aria-hidden className="absolute inset-0" />
                   {r.label}
                 </Link>
-                <span className={`block text-sm font-medium sm:hidden ${TONE[r.tone]}`}>{r.verb}</span>
+                <span className="block truncate text-sm text-zinc-400 sm:hidden">
+                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{price && <> {price}</>}
+                </span>
               </div>
-              <span className="hidden w-36 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block">
-                {price}
-              </span>
-              <span className="hidden w-26 shrink-0 text-right md:block lg:hidden xl:block text-zinc-300">{r.amount == null ? '' : formatAmount(r.amount)}</span>
-              {phone === 'price' && <span className="shrink-0 text-right text-zinc-100 sm:hidden">{price}</span>}
-              <span className={`shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block sm:w-28 ${phone === 'price' ? 'hidden' : ''}`}>
-                {r.paid
-                  ? <>{short(r.paid.amount)} <Unit>{r.paid.asset}</Unit></>
-                  : <span className="text-zinc-300 sm:hidden">{r.amount == null ? '' : formatAmount(r.amount)}</span>}
-              </span>
+              <span className="hidden w-36 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{price}</span>
+              <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
+              <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
+              <span className="shrink-0 text-right text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
               <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`relative flex h-11 w-12 shrink-0 items-center justify-end gap-2 text-sm hover:text-zinc-100 sm:w-24 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
+                className={`relative flex h-11 w-10 shrink-0 items-center justify-end gap-2 text-sm hover:text-zinc-100 sm:w-24 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
               >
                 {r.pending ? <><LiveDot /><span className="hidden sm:inline">Pending</span></> : r.state && <span className="hidden text-zinc-400 sm:inline">{r.state}</span>}
                 {age(r.timestamp, now)}
@@ -308,6 +334,12 @@ function Feed({ rows, loading, empty, amount = 'Amount', phone = 'total' }: { ro
       </ul>
     </>
   )
+}
+
+/** A number with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
+function Digits({ children }: { children: string }) {
+  const [zeros, digits] = splitZeros(children)
+  return <>{zeros && <span className="text-zinc-500">{zeros}</span>}{digits}</>
 }
 
 /** A currency's name beside its number, quiet enough that the numbers line up as a column. */
@@ -339,14 +371,6 @@ export function Change({ value }: { value: number | null }) {
       {Math.abs(value).toFixed(Math.abs(value) >= 100 ? 0 : 1)}%
     </span>
   )
-}
-
-export function useMarketFormat() {
-  const { formatAmount, displayText } = useDisplayPreferences()
-  return {
-    /** Four significant digits: enough to compare prices, short enough to read. */
-    short: (n: number) => (n > 0 && n < 1 ? displayText(new BigNumber(n).sd(4).toFixed()) : formatAmount(Number(n.toPrecision(4)))),
-  }
 }
 
 function Empty({ children }: { children: React.ReactNode }) {

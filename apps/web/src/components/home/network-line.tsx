@@ -23,10 +23,10 @@ export function NetworkLine() {
 }
 
 function Ticker({ asset, usd, days }: { asset: string; usd: number | null; days: number[] }) {
-  const { fiat } = useDisplayPreferences()
+  const { money } = useDisplayPreferences()
   const yesterday = days.at(-2)
   const change = usd == null || !yesterday ? null : (usd / yesterday - 1) * 100
-  const price = usd == null ? '–' : fiat(usd).replace(/^USD\s/, '$').replace(/(\d,\d{3})\.\d\d$/, '$1')
+  const price = money(usd)
   return (
     <Link href={`/price/${asset}`} className="group block tabular-nums">
       <span className="flex items-center gap-2.5 text-zinc-400 transition-colors group-hover:text-zinc-100">
