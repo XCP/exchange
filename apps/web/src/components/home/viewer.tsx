@@ -198,20 +198,15 @@ function Round({ label, onClick, path }: { label: string; onClick?: (() => void)
   )
 }
 
-/** The next thing to do with it: its own page from the front page, and from there its pool and what other sites know of it. */
+/** The next thing to do with it: its own page from the front page, and from there its pool, where it has one. */
 function Onward({ asset, label, page }: { asset: string; label: string; page?: boolean }) {
-  const { card } = useCard(asset)
-  const name = encodeURIComponent(asset)
   const { preferred: pool } = useAssetPoolVenue(page && asset !== 'XCP' ? asset : null)
   const link = 'flex h-11 flex-1 items-center justify-center rounded-2xl font-medium text-zinc-300 ring-1 ring-inset ring-zinc-800 transition-colors hover:bg-zinc-800/50 hover:text-zinc-50'
+  if (page && !pool) return null
   return (
     <div className="mt-1.5 flex gap-1.5">
       {page ? (
-        <>
-          {pool && <Link href={`/liquidity/deposit/${name}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>}
-          {card && <a href={`https://digirare.com/${name}`} target="_blank" rel="noopener noreferrer" className={link}>DigiRare</a>}
-          <a href={`https://www.xcp.io/asset/${name}`} target="_blank" rel="noopener noreferrer" className={link}>XCP.io</a>
-        </>
+        pool && <Link href={`/liquidity/deposit/${encodeURIComponent(asset)}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>
       ) : (
         <>
           <Link href={`/${encodeURIComponent(label)}`} className={link}>Open full page</Link>
