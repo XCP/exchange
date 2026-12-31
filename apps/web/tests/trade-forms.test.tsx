@@ -17,7 +17,7 @@ import type { PoolSummary, PoolAddressPosition } from '@/lib/hooks/usePools'
 
 const mocks = vi.hoisted(() => ({
   compose: vi.fn(), fetcher: vi.fn(), divisible: true as boolean | undefined,
-  balance: '1000000000', output: '100', quoteFailure: false,
+  balance: '1000000000', output: '100', quoteFailure: false, closing: new Set<string>(),
 }));
 vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, reset: vi.fn() }) }))
 vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: () => ({ address: 'wallet', status: 'connected' }) }))
@@ -30,7 +30,7 @@ vi.mock('@/lib/hooks/useBalance', () => ({ useBalance: () => ({ balance: Number(
 vi.mock('@/lib/hooks/usePairStats', () => ({ usePairStats: () => ({}) }))
 vi.mock('@/lib/hooks/useOrderBook', () => ({ useOrderBook: () => ({ bids: [], asks: [] }) }))
 vi.mock('@/lib/hooks/useNetworkInfo', () => ({ useXcpPrice: () => ({ xcpUsd: null }), useBtcPrice: () => null, useFeeRate: () => 1.56 }))
-vi.mock('@/lib/hooks/useMempool', () => ({ useMempool: () => ({ entries: [] }), useMempoolDispenses: () => new Set() }))
+vi.mock('@/lib/hooks/useMempool', () => ({ useMempool: () => ({ entries: [] }), useDispensersInFlight: () => ({ buying: new Set(), closing: mocks.closing }) }))
 vi.mock('@/lib/hooks/useBtcBalance', () => ({ useBtcBalance: () => ({ sats: 100000000 }) }))
 vi.mock('@/lib/hooks/useAssetDispensers', () => ({ useAddressDispensers: () => ({ dispensers: [] }) }))
 vi.mock('@/lib/hooks/useUtxoBalances', () => ({ useUtxoBalances: () => ({ balances: [], isLoading: false, mutate: vi.fn() }) }))
@@ -284,6 +284,25 @@ describe('production trading forms', () => {
     expect(screen.queryByText(/the cheapest price/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
     expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'cheap', quantity: '50000', fee_rate: 1.56 })
+  })
+  it('goes around a dispenser that is closing, and warns when it was chosen', async () => {
+    mocks.divisible = false
+    const d = (source: string, satoshirate: number) => ({ asset: 'ASSET', source, tx_hash: source, give_quantity: 1, give_remaining: 5, give_quantity_normalized: '1', satoshirate, price_normalized: String(satoshirate / 1e8) }) as unknown as Dispenser
+    mocks.closing.add('cheap')
+    const props = { asset: 'ASSET', assetLabel: 'ASSET', dispensers: [d('cheap', 1000), d('dear', 1050)], dispensersLoading: false, mode: 'buy' as const, feeRate: 1.56 }
+    try {
+      mount(<DispenseWidget {...props} pinnedAddress={null} />)
+      await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '1')
+      await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
+      expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ dispenser: 'dear', quantity: '1050' }))
+      expect(screen.queryByText(/Seller is closing/)).toBeNull()
+      cleanup()
+      mount(<DispenseWidget {...props} pinnedAddress="cheap" />)
+      await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '1')
+      expect(screen.getByText(/Seller is closing/)).toBeTruthy()
+    } finally {
+      mocks.closing.clear()
+    }
   })
   it('refuses a dispenser purchase the wallet cannot cover', async () => {
     mocks.divisible = false

@@ -209,6 +209,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           dispensers={side === 'buy' ? offered : units.length > 0 ? units : inStock}
           dispensersLoading={isLoading}
           pinnedAddress={pinned ? seller : null}
+          pickGone={!!seller && !pinned && !isLoading}
           seedAmount={pinned && smallestBuy(pinned)}
           mode={side}
           feeRate={settings.feeRate}

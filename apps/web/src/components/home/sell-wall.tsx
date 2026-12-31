@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { AssetArt, Digits, LiveDot, PANEL } from '@/components/home/live-table'
 import { plainClick, useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
-import { useMempoolDispenses } from '@/lib/hooks/useMempool'
+import { useDispensersInFlight } from '@/lib/hooks/useMempool'
 import { useBtcPrice } from '@/lib/hooks/useNetworkInfo'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { REACH, sellWall, type WallLevel } from '@/lib/sell-wall'
@@ -28,7 +28,7 @@ export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
   const [open, setOpen] = useState(false)
   const trade = useHomeTrade()
   const { dispensers, isLoading } = useAssetDispensers(asset, 200)
-  const buying = useMempoolDispenses()
+  const { buying } = useDispensersInFlight()
   const btcUsd = useBtcPrice()
   const { price, quantity, money } = useDisplayPreferences()
   const levels = useMemo(() => sellWall(dispensers), [dispensers])

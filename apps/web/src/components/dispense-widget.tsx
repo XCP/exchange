@@ -10,7 +10,7 @@ import { useBalance } from '@/lib/hooks/useBalance'
 import { useCompose } from '@/lib/wallet/useCompose'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAddressDispensers } from '@/lib/hooks/useAssetDispensers'
-import { useMempoolDispenses } from '@/lib/hooks/useMempool'
+import { useDispensersInFlight } from '@/lib/hooks/useMempool'
 import { useBtcBalance } from '@/lib/hooks/useBtcBalance'
 import { useBtcPrice, useFeeRate } from '@/lib/hooks/useNetworkInfo'
 import { useSatsMode } from '@/lib/sats-context'
@@ -18,6 +18,7 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 import { formatBtcAmount } from '@/utils/format-price'
 import { lotsLeft, mostForSats } from '@/lib/dispenser-route'
 import { toBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, fromSats, isPositive, ROUND_DOWN } from '@/utils/numeric'
+import { formatAddress } from '@/utils/format-address'
 import { validFeeRate } from '@/utils/form-settings'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import type { Dispenser } from '@/types/trading'
@@ -49,6 +50,7 @@ export function DispenseWidget({
   dispensers,
   dispensersLoading,
   pinnedAddress,
+  pickGone,
   onMoney,
   onFlip,
   mode,
@@ -70,6 +72,8 @@ export function DispenseWidget({
   onFlip?: () => void
   /** From ?address= — a link into one specific dispenser overrides routing. */
   pinnedAddress: string | null
+  /** The seller that was chosen has closed or sold out, so the form chooses again. */
+  pickGone?: boolean
   mode: 'buy' | 'sell'
   /** 0 means the network median at compose time. */
   feeRate: number
@@ -111,8 +115,9 @@ export function DispenseWidget({
    * With nothing typed the cheapest one is shown, which is also what someone
    * buying a single unit will get.
    */
-  /** Dispensers somebody is already buying from, unconfirmed. */
-  const contested = useMempoolDispenses()
+  const { buying, closing } = useDispensersInFlight()
+  /** Dispensers a payment might reach too late: someone is already buying, or the seller is closing. */
+  const contested = new Set([...buying, ...closing])
   const pinnedIndex = pinnedAddress ? dispensers.findIndex((d) => d.source === pinnedAddress) : -1
   const spendResult = toBase(spend ?? '', !satsMode)
   const spending = spend !== null && spendResult.ok && spendResult.base !== '0'
@@ -250,7 +255,7 @@ export function DispenseWidget({
   const cheapest = dispensers.find((d) => lotsLeft(d) > 0 && !contested.has(d.tx_hash))
   const over = selected && cheapest && isPositive(cheapest.price_normalized) ? num(big(selected.price_normalized).dividedBy(big(cheapest.price_normalized)).minus(1).times(100)) : 0
   const inField = (sats: string) => satsMode ? sats : fromBase(sats, true)
-  const each = selected ?? dispensers[0]
+  const each = selected ?? cheapest ?? dispensers[0]
   const eachBtc = each?.price_normalized && isPositive(each.price_normalized) ? each.price_normalized : null
   const medianFeeRate = useFeeRate()
   const effectiveFeeRate = feeRate || medianFeeRate
@@ -361,7 +366,10 @@ export function DispenseWidget({
             <PriceLine
               details={selected && wantedLots > 0 ? (
                 <>
-                  <DetailRow label="From">{pinnedIndex >= 0 ? 'Your pick' : routedIndex === 0 ? 'Cheapest dispenser' : 'Cheapest with enough'}</DetailRow>
+                  <DetailRow label="Dispenser">
+                    <span className="text-zinc-400">{pinnedIndex >= 0 ? 'Your pick' : routedIndex === 0 ? 'Cheapest' : 'Best match'}</span>{' '}
+                    <a href={`https://www.xcp.io/address/${selected.source}`} target="_blank" rel="noopener noreferrer" title={selected.source} className="underline-offset-4 hover:underline">{formatAddress(selected.source)}</a>
+                  </DetailRow>
                   {effectiveFeeRate != null && (
                     <DetailRow label="Network fee">
                       {feeUsd != null ? <>{money(feeUsd)} <span className="text-zinc-400">at {effectiveFeeRate} sat/vB</span></> : `${effectiveFeeRate} sat/vB`}
@@ -391,7 +399,11 @@ export function DispenseWidget({
             {dispensers.length === 0 && !dispensersLoading && (
               <FormNotice tone="info" action={onNamePrice && asset !== 'XCP' && { label: 'Offer XCP', onClick: onNamePrice }}>None for sale</FormNotice>
             )}
-            {selected && contested.has(selected.tx_hash) && (
+            {pickGone && dispensers.length > 0 && <FormNotice tone="info">Your pick is gone. Showing the rest.</FormNotice>}
+            {selected && closing.has(selected.tx_hash) && (
+              <FormNotice tone="warn">Seller is closing. A slow payment gets nothing.</FormNotice>
+            )}
+            {selected && buying.has(selected.tx_hash) && (
               <FormNotice tone="warn">Another buyer is ahead. You could pay and get nothing.</FormNotice>
             )}
             {oraclePriced && (

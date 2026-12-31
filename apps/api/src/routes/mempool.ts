@@ -67,14 +67,19 @@ export interface MempoolEntry {
   get_quantity: number | null;
   /** SEND only. */
   destination: string | null;
-  /** DISPENSE only: which dispenser is being drained. */
+  /** Which dispenser is being paid (DISPENSE) or changed (DISPENSER_UPDATE). */
   dispenser_tx_hash: string | null;
+  /** The seller is closing this dispenser. A refill is an update too, so the status decides. */
+  dispenser_closing: boolean;
   btc_amount: number | null;
   /** Display units. Null when the asset's divisibility is unknown — see
    *  normalizeQuantities; a missing number is safer than a guessed one. */
   give_quantity_normalized: number | null;
   get_quantity_normalized: number | null;
 }
+
+/** Core's closed (10) and closing (11). A close passes through 11 for a few blocks before it takes effect. */
+const CLOSING_STATUSES = new Set<unknown>([10, 11]);
 
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -192,7 +197,9 @@ async function fetchMempoolSnapshot(
       give_quantity: num(p.give_quantity) ?? num(p.quantity) ?? num(p.dispense_quantity),
       get_quantity: num(p.get_quantity),
       destination: str(p.destination),
-      dispenser_tx_hash: str(p.dispenser_tx_hash),
+      // An update names its dispenser in `tx_hash`; the closing transaction is the event's own hash.
+      dispenser_tx_hash: str(p.dispenser_tx_hash) ?? (event === "DISPENSER_UPDATE" ? str(p.tx_hash) : null),
+      dispenser_closing: event === "DISPENSER_UPDATE" && CLOSING_STATUSES.has(p.status),
       btc_amount: num(p.btc_amount),
       give_quantity_normalized: null,
       get_quantity_normalized: null,
