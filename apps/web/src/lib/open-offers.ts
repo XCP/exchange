@@ -20,7 +20,7 @@ export function openOrders(orders: LatestOrder[], height: number | null): FeedRo
     .map((o) => {
       const buying = /^(buy|bid)$/i.test(o.side)
       return {
-        key: o.tx_hash, txHash: o.tx_hash, pending: false, offer: true, source: o.source, timestamp: o.block_time,
+        key: o.tx_hash, kind: 'order', txHash: o.tx_hash, pending: false, offer: true, source: o.source, timestamp: o.block_time,
         verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
         asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.remaining,
         paid: { amount: o.price * o.remaining, asset: o.quote_asset_longname ?? o.quote_asset },
@@ -42,7 +42,7 @@ export function pastOrders(orders: LatestOrder[]): FeedRow[] {
     const side = /^(buy|bid)$/i.test(o.side) ? 'buy' : 'sell'
     const label = o.base_asset_longname ?? o.base_asset
     return {
-      key: `past:${o.tx_hash}`, txHash: o.tx_hash, pending: false, offer: false, source: o.source, timestamp: o.block_time,
+      key: `past:${o.tx_hash}`, kind: 'order', txHash: o.tx_hash, pending: false, offer: false, source: o.source, timestamp: o.block_time,
       verb: side === 'buy' ? 'Buy' : 'Sell', tone: side, asset: o.base_asset, label, amount: o.amount,
       paid: { amount: o.price * o.amount, asset: o.quote_asset_longname ?? o.quote_asset },
       state: ENDED[o.status], href: `https://www.xcp.io/tx/${o.tx_hash}`,
@@ -56,7 +56,7 @@ export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
   return dispensers.filter((d) => d.give_remaining > 0).map((d) => {
     const label = d.asset_longname ?? d.asset
     return {
-      key: d.tx_hash, txHash: d.tx_hash, pending: false, offer: true, source: d.source, timestamp: d.block_time,
+      key: d.tx_hash, kind: 'dispenser', txHash: d.tx_hash, pending: false, offer: true, source: d.source, timestamp: d.block_time,
       verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
       paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
       state: progress(d.give_remaining, d.escrow_quantity, 'sold'),
@@ -79,7 +79,7 @@ export function dispensePayments(dispenses: LatestDispense[]): FeedRow[] {
     const label = first.asset_longname ?? first.asset
     const others = new Set(parts.map((d) => d.asset)).size - 1
     return {
-      key: first.tx_hash, txHash: first.tx_hash, pending: false, offer: false, source: first.destination, timestamp: first.block_time,
+      key: first.tx_hash, kind: 'dispense', txHash: first.tx_hash, pending: false, offer: false, source: first.destination, timestamp: first.block_time,
       verb: 'Buy', tone: 'buy', asset: first.asset, label: others > 0 ? `${label} + ${others} more` : label,
       amount: others > 0 ? null : parts.reduce((sum, d) => sum + d.dispense_quantity, 0),
       // Asked about one asset, the server leaves out the rest of a mixed payment but still says there was more.

@@ -28,12 +28,12 @@ function rater(days: Rate[]) {
   }
 }
 
-/** Trades with a dollar value, oldest first, each at the rate of its own day. */
+/** Trades with a dollar value and a price of their own, oldest first, each at the rate of its own day. */
 export function salesInDollars(trades: AssetTrade[], days: Rate[]): Sale[] {
   const rate = rater(days)
   return trades.flatMap((t) => {
     const each = rate(t.block_time, t.quote_asset)
-    if (!each || !(t.price > 0)) return []
+    if (!each || !(t.price > 0) || (t.payment_asset_count ?? 1) > 1) return []
     return [{ key: `${t.kind}:${t.id}`, time: t.block_time, usd: t.price * each, price: t.price, quote: t.quote_asset, count: 1 }]
   }).sort((a, b) => a.time - b.time)
 }

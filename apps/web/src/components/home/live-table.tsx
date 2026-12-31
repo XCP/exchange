@@ -6,6 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { PoolFacts, usePoolRows } from '@/components/home/pool-tab'
 import { plainClick, useHomeTrade } from '@/components/home/trade-state'
+import { TxDialog, type Opened } from '@/components/home/tx-dialog'
 import { useToPick, useUsdPer } from '@/components/home/use-pick'
 import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
 import { useMatches } from '@/lib/hooks/useMatches'
@@ -27,6 +28,7 @@ import type { Expected } from '@/lib/expected-match'
 import { isPool, poolLadder } from '@/lib/pool-offers'
 import { orderBook } from '@/lib/order-book'
 import { repeatTrade } from '@/lib/trade-plan'
+import { canTake } from '@/lib/tx-details'
 import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAddress } from '@/utils/format-address'
 
@@ -78,7 +80,11 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
   const { entries } = useTradingMempool()
   const count = asset ? mempoolRows(entries).filter((r) => r.asset === asset).length : entries.length
   const own: readonly Tab[] = asset === 'XCP' ? XCP_TABS : TABS
-  const [tab, setTab] = useState<Tab>(own[0])
+  const [picked, setTab] = useState<Tab | null>(null)
+  const start = useFirstTab(asset, own[0])
+  // Settled once, so an order arriving later does not pull the list out from under someone reading it.
+  if (picked == null && start) setTab(start)
+  const tab = picked ?? start ?? own[0]
   const [extra, setExtra] = useState(0)
   const open = (t: Tab) => { setTab(t); setExtra(0) }
   const venue = usePoolOf(asset ?? null)
@@ -124,6 +130,19 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
     {beside?.(tab)}
     </>
   )
+}
+
+/** An asset's page opens on whichever list has something to take; null while that is not known. */
+function useFirstTab(asset: string | undefined, usual: Tab): Tab | null {
+  const orders = useLatestOrders('open', { baseAsset: asset, includeTotal: false })
+  const dispensers = useDispensersLatest({ asset, status: 'open', includeTotal: false }, asset ? 200 : 40)
+  const pool = useAssetPoolVenue(asset && asset !== 'XCP' ? asset : null)
+  const { entries } = useTradingMempool()
+  const height = useLatestBlock()?.height ?? null
+  if (!asset || usual !== 'Orders') return usual
+  if (pool.preferred || openOrders(orders.orders, height).length > 0 || entries.some((e) => e.kind === 'order' && (e.give_asset === asset || e.get_asset === asset))) return usual
+  if (orders.isLoading || dispensers.isLoading || pool.isLoading) return null
+  return openDispensers(dispensers.dispensers).length > 0 ? 'Dispensers' : usual
 }
 
 /** A feed's settled rows under whatever of its kind is still waiting. */
@@ -216,7 +235,7 @@ function Pool({ asset, venue }: { asset: string; venue: PoolVenue }) {
 function useMatchRows() {
   const { matches, isLoading } = useMatches(useContext(Extra) ? MOST_ROWS : 40)
   const rows = useMemo(() => matches.map((m): FeedRow => ({
-    key: m.key, txHash: m.txHash, pending: false, offer: false, state: 'Filled', source: m.taker, timestamp: m.time,
+    key: m.key, kind: 'match', txHash: m.txHash, pending: false, offer: false, state: 'Filled', source: m.taker, timestamp: m.time,
     verb: m.side === 'buy' ? 'Buy' : 'Sell', tone: m.side,
     asset: m.base, label: m.baseLabel, amount: m.amount, paid: { amount: m.total, asset: m.quote },
     trade: repeatTrade({ side: m.side, asset: m.base, label: m.baseLabel, quote: m.quoteAsset, quoteLabel: m.quote }),
@@ -234,7 +253,7 @@ function Matches() {
 function AssetMatches({ asset }: { asset: string }) {
   const past = useHistory<AssetTrade>(`/asset/${encodeURIComponent(asset)}/trades?venue=dex`, 'trades')
   const rows = useMemo(() => past.items.map((t): FeedRow => ({
-    key: `trade:${t.kind}:${t.id}`, txHash: t.tx_hash, pending: false, offer: false, state: 'Filled', source: t.counterparty, timestamp: t.block_time,
+    key: `trade:${t.kind}:${t.id}`, kind: 'match', txHash: t.tx_hash, pending: false, offer: false, state: 'Filled', source: t.counterparty, timestamp: t.block_time,
     verb: t.side === 'buy' ? 'Buy' : 'Sell', tone: t.side,
     asset, label: asset, amount: t.amount, paid: { amount: t.price * t.amount, asset: t.quote_asset },
     trade: repeatTrade({ side: t.side, asset, quote: t.quote_asset }),
@@ -488,12 +507,14 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const trade = useHomeTrade()
   const only = useContext(Only)
   const pickRow = useToPick()
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const look = (r: FeedRow) => setOpened({ row: r, expected: expected.get(r.key) })
   /** An order only joining the queue is there to be taken once its block arrives; any other waiting one is spoken for. */
   const toPick = (r: FeedRow) => pickRow(r.take && expected.get(r.key)?.will === 'list' ? { ...r, trade: r.take } : r)
   const usdPer = useUsdPer()
   const { quantity, price: readPrice, money } = useDisplayPreferences()
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
-  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
+  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
 
   return (
     <>
@@ -504,12 +525,14 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
         <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
         <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
         <span className="w-28 text-right">{status}</span>
+        <span className="w-5" />
       </div>
       <ul>
         {rows.map((r) => {
           const pool = isPool(r)
-          // It never traded at this price, so it steps back behind the ones that did.
+          // It never traded at this price, so it goes grey, colour included, and leaves the ones that did to stand out.
           const void_ = r.state === 'Cancelled' || r.state === 'Expired'
+          const ink = void_ ? 'text-zinc-400' : 'text-zinc-100'
           const each = r.paid && r.amount ? r.paid.amount / r.amount : null
           const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
           const rate = r.paid ? usdPer[r.paid.asset] : null
@@ -518,43 +541,52 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
-            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''} ${void_ ? '[&>*:not(:last-child)]:opacity-45' : ''}`}>
-              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
+            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
+              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${void_ ? 'text-zinc-400' : TONE[r.tone]}`}>{r.verb}</span>
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
                 <Link
                   href={r.href ?? `/${encodeURIComponent(r.label)}`}
                   onClick={(e) => {
+                    if (!trade || !plainClick(e)) return
+                    // On an asset's own page there is nothing more to say about the asset, so what
+                    // is over opens up, and only what can still be taken goes in the form.
+                    if (only && r.txHash && !(canTake(r, expected.get(r.key)?.will) && toPick(r))) {
+                      e.preventDefault()
+                      look(r)
+                      return
+                    }
                     const pick = toPick(r)
-                    if (!trade || !pick || !plainClick(e)) return
+                    if (!pick) return
                     e.preventDefault()
                     trade.choose(pick, rows.map(toPick).filter((p) => p !== null))
                   }}
-                  className="block truncate font-medium text-zinc-100">
+                  className={`block truncate font-medium ${ink}`}>
                   <span aria-hidden className="absolute inset-0" />
                   {/* Naming the asset on every row of its own page would say nothing; who is trading it does. */}
-                  {pool ? 'Liquidity Pool' : only ? <span className="font-normal text-zinc-300">{formatAddress(r.source)}</span> : r.label}
+                  {pool ? 'Liquidity Pool' : only ? <span className={`font-normal ${void_ ? '' : 'text-zinc-300'}`}>{formatAddress(r.source)}</span> : r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 sm:hidden">
-                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)}${price ? ' at' : ''}`}{price ? <> {price}</> : r.bundle && `, bundle of ${r.bundle}`}
+                  <span className={`font-medium ${void_ ? '' : TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)}${price ? ' at' : ''}`}{price ? <> {price}</> : r.bundle && `, bundle of ${r.bundle}`}
                 </span>
               </div>
-              <span className="hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:flex" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
-              <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
-              <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              {pool ? <span className="shrink-0 text-right text-sm text-zinc-500 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span>Available</span> : <a
-                href={`https://www.xcp.io/tx/${r.txHash}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`relative flex h-11 shrink-0 flex-col items-end justify-center text-sm sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
-              >
-                <span className="text-base text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
-                <span className="flex items-center gap-1.5"><Status row={r} now={now} expected={expected.get(r.key)} /></span>
-              </a>}
+              <span className={`hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap sm:flex ${ink}`} title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
+              <span className={`hidden w-26 shrink-0 text-right md:block ${void_ ? 'text-zinc-400' : 'text-zinc-300'}`} title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
+              <span className={`hidden w-24 shrink-0 text-right sm:block ${ink}`} title={exact}>{value}</span>
+              <span className={`flex shrink-0 flex-col items-end justify-center text-sm sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}>
+                <span className={`text-base sm:hidden ${ink}`}>{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
+                <span className="flex items-center gap-1.5">{pool ? 'Available' : <Status row={r} now={now} expected={expected.get(r.key)} />}</span>
+              </span>
+              {r.txHash ? (
+                <button type="button" aria-label="Details" title="Details" onClick={() => look(r)} className="relative -my-3 -mr-2 flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 sm:-mx-2 [.feed-row:hover_&:not(:hover)]:text-zinc-400">
+                  <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.5v3.25M8 5.25v.01" /></svg>
+                </button>
+              ) : <span className="hidden w-5 shrink-0 sm:block" />}
             </li>
           )
         })}
       </ul>
+      {opened && <TxDialog opened={opened} pick={trade ? toPick(opened.row) : null} onUse={(p) => trade?.choose(p)} onClose={() => setOpened(null)} />}
     </>
   )
 }
@@ -568,7 +600,7 @@ function Status({ row, now, expected }: { row: FeedRow; now: number; expected?: 
     <>
       {/* Filled in when it is about to trade, a ring when it is only joining the queue. */}
       {row.pending && (expected?.will === 'list' ? <span aria-hidden className="size-2 rounded-full border-[1.5px] border-amber-400" /> : <LiveDot />)}
-      {word && <span title={expected?.why} className={row.pending ? '' : row.offer ? 'text-zinc-100' : 'text-zinc-500'}>{word}</span>}
+      {word && <span title={expected?.why} className={row.pending ? '' : row.offer || (row.kind === 'order' && row.state === 'Filled') ? 'text-zinc-100' : 'text-zinc-400'}>{word}</span>}
       <span className={row.pending ? '' : 'text-zinc-500'}>{age(row.timestamp, now)}</span>
     </>
   )

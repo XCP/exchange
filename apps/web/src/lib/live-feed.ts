@@ -6,6 +6,8 @@ import { repeatTrade, takeOrder, type TradePlan } from '@/lib/trade-plan'
  */
 export interface FeedRow {
   key: string
+  /** What sort of thing it is; missing on a pool, which is no transaction at all. */
+  kind?: MempoolEntry['kind']
   verb: string
   tone: 'buy' | 'sell' | 'plain'
   asset: string
@@ -38,6 +40,7 @@ const MONEY = new Set(['XCP', 'BTC'])
 function fromEntry(e: MempoolEntry): FeedRow {
   const base = {
     key: e.tx_hash,
+    kind: e.kind,
     source: e.source,
     timestamp: e.timestamp,
     txHash: e.tx_hash,
