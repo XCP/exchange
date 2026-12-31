@@ -21,60 +21,55 @@ const TAPE_ROWS = 14
 /** The same soft panel the swap form sits in. */
 export const PANEL = 'rounded-3xl bg-zinc-900/60 p-3 sm:p-5'
 
-const TABS = ['Latest', 'Orders', 'Matches', 'Dispensers', 'Dispenses'] as const
+const TABS = ['Orders', 'Matches', 'Dispensers', 'Mempool'] as const
 type Tab = (typeof TABS)[number]
 
 /** Where each feed carries on, in every currency. */
 const MORE: Record<Tab, { label: string; href: string }> = {
-  Latest: { label: 'More activity, every currency', href: '/mempool' },
   Orders: { label: 'All orders, every currency', href: '/explore/orders' },
   Matches: { label: 'All markets, every currency', href: '/explore/markets' },
   Dispensers: { label: 'All dispensers', href: '/explore/dispensers' },
-  Dispenses: { label: 'All dispensers', href: '/explore/dispensers' },
-}
-
-/** Which pending transactions belong at the top of each feed. */
-const PENDING: Partial<Record<Tab, MempoolEntry['kind']>> = {
-  Orders: 'order',
-  Matches: 'match',
-  Dispensers: 'dispenser',
-  Dispenses: 'dispense',
+  Mempool: { label: 'More activity, every currency', href: '/mempool' },
 }
 
 /**
- * What is happening, as it happens: everything waiting for a block, then the
- * four events people watch for. Each feed starts with its own pending
- * transactions, so a new order shows up here before it is on the chain.
+ * The market in three lists, and off to the side the mempool, for watching
+ * rather than acting. Each list starts with its own pending transactions, so a
+ * new order shows up here before it is on the chain.
  */
 export function LiveActivity() {
   const { count } = useTradingMempool()
-  const [tab, setTab] = useState<Tab>('Latest')
+  const [tab, setTab] = useState<Tab>('Orders')
   return (
     <section aria-label="Live activity" className={`min-w-0 ${PANEL}`}>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-        <TabRow label="Activity" value={tab} onChange={(t) => setTab(t as Tab)} tabs={TABS.map((t) => ({ id: t, label: t, count: t === 'Latest' ? count : 0 }))} />
-        <BlockClock />
-      </div>
+      <TabRow
+        label="Activity"
+        value={tab}
+        onChange={(t) => setTab(t as Tab)}
+        tabs={TABS.map((t) => (t === 'Mempool' ? { id: t, label: t, count, end: true } : { id: t, label: t }))}
+      />
       <div className="mt-2">
-        {tab === 'Latest' && <MempoolStream limit={TAPE_ROWS} mainOnly />}
         {tab === 'Orders' && <Orders />}
         {tab === 'Matches' && <Matches />}
         {tab === 'Dispensers' && <Dispensers />}
-        {tab === 'Dispenses' && <Dispenses />}
+        {tab === 'Mempool' && <Mempool />}
       </div>
-      <Link href={MORE[tab].href} className="ml-2 mt-1 inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100">{MORE[tab].label}</Link>
+      <div className="mt-1 flex items-center justify-between gap-4 px-2">
+        <Link href={MORE[tab].href} className="inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100">{MORE[tab].label}</Link>
+        <BlockClock />
+      </div>
     </section>
   )
 }
 
 /** A feed's settled rows under whatever of its kind is still waiting. */
-function useWithPending(tab: Tab, settled: FeedRow[]): FeedRow[] {
+function useWithPending(kind: MempoolEntry['kind'], settled: FeedRow[], limit = TAPE_ROWS): FeedRow[] {
   const { entries } = useTradingMempool()
   return useMemo(() => {
-    const pending = mempoolRows(entries.filter((e) => e.kind === PENDING[tab]))
+    const pending = mempoolRows(entries.filter((e) => e.kind === kind))
     const waiting = new Set(pending.map((r) => r.txHash))
-    return [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].filter(inMainCurrency).slice(0, TAPE_ROWS)
-  }, [entries, settled, tab])
+    return [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].filter(inMainCurrency).slice(0, limit)
+  }, [entries, settled, kind, limit])
 }
 
 /**
@@ -93,7 +88,7 @@ function useOrderRows() {
 /** What you could fill right now. */
 function Orders() {
   const { rows, isLoading } = useOrderRows()
-  return <Feed rows={useWithPending('Orders', rows)} loading={isLoading} empty="No open orders right now." amount="Left" />
+  return <Feed rows={useWithPending('order', rows)} loading={isLoading} empty="No open orders right now." amount="Left" />
 }
 
 function useMatchRows() {
@@ -108,7 +103,7 @@ function useMatchRows() {
 
 function Matches() {
   const { rows, isLoading } = useMatchRows()
-  return <Feed rows={useWithPending('Matches', rows)} loading={isLoading} empty="No matches to show right now." />
+  return <Feed rows={useWithPending('match', rows)} loading={isLoading} empty="No matches to show right now." />
 }
 
 function useDispenserRows() {
@@ -116,27 +111,67 @@ function useDispenserRows() {
   return { rows: useMemo(() => openDispensers(dispensers), [dispensers]), isLoading }
 }
 
-/** What you could buy right now. */
-function Dispensers() {
-  const { rows, isLoading } = useDispenserRows()
-  return <Feed rows={useWithPending('Dispensers', rows)} loading={isLoading} empty="No open dispensers right now." amount="Left" worth="each" />
-}
-
 function useDispenseRows() {
   const { dispenses, isLoading } = useDispensesLatest({ includeTotal: false }, 60)
   return { rows: useMemo(() => dispensePayments(dispenses), [dispenses]), isLoading }
 }
 
-function Dispenses() {
-  const { rows, isLoading } = useDispenseRows()
-  return <Feed rows={useWithPending('Dispenses', rows)} loading={isLoading} empty="No dispenses to show right now." />
+/** One row fewer than the other feeds, to leave room for the second heading. */
+const OPEN_ROWS = 6
+const SOLD_ROWS = 7
+
+/**
+ * Dispensers and what they have sold, as two short lists. Mixed together, new
+ * dispensers would be lost among the sales, which outnumber them several times over.
+ */
+function Dispensers() {
+  const open = useDispenserRows()
+  const sold = useDispenseRows()
+  const openRows = useWithPending('dispenser', open.rows, OPEN_ROWS)
+  const soldRows = useWithPending('dispense', sold.rows, SOLD_ROWS)
+  if ((open.isLoading && !openRows.length) || (sold.isLoading && !soldRows.length)) return <Skeleton />
+  return (
+    <div className="space-y-5">
+      <div><Feed title="Open now" rows={openRows} loading={false} empty="No open dispensers right now." amount="Left" worth="each" /></div>
+      <div><Feed title="Just sold" rows={soldRows} loading={false} empty="No sales to show right now." worth="each" /></div>
+    </div>
+  )
 }
 
-interface TabSpec { id: string; label: string; icon?: string; count?: number }
+/** Room for thirteen rows under two headings, however they are shared out. */
+const SPLIT_ROWS = 13
+
+/**
+ * What is waiting for a block, and what just made it into one. The second list
+ * keeps the tab useful when nothing is waiting, which is often.
+ */
+function Mempool() {
+  const { entries, isLoading, upstreamOk } = useTradingMempool()
+  const { rows: settled, loading } = useSettled()
+  const waiting = useMemo(() => mempoolRows(entries).filter(inMainCurrency).slice(0, SPLIT_ROWS - 3), [entries])
+  const held = new Set(entries.map((e) => e.tx_hash))
+  const confirmed = settled.filter((r) => inMainCurrency(r) && !held.has(r.txHash)).slice(0, SPLIT_ROWS - Math.max(1, waiting.length))
+  if (isLoading || (loading && !confirmed.length)) return <Skeleton />
+  return (
+    <div className="space-y-5">
+      <div>
+        <Feed
+          title="Waiting for a block"
+          rows={waiting}
+          loading={false}
+          empty={upstreamOk ? 'No trades waiting right now. New ones show up here within seconds.' : 'Could not reach the Counterparty node just now.'}
+        />
+      </div>
+      <div><Feed title="Just confirmed" rows={confirmed} loading={false} empty="No activity to show right now." /></div>
+    </div>
+  )
+}
+
+interface TabSpec { id: string; label: string; icon?: string; count?: number; /** Set apart, at the far end of the row. */ end?: boolean }
 
 function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void }) {
   return (
-    <div role="tablist" aria-label={label} className="-mx-3 flex min-w-0 max-w-[calc(100%+1.5rem)] items-center gap-5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-6 sm:px-0">
+    <div role="tablist" aria-label={label} className="-mx-3 flex min-w-0 max-w-[calc(100%+1.5rem)] items-center gap-3 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-6 sm:px-0">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -147,7 +182,7 @@ function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec
             onChange(t.id)
             e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' })
           }}
-          className={`flex h-11 shrink-0 items-center gap-2 text-lg font-semibold tracking-tight transition-colors sm:text-xl ${
+          className={`flex h-11 shrink-0 items-center gap-2 font-semibold tracking-tight transition-colors sm:text-xl ${t.end ? 'ml-auto' : ''} ${
             value === t.id ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
@@ -166,13 +201,13 @@ function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec
 }
 
 /** Pending transactions, running straight on into the trades that just settled. */
-export function MempoolStream({ limit, mainOnly = false }: { limit: number; mainOnly?: boolean }) {
+export function MempoolStream({ limit }: { limit: number }) {
   const { entries, isLoading, upstreamOk } = useTradingMempool()
   const { rows: settled, loading } = useSettled()
   const pending = useMemo(() => mempoolRows(entries), [entries])
   // A trade can be in both feeds for a moment as its block lands.
   const waiting = new Set(pending.map((r) => r.txHash))
-  const rows = [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].filter((r) => !mainOnly || inMainCurrency(r)).slice(0, limit)
+  const rows = [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].slice(0, limit)
   return (
     <>
       {!upstreamOk && <p className="px-2 py-3 text-amber-300">Could not reach the Counterparty node just now, so this list may be incomplete.</p>}
@@ -191,7 +226,7 @@ export function LiveDot() {
   )
 }
 
-/** The chain's own heartbeat, beside the tabs it drives. */
+/** The chain's own heartbeat, under the lists it drives. */
 export function BlockClock() {
   const block = useLatestBlock()
   const now = useNow()
@@ -201,7 +236,7 @@ export function BlockClock() {
       href={`https://www.xcp.io/block/${block.height}`}
       target="_blank"
       rel="noopener noreferrer"
-      className="ml-auto text-sm tabular-nums text-zinc-500 transition-colors hover:text-zinc-300"
+      className="text-sm tabular-nums text-zinc-500 transition-colors hover:text-zinc-300"
     >
       Block {block.height.toLocaleString('en-US')}
       {now > 0 && <span className="hidden sm:inline">, {age(block.timestamp, now)} ago</span>}
@@ -253,7 +288,9 @@ const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 sm:flex'
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
+function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total' }: {
+  /** Names the list where a tab holds more than one. */
+  title?: string
   rows: FeedRow[]
   loading: boolean
   empty: string
@@ -266,13 +303,14 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
   const { xcpUsd } = useXcpPrice()
   const btcUsd = useBtcPrice()
   const usdPer: Record<string, number | null | undefined> = { XCP: xcpUsd, BTC: btcUsd }
-  if (rows.length === 0) return loading ? <Skeleton /> : <Empty>{empty}</Empty>
+  const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
+  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
 
   return (
     <>
-      <div aria-hidden className={HEAD}>
-        <span className="w-16">Type</span>
-        <span className="flex-1">Asset</span>
+      {heading && <div className="flex h-10 items-center px-2 sm:hidden">{heading}</div>}
+      <div className={HEAD}>
+        {heading ? <div className="flex-1">{heading}</div> : <><span className="w-16">Type</span><span className="flex-1">Asset</span></>}
         <span className="w-44 text-right">Price</span>
         <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
         <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
@@ -289,7 +327,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
             <li key={r.key} className="feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4">
-              <span className="hidden w-16 shrink-0 sm:block"><Verb row={r} /></span>
+              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
               <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />
               <div className="min-w-0 flex-1">
                 <Link href={r.href ?? `/${encodeURIComponent(r.label)}`} className="block truncate font-medium text-zinc-100">
@@ -297,21 +335,20 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
                   {r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 sm:hidden">
-                  <Verb row={r} />{price && <> {price}</>}
+                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{price && <> {price}</>}
                 </span>
               </div>
               <span className="hidden w-44 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{price}</span>
               <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
               <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              <span className="shrink-0 text-right text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
               <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`relative flex h-11 w-10 shrink-0 items-center justify-end gap-2 text-sm hover:text-zinc-100 sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
+                className={`relative flex h-11 shrink-0 flex-col items-end justify-center text-sm sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
               >
-                {r.pending ? <><LiveDot /><span className="hidden sm:inline">Pending</span></> : r.state && <span className="hidden text-zinc-400 sm:inline">{r.state}</span>}
-                {age(r.timestamp, now)}
+                <span className="text-base text-zinc-100 sm:hidden">{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
+                <span className="flex items-center gap-1.5"><Status row={r} now={now} /></span>
               </a>
             </li>
           )
@@ -321,16 +358,18 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
   )
 }
 
-/**
- * Buy or sell. Filled in when the trade has happened, outlined while the offer
- * is still there to take, so the two read apart in a mixed list without
- * tinting whole rows.
- */
-function Verb({ row }: { row: FeedRow }) {
-  const shape = row.tone === 'plain' ? 'text-zinc-400'
-    : row.offer ? (row.tone === 'buy' ? 'text-green-400 ring-1 ring-inset ring-green-400/50' : 'text-red-400 ring-1 ring-inset ring-red-400/50')
-      : (row.tone === 'buy' ? 'bg-green-400 text-zinc-950' : 'bg-red-400 text-zinc-950')
-  return <span className={`inline-flex h-6 items-center rounded-md text-sm font-semibold ${row.tone === 'plain' ? '' : 'px-2'} ${shape}`}>{row.verb}</span>
+const TONE = { buy: 'text-green-400', sell: 'text-red-400', plain: 'text-zinc-400' } as const
+
+/** Where a row stands, and since when. An offer you could still take is the one that stands out. */
+function Status({ row, now }: { row: FeedRow; now: number }) {
+  const word = row.pending ? 'Pending' : row.state
+  return (
+    <>
+      {row.pending && <LiveDot />}
+      {word && <span className={row.pending ? '' : row.offer ? 'text-zinc-100' : 'text-zinc-500'}>{word}</span>}
+      <span className={row.pending ? '' : 'text-zinc-500'}>{age(row.timestamp, now)}</span>
+    </>
+  )
 }
 
 /** A price with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
