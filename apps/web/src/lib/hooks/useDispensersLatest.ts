@@ -64,7 +64,8 @@ function buildDispensersUrl(filters?: DispenserFilters, limit: number = 250): st
   if (filters?.source) params.set('source', filters.source)
   if (filters?.tag) params.set('tag', filters.tag)
   if (filters?.offset) params.set('offset', String(filters.offset))
-  if (filters?.includeHidden) params.set('include_hidden', '1')
+  // Hidden is for lists to browse. Asked about one asset by name, what it has is the answer.
+  if (filters?.includeHidden || filters?.asset) params.set('include_hidden', '1')
   if (filters?.sort) params.set('sort', filters.sort)
   if (filters?.includeTotal === false) params.set('count', '0')
   const qs = params.toString()
@@ -77,7 +78,8 @@ function buildDispensesUrl(filters?: DispenserFilters, limit: number = 250): str
   if (filters?.asset) params.set('asset', filters.asset)
   if (filters?.tag) params.set('tag', filters.tag)
   if (filters?.offset) params.set('offset', String(filters.offset))
-  if (filters?.includeHidden) params.set('include_hidden', '1')
+  // Hidden is for lists to browse. Asked about one asset by name, what it has is the answer.
+  if (filters?.includeHidden || filters?.asset) params.set('include_hidden', '1')
   if (filters?.sort) params.set('sort', filters.sort)
   if (filters?.includeTotal === false) params.set('count', '0')
   const qs = params.toString()

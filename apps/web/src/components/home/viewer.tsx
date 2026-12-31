@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { AssetArt, Digits, LiveDot } from '@/components/home/live-table'
@@ -81,7 +81,7 @@ function Origin({ asset }: { asset: string }) {
           <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className={`-ml-1 ${link}`}>{formatAddress(info.issuer)}</a></>
         )}
       </p>}
-      {about && <p title={about} className="mt-2.5 line-clamp-2 text-pretty text-[15px] leading-snug text-zinc-300">{about}</p>}
+      {about && <p title={about} className="mt-2.5 line-clamp-2 text-pretty text-[15px] leading-snug text-zinc-300">“{about}”</p>}
     </>
   )
 }
@@ -93,8 +93,8 @@ function Facts({ asset }: { asset: string }) {
   const { quantity } = useDisplayPreferences()
   const since = info?.first_issuance_block_time
   return (
-    <dl className="mt-4 grid grid-cols-3 divide-x divide-zinc-800 border-y border-zinc-800 py-3 tabular-nums">
-      <Fact name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info ? quantity(info.supply_normalized) : !infoLoading && '–'}</Fact>
+    <dl className="mt-4 grid grid-cols-[1.25fr_1fr_1fr] divide-x divide-zinc-800 border-y border-zinc-800 py-3 tabular-nums">
+      <Fact name={info && !info.locked ? 'Supply so far' : 'Supply'}>{info ? quantity(info.supply_normalized).replace(/[.,]00(?=[KMBT]$)/, '') : !infoLoading && '–'}</Fact>
       <Fact name="Holders">{holders > 0 ? quantity(holders) : !holdersLoading && '–'}</Fact>
       <Fact name="Issued">{since ? new Date(since * 1000).getUTCFullYear() : !infoLoading && '–'}</Fact>
     </dl>
@@ -103,7 +103,7 @@ function Facts({ asset }: { asset: string }) {
 
 function Fact({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col-reverse px-4 first:pl-0">
+    <div className="flex min-w-0 flex-col-reverse px-3 first:pl-0 sm:px-4">
       <dt className="text-sm text-zinc-400">{name}</dt>
       <dd className="min-h-7 truncate text-xl font-semibold tracking-[-0.02em] text-zinc-50">{children}</dd>
     </div>
@@ -116,8 +116,9 @@ function LastSale({ asset, deal }: { asset: string; deal: Deal | null }) {
   const { price, money } = useDisplayPreferences()
   const rateThen = useRateThen()
   const now = useNow()
+  // A payment that bought several things has no price for any one of them.
   // Swapped for a card, XCP is the money, and the card's price in reverse says nothing about XCP.
-  const last = asset === 'XCP' ? trades.find((t) => t.quote_asset === 'BTC') : trades[0]
+  const last = asset === 'XCP' ? trades.find((t) => t.quote_asset === 'BTC') : trades.find((t) => (t.payment_asset_count ?? 1) <= 1)
   const sold = deal?.price ?? (last && price(last.price, last.quote_asset))
   const rate = last && !deal?.price && rateThen(last.block_time, last.quote_asset)
   return (
@@ -146,7 +147,10 @@ function Nothing({ children }: { children: React.ReactNode }) {
 
 function Name({ label, page }: { label: string; page?: boolean }) {
   const As = page ? 'h1' : 'h2'
-  return <As className={`break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>{label}</As>
+  return <As className={`break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 17 ? 'text-[1.6rem] sm:text-3xl' : label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>
+    {/* A long subasset breaks after a dot, not in the middle of a word. */}
+    {label.split('.').map((part, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{part}</Fragment>)}
+  </As>
 }
 
 /** The list each kind of offer is found in. A pool has a line among the orders. */
@@ -300,7 +304,8 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
   const large = useRef<HTMLDialogElement>(null)
   const src = `${XCP_IMG_BASE}/full/${asset}`
   const frame = `relative flex items-center justify-center ${className}`
-  if (broken || asset === 'BTC') return <div className={frame}><AssetArt asset={asset} className="size-32 rounded-3xl sm:size-48" size={192} /></div>
+  if (asset === 'BTC') return <div className={frame}><AssetArt asset={asset} className="size-32 rounded-3xl sm:size-48" size={192} /></div>
+  if (broken) return <div className={frame}><span aria-hidden className="flex size-32 items-center justify-center rounded-3xl bg-zinc-800 text-5xl font-semibold tracking-[-0.03em] text-zinc-500 sm:size-48 sm:text-7xl">{label.slice(0, 2)}</span></div>
   return (
     <>
       <button type="button" aria-label={`Enlarge ${label}`} onClick={() => large.current?.showModal()} className={`${frame} cursor-zoom-in`}>
@@ -308,7 +313,11 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
           <Image
             src={src} alt={label} fill unoptimized sizes="400px"
             onError={() => setBroken(true)}
-            onLoad={(e) => setTiny(e.currentTarget.naturalWidth < 128)}
+            onLoad={({ currentTarget: { naturalWidth: w, naturalHeight: h } }) => {
+              setTiny(w < 128)
+              // With no art to give, the CDN answers with XCP's own logo, and this is not XCP.
+              if (w === 300 && h === 180 && asset !== 'XCP') setBroken(true)
+            }}
             className={`object-contain drop-shadow-2xl ${tiny ? '[image-rendering:pixelated]' : ''}`}
           />
         </span>

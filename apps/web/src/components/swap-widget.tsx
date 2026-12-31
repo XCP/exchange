@@ -324,8 +324,8 @@ export function SwapWidget({
     rate === null
       ? null
       : rateInverted
-        ? `1 ${getLabel} = ${each(1 / rate, giveAsset, giveLabel)}`
-        : `1 ${giveLabel} = ${each(rate, getAsset, getLabel)}`
+        ? `${getLabel.length > 13 ? 'Each' : `1 ${getLabel} =`} ${each(1 / rate, giveAsset, giveLabel)}`
+        : `${giveLabel.length > 13 ? 'Each' : `1 ${giveLabel} =`} ${each(rate, getAsset, getLabel)}`
   // A unit price in dollars is only knowable through the XCP leg. With no XCP
   // on either side there is no route to a rate this form can vouch for, so it
   // shows none rather than inventing one.

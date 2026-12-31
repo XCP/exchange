@@ -88,7 +88,8 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   if (filters?.offset) {
     params.set('offset', String(filters.offset))
   }
-  if (filters?.includeHidden) {
+  // Hidden is for lists to browse. Asked about one asset by name, its orders are the answer.
+  if (filters?.includeHidden || filters?.asset || filters?.baseAsset) {
     params.set('include_hidden', '1')
   }
   if (filters?.includeTotal === false) {
@@ -99,9 +100,10 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   return dexUrl(`/orders/latest${qs ? `?${qs}` : ''}`)
 }
 
-export function useLatestOrders(tab: OrderTab, filters?: OrderFilters) {
+/** Null filters ask for nothing at all. */
+export function useLatestOrders(tab: OrderTab, filters?: OrderFilters | null) {
   const { data, error, isLoading } = useDexSWR<LatestOrdersResponse>(
-    buildUrl(tab, filters)
+    filters === null ? null : buildUrl(tab, filters)
   )
 
   return {

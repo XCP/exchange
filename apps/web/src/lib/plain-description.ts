@@ -7,7 +7,7 @@
 export function plainDescription(text: string | null | undefined, asset: string): string | null {
   const said = text?.replace(/\s+/g, ' ').trim()
   if (!said || said.length < 3 || said.toLowerCase() === asset.toLowerCase()) return null
-  if (/:\/\/|^(stamp|data|ipfs|ord|ar|imgur|arweave)\b[:/]|^[{<[]/i.test(said)) return null
+  if (/:\/\/|^(stamp|data|ipfs|ord|ar|imgur|arweave)\b[:/]|^[{<[]|[{}<>]|=>|\(\)/i.test(said)) return null
   if (/[a-z0-9-]\.[a-z]{2,}(?![a-z])/i.test(said)) return null
   // One unbroken run is an id or a hash, not a sentence.
   return !said.includes(' ') && said.length > 24 ? null : said

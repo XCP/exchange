@@ -378,7 +378,7 @@ export function DispenseWidget({
                 </>
               ) : undefined}
             >
-              {eachBtc && <>1 {assetLabel} = {displayText(big(eachBtc).toFixed(8))} BTC{btcPrice && <span className="text-zinc-400"> ({money(num(eachBtc) * btcPrice, true)})</span>}</>}
+              {eachBtc && <>{assetLabel.length > 13 ? 'Each' : `1 ${assetLabel} =`} {displayText(big(eachBtc).toFixed(8))} BTC{btcPrice && <span className="text-zinc-400"> ({money(num(eachBtc) * btcPrice, true)})</span>}</>}
             </PriceLine>
           )}
 

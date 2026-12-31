@@ -8,10 +8,13 @@ import { FormSettings, ExpirationSetting, FeeRateSetting, SlippageSetting } from
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
+import { useUsdPer } from '@/components/home/use-pick'
+import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
+import { openOrders } from '@/lib/open-offers'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
-import { useFeeRate } from '@/lib/hooks/useNetworkInfo'
+import { useFeeRate, useLatestBlock } from '@/lib/hooks/useNetworkInfo'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
 import { poolOffers } from '@/lib/pool-offers'
 import type { TradePlan } from '@/lib/trade-plan'
@@ -75,13 +78,21 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const { info } = useAssetInfo(token.name || null)
   const { dispensers, isLoading } = useAssetDispensers(setup.money && setup.money.name !== 'BTC' ? '' : token.name, 200)
   const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
-  /** With a pool there is a price to be had now. Without one, a dispenser with stock is; failing both, an order asks for one. */
+  const height = useLatestBlock()?.height ?? null
+  const usdPer = useUsdPer()
+  const { orders, isLoading: ordersLoading } = useLatestOrders('open', plain ? null : { baseAsset: token.name, includeTotal: false })
+  /** The cheapest order in XCP, and whether it beats every dispenser. */
+  const asks = openOrders(orders, height).flatMap((r) => r.asset === token.name && r.tone === 'sell' && r.paid?.asset === 'XCP' && r.amount ? [r.paid.amount / r.amount] : [])
+  const orderWins = asks.length > 0 && (inStock.length === 0 ||
+    (usdPer.XCP != null && usdPer.BTC != null && Math.min(...asks) * usdPer.XCP < Math.min(...inStock.map((d) => Number(d.price_normalized))) * usdPer.BTC))
+  /** With a pool there is a price to be had now. Without one, whichever is cheaper of an order and a dispenser; failing all, an order asks for one. */
   const usual = (): { money: Leg; limit: boolean } | null => {
     if (plain) return { money: BTC, limit: side === 'sell' }
     if (venuesLoading) return null
     if (venues.some((p) => p.counter_asset === 'XCP')) return { money: XCP, limit: false }
     if (side === 'sell') return { money: XCP, limit: true }
-    if (isLoading) return null
+    if (isLoading || ordersLoading) return null
+    if (orderWins) return { money: XCP, limit: false }
     return inStock.length > 0 ? { money: BTC, limit: false } : { money: XCP, limit: true }
   }
   const deal = setup.money ? { money: setup.money, limit: setup.limit ?? false } : usual()
