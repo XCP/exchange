@@ -416,21 +416,23 @@ export function DispenseWidget({
               <FormNotice tone="warn">Also buys {alsoPays.map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`).join(', ')}</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
-            <ConnectCTA onClick={submit} disabled={!ready}>
-              {busy
-                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                : dispensers.length === 0 && !dispensersLoading
-                  ? 'None for sale'
-                  : !typed && !(spending && !forSpend)
-                    ? 'Enter an amount'
-                    : address && !btcKnown
-                      ? btcLoading ? 'Checking balance…' : 'Balance unavailable'
-                      : shortOfBalance
-                        ? 'Not enough BTC'
-                        : `Buy ${assetLabel}`}
-            </ConnectCTA>
+            {txStatus === 'confirmed' && txid ? (
+              <TxBroadcast txid={txid} onReset={reset} />
+            ) : (
+              <ConnectCTA onClick={submit} disabled={!ready}>
+                {busy
+                  ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                  : dispensers.length === 0 && !dispensersLoading
+                    ? 'None for sale'
+                    : !typed && !(spending && !forSpend)
+                      ? 'Enter an amount'
+                      : address && !btcKnown
+                        ? btcLoading ? 'Checking balance…' : 'Balance unavailable'
+                        : shortOfBalance
+                          ? 'Not enough BTC'
+                          : `Buy ${assetLabel}`}
+              </ConnectCTA>
+            )}
           </PanelSection>
         </Panel>
 
@@ -731,23 +733,25 @@ function CreateDispenser({
               <FormNotice tone="warn">Whole ones only, {formatAmount(strandedRemainder)} won’t sell</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
-            <ConnectCTA onClick={submit} disabled={!ready} tone="sell">
-              {busy
-                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                : priceNum <= 0
-                  ? 'Enter a price'
-                  : escrowNum <= 0
-                    ? 'Enter an amount'
-                    : address && !balanceKnown
-                      ? balanceError
-                        ? 'Balance unavailable'
-                        : 'Checking balance…'
-                      : overBalance
-                        ? `Not enough ${assetLabel}`
-                        : 'Open dispenser'}
-            </ConnectCTA>
+            {txStatus === 'confirmed' && txid ? (
+              <TxBroadcast txid={txid} onReset={reset} />
+            ) : (
+              <ConnectCTA onClick={submit} disabled={!ready} tone="sell">
+                {busy
+                  ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                  : priceNum <= 0
+                    ? 'Enter a price'
+                    : escrowNum <= 0
+                      ? 'Enter an amount'
+                      : address && !balanceKnown
+                        ? balanceError
+                          ? 'Balance unavailable'
+                          : 'Checking balance…'
+                        : overBalance
+                          ? `Not enough ${assetLabel}`
+                          : 'Open dispenser'}
+              </ConnectCTA>
+            )}
           </PanelSection>
         </Panel>
 

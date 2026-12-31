@@ -2,6 +2,7 @@
 
 import Image from 'next/image'
 import { Dialog as D } from 'radix-ui'
+import { trackOnce } from '@/lib/analytics'
 import type { WalletChooserState } from '@xcp/wallet-sdk/react'
 
 const ACTION = 'flex h-10 shrink-0 items-center rounded-full px-4 text-[15px] font-semibold transition-colors'
@@ -33,7 +34,7 @@ export function WalletModal({ chooser }: { chooser: WalletChooserState }) {
                   <span className="min-w-0 flex-1 truncate font-medium text-zinc-100">{wallet.name}</span>
                   {wallet.installed
                     ? <button type="button" onClick={() => void chooser.choose(wallet.id)} className={`${ACTION} ${tone}`}>Connect</button>
-                    : <a href={wallet.installUrl} target="_blank" rel="noopener noreferrer" className={`${ACTION} ${tone}`}>Install</a>}
+                    : <a href={wallet.installUrl} onClick={() => trackOnce('wallet install')} target="_blank" rel="noopener noreferrer" className={`${ACTION} ${tone}`}>Install</a>}
                 </li>
               )
             })}

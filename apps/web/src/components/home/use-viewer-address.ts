@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useHomeTrade } from '@/components/home/trade-state'
+import { shortName } from '@/lib/metadata'
 
 /**
  * Gives the asset open on the front page its own address, without leaving the
@@ -20,6 +21,13 @@ export function useViewerAddress(on: boolean) {
     const path = `/${encodeURIComponent(label)}`
     if (window.location.pathname === path) return
     window.history[window.location.pathname === '/' ? 'pushState' : 'replaceState'](null, '', path)
+  }, [label])
+
+  useEffect(() => {
+    if (!label) return
+    const home = document.title
+    document.title = `${shortName(label)} | XCP DEX`
+    return () => { document.title = home }
   }, [label])
 
   useEffect(() => {

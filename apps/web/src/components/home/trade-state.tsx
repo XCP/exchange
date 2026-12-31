@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { trackOnce } from '@/lib/analytics'
 import type { TradePlan } from '@/lib/trade-plan'
 
 export interface Pick {
@@ -56,7 +57,10 @@ const Context = createContext<TradeState | null>(null)
 export function HomeTradeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{ pick: Pick | null; opened: Pick | null; viewed: Viewed | null; among: Pick[]; version: number; acting: boolean }>({ pick: null, opened: null, viewed: null, among: [], version: 0, acting: false })
   const choose = useCallback((pick: Pick, among: Pick[] = []) => setState((s) => ({ pick, opened: pick, viewed: pickedAsset(pick), among, version: s.version + 1, acting: false })), [])
-  const use = useCallback((pick: Pick) => setState((s) => ({ ...s, pick, version: s.version + 1, acting: true })), [])
+  const use = useCallback((pick: Pick) => {
+    trackOnce('trade started')
+    setState((s) => ({ ...s, pick, version: s.version + 1, acting: true }))
+  }, [])
   const follow = useCallback((viewed: Viewed) => setState((s) => ({
     ...s,
     pick: null,

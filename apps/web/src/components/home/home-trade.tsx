@@ -8,6 +8,7 @@ import { FormSettings, ExpirationSetting, FeeRateSetting, SlippageSetting } from
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
+import { trackOnce } from '@/lib/analytics'
 import { useUsdPer } from '@/components/home/use-pick'
 import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
 import { openOrders } from '@/lib/open-offers'
@@ -115,6 +116,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const suggested = useFeeRate()
   /** Once the form is about something else, the row it started from no longer describes it. */
   const change = (next: Partial<Setup>) => {
+    trackOnce('trade started')
     setSetup({ ...setup, ...(deal && { money, limit: deal.limit }), ...next })
     onChange(next.token ?? token)
   }

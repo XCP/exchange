@@ -41,8 +41,9 @@ export async function handleTradesLatest(request: Request, db: D1Database): Prom
       `SELECT t.id, t.source_type AS kind, t.block_index, t.block_time, t.tx1_hash AS tx_hash,
               t.base_asset, t.quote_asset, ps.base_asset_longname, ps.quote_asset_longname,
               t.side, t.price, t.amount, t.volume, t.taker
-       FROM trades t LEFT JOIN pair_stats ps ON ps.pair = t.pair
-       WHERE ${where} ORDER BY t.block_time DESC, t.id DESC LIMIT ? OFFSET ?`,
+       FROM (SELECT t.id FROM trades t WHERE ${where} ORDER BY t.block_time DESC, t.id DESC LIMIT ? OFFSET ?) page
+       CROSS JOIN trades t ON t.id = page.id LEFT JOIN pair_stats ps ON ps.pair = t.pair
+       ORDER BY t.block_time DESC, t.id DESC`,
     )
     .bind(...binds, limit, offset);
 

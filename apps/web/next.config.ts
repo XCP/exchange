@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
   // were shared and indexed, so these have to keep resolving.
   async redirects() {
     return [
+      // One address for the site. A wallet is connected to one of them, not to both.
+      { source: '/:path((?!api/).*)', has: [{ type: 'host', value: 'www.xcpdex.com' }], destination: 'https://xcpdex.com/:path', permanent: false },
       // These two keep working because they are literal paths, matched ahead
       // of the deep-link catch-all below them.
       { source: '/swap/sell', destination: '/atomic/sell', permanent: true },
@@ -32,6 +34,7 @@ const nextConfig: NextConfig = {
       // — /pool/:lp_asset is a detail page and stays where it is.
       // A collection used to be a query on the list; it has a page of its own now.
       { source: '/explore/:list(orders|dispensers)', has: [{ type: 'query', key: 'v', value: '(?<collection>[\\w-]+)' }], destination: '/explore/:list/:collection', permanent: false },
+      { source: '/address/:address', destination: 'https://www.xcp.io/address/:address', permanent: false },
       { source: '/trade', destination: '/explore/orders', permanent: true },
       { source: '/dispensers', destination: '/explore/dispensers', permanent: true },
       { source: '/pool', destination: '/explore/pools', permanent: true },

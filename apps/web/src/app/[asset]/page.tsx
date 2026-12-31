@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
-import { assetExists, fetchAssetFacts, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetchPool } from '@/lib/api/server'
+import { assetExists, fetchAssetFacts, fetchAssetFloor, fetchAssetInfo, fetchPool } from '@/lib/api/server'
 import { buildPoolMetadata } from '@/lib/metadata'
 import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
@@ -39,25 +39,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     )
   }
 
-  // Three cached reads in parallel. Metadata must not become the slowest thing
-  // on the page, and every one of these degrades to null rather than throwing.
-  const [info, pair, disp] = await Promise.all([
-    fetchAssetInfo(asset),
-    fetchPairStats(`${asset}_XCP`),
-    fetchDispenserStats(asset),
-  ])
-
-  // XCP priced in XCP is 1, which is true and useless. Its dollar history
-  // lives at /price/XCP; here the dispenser count is the real fact.
-  const pricedInXcp = asset.toUpperCase() !== 'XCP'
-
-  return buildAssetMetadata(asset, info?.asset_longname ?? asset, {
-    price: pricedInXcp ? pair?.last_price : null,
-    change24h: pricedInXcp ? pair?.price_change_24h : null,
-    dispensers: disp?.active_dispensers,
-    supply: info?.supply_normalized,
-    locked: info?.locked,
-  })
+  // Metadata must not become the slowest thing on the page, and each of these gives null rather than throwing.
+  const info = await fetchAssetInfo(asset)
+  const { floor, last } = await fetchAssetFloor(info?.asset ?? asset)
+  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { floor, last, supply: info?.supply_normalized })
 }
 
 export default async function Page({ params, searchParams }: Props) {

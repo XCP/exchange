@@ -1,4 +1,4 @@
-import { cacheControl } from "../utils/cache";
+import { cacheControl, listCacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
 import { collectionColumns } from "../utils/collection";
 
@@ -27,6 +27,9 @@ export async function handleOrdersLatest(
                     ps.base_asset_longname, ps.quote_asset_longname,
                     ${collectionColumns("o.base_asset")}`;
 
+  // Names are matched loosely when nothing goes by the one given, for searching.
+  // `exact=1` is a page about one asset, where another's orders are wrong.
+  const byName = url.searchParams.get("exact") === "1";
   const conditions: string[] = [];
   const binds: (string | number)[] = [];
 
@@ -40,7 +43,7 @@ export async function handleOrdersLatest(
 
   if (asset) {
     const upper = asset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE base_asset = ? OR quote_asset = ? LIMIT 1`)
       .bind(upper, upper)
       .first();
@@ -55,7 +58,7 @@ export async function handleOrdersLatest(
 
   if (baseAsset) {
     const upper = baseAsset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE base_asset = ? LIMIT 1`)
       .bind(upper)
       .first();
@@ -70,7 +73,7 @@ export async function handleOrdersLatest(
 
   if (quoteAsset) {
     const upper = quoteAsset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE quote_asset = ? LIMIT 1`)
       .bind(upper)
       .first();
@@ -133,7 +136,8 @@ export async function handleOrdersLatest(
   const orderBy = sort === "expire_index:asc"
     ? ` ORDER BY o.expire_index IS NULL ASC, o.expire_index ASC, o.rowid DESC`
     : sort === "expire_index:desc"
-      ? ` ORDER BY o.expire_index IS NULL ASC, o.expire_index DESC, o.rowid DESC`
+      // Orders that never expire sort last by themselves here, and saying so again would cost the index.
+      ? ` ORDER BY o.expire_index DESC, o.rowid DESC`
       : sort === "price:asc"
         ? ` ORDER BY o.price ASC, o.rowid DESC`
         : sort === "price:desc"
@@ -141,7 +145,11 @@ export async function handleOrdersLatest(
           // Many orders share a block, so the row settles which page each is on.
           : ` ORDER BY o.block_index DESC, o.rowid DESC`;
 
-  const dataQuery = `SELECT ${columns} FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${whereClause}${orderBy} LIMIT ? OFFSET ?`;
+  // The page is settled first and only its rows are filled in. Asked for in one
+  // go, every matching row has its columns and collection looked up to be sorted.
+  const dataQuery = `SELECT ${columns}
+    FROM (SELECT o.rowid AS id FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${whereClause}${orderBy} LIMIT ? OFFSET ?) page
+    CROSS JOIN orders o ON o.rowid = page.id LEFT JOIN pair_stats ps ON o.pair = ps.pair${orderBy}`;
   const countQuery = `SELECT COUNT(*) as total FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${whereClause}`;
 
   const dataStmt = db.prepare(dataQuery).bind(...binds, limit, offset);
@@ -216,6 +224,6 @@ export async function handleOrdersLatest(
 
   return Response.json(
     { orders: dataResult.results, total, limit, offset },
-    { headers: { "Cache-Control": cacheControl(url, 60) } }
+    { headers: { "Cache-Control": listCacheControl(url, 60) } }
   );
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Dialog as D } from 'radix-ui'
 import { AssetArt } from '@/components/home/live-table'
@@ -15,6 +15,8 @@ export function SearchPalette() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  /** Enter was pressed for this before its results were in. */
+  const [entered, setEntered] = useState<string | null>(null)
   const { price } = useDisplayPreferences()
   // No asset has a space in its name, though people type them.
   const wanted = query.replace(/\s+/g, '')
@@ -51,24 +53,33 @@ export function SearchPalette() {
 
   const change = (o: boolean) => {
     setOpen(o)
-    if (!o) { setQuery(''); setCursor(0) }
+    if (!o) { setQuery(''); setCursor(0); setEntered(null) }
   }
   const go = (row: FoundAsset) => {
     change(false)
     router.push(`/${encodeURIComponent(row.name)}`)
   }
+  const pick = () => {
+    if (rows[cursor]) go(rows[cursor])
+    // Not everything with a page can be searched for, so a full name goes straight to it.
+    else if (/\.|^A\d+$/i.test(wanted)) go({ asset: wanted, name: wanted, note: '', last: null })
+  }
+  // What is listed while loading belongs to the letters before, so the choice waits for its own.
+  const arrive = useEffectEvent(pick)
+  useEffect(() => {
+    if (!entered || entered !== wanted || isLoading) return
+    const soon = setTimeout(() => arrive(), 0)
+    return () => clearTimeout(soon)
+  }, [entered, wanted, isLoading])
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
     if (step) {
       e.preventDefault()
       if (rows.length) setCursor((c) => (c + step + rows.length) % rows.length)
-    } else if (e.key === 'Enter' && rows[cursor]) {
+    } else if (e.key === 'Enter') {
       e.preventDefault()
-      go(rows[cursor])
-    } else if (e.key === 'Enter' && !isLoading && /\.|^A\d+$/i.test(wanted)) {
-      // Not everything with a page can be searched for, so a full name goes straight to it.
-      e.preventDefault()
-      go({ asset: wanted, name: wanted, note: '', last: null })
+      if (isLoading && !browsing) setEntered(wanted)
+      else pick()
     }
   }
 

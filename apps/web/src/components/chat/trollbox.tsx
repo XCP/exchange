@@ -1,5 +1,6 @@
 'use client'
 
+import { trackOnce } from '@/lib/analytics'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { age } from '@/lib/age'
@@ -19,7 +20,7 @@ export function Trollbox() {
   const close = () => { setOpen(false); button.current?.focus() }
   return (
     <>
-      <button ref={button} type="button" aria-expanded={open} aria-label="Trollbox" onClick={() => setOpen(!open)} className={`flex h-full items-center gap-1.5 font-medium transition-colors hover:text-zinc-100 ${open ? 'text-zinc-100' : ''}`}>
+      <button ref={button} type="button" aria-expanded={open} aria-label="Trollbox" onClick={() => { if (!open) trackOnce('chat opened'); setOpen(!open) }} className={`flex h-full items-center gap-1.5 font-medium transition-colors hover:text-zinc-100 ${open ? 'text-zinc-100' : ''}`}>
         <span className="relative">
           <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3.5h12v8H7.5L4.5 14v-2.5H2z" /></svg>
           {unread && <span className="absolute -right-1 -top-1 size-2 rounded-full bg-green-500"><span className="sr-only">New messages</span></span>}

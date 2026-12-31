@@ -1,6 +1,9 @@
 'use client'
 
-import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { QUIET_BUTTON } from '@/components/browse/page-shell'
+import { trackOnce } from '@/lib/analytics'
 import { PASS, type Access } from '@/lib/hooks/useFullHistory'
 import { pageList } from '@/lib/page-list'
 import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
@@ -54,27 +57,29 @@ function Arrow({ left }: { left?: boolean }) {
   return <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={left ? 'M10 3L5 8l5 5' : 'M6 3l5 5-5 5'} /></svg>
 }
 
-const BUTTON = 'flex h-11 shrink-0 items-center justify-center rounded-full bg-zinc-100 px-5 font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-60'
+const PassDialog = dynamic(() => import('@/components/home/pass-dialog').then((m) => m.PassDialog), { ssr: false })
 
 /** Where the free part of a history ends: how much more there is, and what opens it. */
 export function HistoryGate({ access, total, what, onRetry }: { access: Access; total: number | null; what: string; onRetry: () => void }) {
   const wallet = useConnectFlow()
+  const [buying, setBuying] = useState(false)
+  useEffect(() => trackOnce('pass offered'), [])
   return (
-    <div className="mt-3 flex flex-col gap-4 rounded-2xl bg-zinc-800/50 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl bg-zinc-800/50 p-4 pl-5">
       <div>
-        <h4 className="font-semibold text-zinc-50">{total ? `See all ${n(total)} ${what}` : 'See the whole history'}</h4>
+        <h4 className="font-semibold text-zinc-50">{total ? `All ${n(total)} ${what}` : 'The whole history'}</h4>
         <p className="mt-0.5 text-zinc-400">
-          {access === 'none' ? `The connected wallet holds no ${PASS}. Any amount opens every page.`
-            : access === 'unknown' ? `Could not check this wallet for ${PASS} just now.`
-              : `Hold any amount of ${PASS} to go straight to any page, back to the first.`}
+          {access === 'none' ? `No ${PASS} in this wallet` : access === 'unknown' ? 'Wallet balance didn’t load' : `Hold 1 ${PASS}`}
         </p>
         {wallet.connectError && access === 'guest' && <p className="mt-1 text-amber-300">{wallet.connectError}</p>}
       </div>
-      {access === 'none' ? <Link href={`/${PASS}`} className={BUTTON}>Get {PASS}</Link>
-        : access === 'unknown' ? <button type="button" onClick={onRetry} className={BUTTON}>Try again</button>
-          : access === 'checking' ? <span className="text-zinc-400">Checking your wallet…</span>
-            : <button type="button" onClick={wallet.start} disabled={wallet.connecting} className={BUTTON}>{wallet.connecting ? 'Connecting…' : 'Connect wallet'}</button>}
+      <div className="flex flex-wrap gap-2">
+        {access === 'guest' && <button type="button" onClick={wallet.start} disabled={wallet.connecting} className={QUIET_BUTTON}>{wallet.connecting ? 'Connecting…' : 'I have one'}</button>}
+        {access === 'unknown' ? <button type="button" onClick={onRetry} className={QUIET_BUTTON}>Try again</button>
+          : <button type="button" disabled={access === 'checking'} onClick={() => setBuying(true)} className="flex h-11 items-center justify-center rounded-full bg-zinc-100 px-5 font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-60">{access === 'checking' ? 'Checking…' : `Get ${PASS}`}</button>}
+      </div>
       {wallet.walletModal}
+      {buying && <PassDialog onClose={() => setBuying(false)} />}
     </div>
   )
 }

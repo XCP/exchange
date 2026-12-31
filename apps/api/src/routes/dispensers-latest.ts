@@ -1,4 +1,4 @@
-import { cacheControl } from "../utils/cache";
+import { cacheControl, listCacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
 import { collectionColumns } from "../utils/collection";
 
@@ -8,6 +8,8 @@ export async function handleDispensersLatest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const asset = url.searchParams.get("asset");
+  /** Only this asset, never one with a similar name: see /orders/latest. */
+  const byName = url.searchParams.get("exact") === "1";
   const source = url.searchParams.get("source");
   const limit = parseLimit(url.searchParams.get("limit"), 250, 500);
   const offset = parseOffset(url.searchParams.get("offset"));
@@ -27,7 +29,7 @@ export async function handleDispensersLatest(
   if (asset) {
     const upper = asset.toUpperCase();
     // Check for exact match first; fall back to fuzzy
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM dispensers WHERE asset = ? LIMIT 1`)
       .bind(upper)
       .first();
@@ -87,7 +89,10 @@ export async function handleDispensersLatest(
   else if (sort === "time") orderClause = "ORDER BY d.block_index ASC";
   else if (sort === "time_desc") orderClause = "ORDER BY d.block_index DESC";
 
-  const dataQuery = `SELECT ${columns} FROM dispensers d${joinClause}${whereClause} ${orderClause} LIMIT ? OFFSET ?`;
+  // The page first, then its columns: see /orders/latest.
+  const dataQuery = `SELECT ${columns}
+    FROM (SELECT d.rowid AS id FROM dispensers d${whereClause} ${orderClause} LIMIT ? OFFSET ?) page
+    CROSS JOIN dispensers d ON d.rowid = page.id${joinClause} ${orderClause}`;
   const countQuery = `SELECT COUNT(*) as total FROM dispensers d${whereClause}`;
 
   const dataStmt = db.prepare(dataQuery).bind(...binds, limit, offset);
@@ -115,7 +120,7 @@ export async function handleDispensersLatest(
 
   return Response.json(
     { dispensers: dataResult.results, total, limit, offset },
-    { headers: { "Cache-Control": cacheControl(url, 30) } }
+    { headers: { "Cache-Control": listCacheControl(url, 30) } }
   );
 }
 
@@ -125,6 +130,8 @@ export async function handleDispensesLatest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const asset = url.searchParams.get("asset");
+  /** Only this asset, never one with a similar name: see /orders/latest. */
+  const byName = url.searchParams.get("exact") === "1";
   const limit = parseLimit(url.searchParams.get("limit"), 250, 500);
   const offset = parseOffset(url.searchParams.get("offset"));
 
@@ -138,13 +145,15 @@ export async function handleDispensesLatest(
     );
   }
 
+  let exact = false;
   if (asset) {
     const upper = asset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM dispenses WHERE asset = ? LIMIT 1`)
       .bind(upper)
       .first();
-    if (exactCheck) {
+    exact = Boolean(exactCheck);
+    if (exact) {
       conditions.push(`e.asset = ?`);
       binds.push(upper);
     } else {
@@ -183,13 +192,16 @@ export async function handleDispensesLatest(
   const joinClause = ` LEFT JOIN dispenser_stats ds_ln ON e.asset = ds_ln.asset`;
 
   const sort = url.searchParams.get("sort");
-  let orderClause = "ORDER BY e.block_index DESC, e.id DESC";
+  // One asset's own sales are indexed by time. By block, the whole ledger is read to find them.
+  let orderClause = exact ? "ORDER BY e.block_time DESC, e.block_index DESC, e.id DESC" : "ORDER BY e.block_index DESC, e.id DESC";
   if (sort === "price") orderClause = "ORDER BY e.execution_price ASC";
   else if (sort === "price_desc") orderClause = "ORDER BY e.execution_price DESC";
   else if (sort === "time") orderClause = "ORDER BY e.block_index ASC";
   else if (sort === "time_desc") orderClause = "ORDER BY e.block_index DESC";
 
-  const dataQuery = `SELECT ${columns} FROM dispenses e${joinClause}${whereClause} ${orderClause} LIMIT ? OFFSET ?`;
+  const dataQuery = `SELECT ${columns}
+    FROM (SELECT e.id FROM dispenses e${whereClause} ${orderClause} LIMIT ? OFFSET ?) page
+    CROSS JOIN dispenses e ON e.id = page.id${joinClause} ${orderClause}`;
   const countQuery = `SELECT COUNT(*) as total FROM dispenses e${whereClause}`;
 
   const dataStmt = db.prepare(dataQuery).bind(...binds, limit, offset);
@@ -222,6 +234,6 @@ export async function handleDispensesLatest(
 
   return Response.json(
     { dispenses: dataResult.results, total, limit, offset },
-    { headers: { "Cache-Control": cacheControl(url, 30) } }
+    { headers: { "Cache-Control": listCacheControl(url, 30) } }
   );
 }

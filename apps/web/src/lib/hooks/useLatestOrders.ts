@@ -74,6 +74,9 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   if (filters?.quoteAsset) {
     params.set('quote_asset', filters.quoteAsset)
   }
+  if (filters?.asset || filters?.baseAsset || filters?.quoteAsset) {
+    params.set('exact', '1')
+  }
   if (filters?.source) {
     params.set('source', filters.source)
   }

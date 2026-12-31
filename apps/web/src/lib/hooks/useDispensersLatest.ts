@@ -60,7 +60,10 @@ function buildDispensersUrl(filters?: DispenserFilters, limit: number = 250): st
   const params = new URLSearchParams()
   params.set('limit', String(limit))
   if (filters?.status) params.set('status', filters.status)
-  if (filters?.asset) params.set('asset', filters.asset)
+  if (filters?.asset) {
+    params.set('asset', filters.asset)
+    params.set('exact', '1')
+  }
   if (filters?.source) params.set('source', filters.source)
   if (filters?.tag) params.set('tag', filters.tag)
   if (filters?.offset) params.set('offset', String(filters.offset))
@@ -75,7 +78,10 @@ function buildDispensersUrl(filters?: DispenserFilters, limit: number = 250): st
 function buildDispensesUrl(filters?: DispenserFilters, limit: number = 250): string {
   const params = new URLSearchParams()
   params.set('limit', String(limit))
-  if (filters?.asset) params.set('asset', filters.asset)
+  if (filters?.asset) {
+    params.set('asset', filters.asset)
+    params.set('exact', '1')
+  }
   if (filters?.tag) params.set('tag', filters.tag)
   if (filters?.offset) params.set('offset', String(filters.offset))
   // Hidden is for lists to browse. Asked about one asset by name, what it has is the answer.

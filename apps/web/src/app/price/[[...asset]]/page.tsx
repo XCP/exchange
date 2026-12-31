@@ -18,7 +18,7 @@ interface Props {
 }
 
 const usd = (v: number | null | undefined) =>
-  v == null ? null : `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : 0 })}`
+  v == null ? null : `$${v.toLocaleString('en-US', v < 1000 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const coin = readCoin((await params).asset)

@@ -612,8 +612,9 @@ export function PoolManagePanel({
                 </FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
-              {status === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
+              {status === 'confirmed' && txid ? (
+                <TxBroadcast txid={txid} onReset={reset} />
+              ) : cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
             </PanelSection>
           </>
         ) : (
@@ -685,8 +686,9 @@ export function PoolManagePanel({
                 <FormNotice tone="error">You hold no LP tokens for this pool.</FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
-              {status === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-              {cta('Withdraw liquidity', !withdrawValid)}
+              {status === 'confirmed' && txid ? (
+                <TxBroadcast txid={txid} onReset={reset} />
+              ) : cta('Withdraw liquidity', !withdrawValid)}
             </PanelSection>
           </>
         )}

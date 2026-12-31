@@ -676,40 +676,42 @@ export function SwapWidget({
             <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
-          {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
           {/* The button says what is actually stopping the trade. A disabled
               control with a generic label makes the visitor hunt the card for
               the reason; naming it here means there is nothing to hunt for.
               Past 5% impact it turns red and asks for the press again — the
               trade is allowed, but not on the quiet default styling. */}
-          <ConnectCTA
-            onClick={submit}
-            disabled={!ready}
-            tone={incomplete || blocked ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
-          >
-            {busy
-              ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-              : incomplete
-                ? 'Pick an asset'
-                : blocked
-                  ? 'Pick two assets'
-                  : giveBase === null && !solving && !tooMuch
-                    ? 'Enter an amount'
-                    : balanceError && !balanceKnown
-                      ? 'Balance unavailable'
-                      : tooMuch
-                        ? 'Not enough on offer'
-                        : insufficient
-                          ? `Not enough ${giveLabel}`
-                          : staleQuote && outRaw === 0
-                            ? 'Getting price…'
-                            : !balanceKnown
-                              ? 'Checking balance…'
-                              : impact >= 5
-                                ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, −${impact.toFixed(1)}%`
-                                : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
-          </ConnectCTA>
+          {txStatus === 'confirmed' && txid ? (
+            <TxBroadcast txid={txid} onReset={reset} />
+          ) : (
+            <ConnectCTA
+              onClick={submit}
+              disabled={!ready}
+              tone={incomplete || blocked ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
+            >
+              {busy
+                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                : incomplete
+                  ? 'Pick an asset'
+                  : blocked
+                    ? 'Pick two assets'
+                    : giveBase === null && !solving && !tooMuch
+                      ? 'Enter an amount'
+                      : balanceError && !balanceKnown
+                        ? 'Balance unavailable'
+                        : tooMuch
+                          ? 'Not enough on offer'
+                          : insufficient
+                            ? `Not enough ${giveLabel}`
+                            : staleQuote && outRaw === 0
+                              ? 'Getting price…'
+                              : !balanceKnown
+                                ? 'Checking balance…'
+                                : impact >= 5
+                                  ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, −${impact.toFixed(1)}%`
+                                  : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
+            </ConnectCTA>
+          )}
         </PanelSection>
       </Panel>
 

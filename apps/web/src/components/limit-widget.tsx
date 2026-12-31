@@ -368,33 +368,35 @@ export function LimitWidget({
             <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
-          {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
-          <ConnectCTA
-            onClick={submit}
-            disabled={!ready}
-            tone={!asset || samePair ? 'muted' : side === 'sell' ? 'sell' : 'primary'}
-          >
-            {busy
-              ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-              : !asset
-                ? 'Select a token'
-                : samePair
-                  ? 'Pick a different pair'
-                  : !(priceNum > 0)
-                    ? 'Enter a price'
-                    : !(amountNum > 0)
-                      ? 'Enter an amount'
-                      : address && !balanceKnown
-                        ? balanceError
-                          ? 'Balance unavailable'
-                          : 'Checking balance…'
-                        : insufficient
-                          ? `Not enough ${side === 'buy' ? quoteLabel : assetLabel}`
-                          : crosses
-                            ? `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`
-                            : `Place ${side} order`}
-          </ConnectCTA>
+          {txStatus === 'confirmed' && txid ? (
+            <TxBroadcast txid={txid} onReset={reset} />
+          ) : (
+            <ConnectCTA
+              onClick={submit}
+              disabled={!ready}
+              tone={!asset || samePair ? 'muted' : side === 'sell' ? 'sell' : 'primary'}
+            >
+              {busy
+                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                : !asset
+                  ? 'Select a token'
+                  : samePair
+                    ? 'Pick a different pair'
+                    : !(priceNum > 0)
+                      ? 'Enter a price'
+                      : !(amountNum > 0)
+                        ? 'Enter an amount'
+                        : address && !balanceKnown
+                          ? balanceError
+                            ? 'Balance unavailable'
+                            : 'Checking balance…'
+                          : insufficient
+                            ? `Not enough ${side === 'buy' ? quoteLabel : assetLabel}`
+                            : crosses
+                              ? `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`
+                              : `Place ${side} order`}
+            </ConnectCTA>
+          )}
         </PanelSection>
       </Panel>
 

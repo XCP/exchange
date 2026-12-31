@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { PageShell } from '@/components/browse/page-shell'
 
 export const metadata: Metadata = {
-  title: 'Market Data Methodology | XCP DEX',
+  title: 'Our data',
   description:
     'How XCP DEX calculates prices and volumes: completed Counterparty order-book settlements, AMM pool fills, and payment-capped dispenser executions.',
 }

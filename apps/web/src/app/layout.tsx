@@ -22,16 +22,16 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://xcpdex.com"),
-  title: "XCP DEX - Trade Crypto Peer-to-Peer",
-  description:
-    "Peer-to-peer trading on the Counterparty Decentralized Exchange. No counterparty risk.",
+  title: { default: "Trade XCP on Bitcoin | XCP DEX", template: "%s | XCP DEX" },
+  description: "Buy and sell XCP, Rare Pepes and every other Counterparty token on Bitcoin, through orders, dispensers and pools.",
   openGraph: {
     siteName: "XCP DEX",
     type: "website",
     locale: "en_US",
+    images: [{ url: "/og.png", width: 1200, height: 630 }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
   },
   robots: { index: true, follow: true },
 };

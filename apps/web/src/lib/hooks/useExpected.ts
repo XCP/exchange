@@ -13,7 +13,7 @@ const MOST_ASSETS = 12
 
 async function restingFor(asset: string): Promise<[string, Resting]> {
   const [book, venues] = await Promise.all([
-    fetcher<{ orders: LatestOrder[] }>(dexUrl(`/orders/latest?status=open&base_asset=${encodeURIComponent(asset)}&quote_asset=XCP&count=0&limit=200`)),
+    fetcher<{ orders: LatestOrder[] }>(dexUrl(`/orders/latest?status=open&exact=1&base_asset=${encodeURIComponent(asset)}&quote_asset=XCP&count=0&limit=200`)),
     fetcher<{ pools: PoolVenue[] }>(dexUrl(`/assets/${encodeURIComponent(asset)}/pool-venue`)),
   ])
   const orders = openOrders(book.orders, null).flatMap((r) => (r.tone !== 'plain' && r.paid && r.amount ? [{ tone: r.tone, price: r.paid.amount / r.amount }] : []))

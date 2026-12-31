@@ -7,7 +7,7 @@ import { fetchDexStatus } from '@/lib/api/server'
 import { discard } from '@/lib/net'
 
 export const metadata: Metadata = {
-  title: 'Status | XCP DEX',
+  title: 'Status',
   description: 'Live health of the XCP DEX market API and Counterparty indexer: indexed Bitcoin height, network tip, and lag.',
 }
 

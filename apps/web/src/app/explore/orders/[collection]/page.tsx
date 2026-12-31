@@ -8,8 +8,10 @@ interface Props { params: Promise<{ collection: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { collection } = await params
-  const name = (await fetchCollections())?.find((c) => c.slug === collection)?.name ?? collection
-  return buildStaticMetadata(`${name} Orders`, `Orders for ${name} on Counterparty.`, `/explore/orders/${collection}`)
+  const all = await fetchCollections()
+  const name = all?.find((c) => c.slug === collection)?.name ?? collection
+  if (all && !all.some((c) => c.slug === collection)) return { title: 'Not found' }
+  return buildStaticMetadata(`${name} Orders`, `Every open ${name} order, and what has traded.`, `/explore/orders/${collection}`)
 }
 
 export default async function Page({ params }: Props) {

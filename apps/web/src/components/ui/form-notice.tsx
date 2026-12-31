@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 
 /**
  * Every message a trading form shows, in one shape.
@@ -63,11 +63,22 @@ export function FormNotice({
  * sentence is four chances to overstate it on one page and not the others.
  */
 export function TxBroadcast({ txid, onReset }: { txid: string; onReset: () => void }) {
+  const next = useContext(AfterTrade)
   return (
-    <FormNotice tone="success" action={{ label: 'New trade', onClick: onReset }}>
-      <a href={`https://xcp.io/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-        Broadcast
-      </a>
-    </FormNotice>
+    <>
+      <div role="status" className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-green-500/10 py-1.5 pl-4 pr-1.5 text-sm text-green-300">
+        <p>Broadcast</p>
+        <a href={`https://www.xcp.io/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="flex h-8 shrink-0 items-center rounded-full bg-white/10 px-3 font-medium text-zinc-50 transition-colors hover:bg-white/20">
+          View
+        </a>
+      </div>
+      {/* In the Buy button's place, so a second press can't pay twice. */}
+      <button type="button" onClick={next ? next.onClick : onReset} className="w-full rounded-2xl bg-zinc-100 py-4 text-[17px] font-semibold text-zinc-950 transition-colors hover:bg-white">
+        {next ? next.label : 'New trade'}
+      </button>
+    </>
   )
 }
+
+/** Where a sent trade leads, when it was made for something other than the next trade. */
+export const AfterTrade = createContext<{ label: string; onClick: () => void } | null>(null)

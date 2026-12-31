@@ -1,15 +1,8 @@
 import type { Metadata } from 'next'
 import { HomePage } from '@/components/home/home-page'
+import { buildStaticMetadata } from '@/lib/metadata'
 
-export const metadata: Metadata = {
-  title: 'XCP DEX - Trade Crypto Peer-to-Peer',
-  description:
-    'Real-time trading volume, top pairs, dispensers, and leaderboards for the Counterparty DEX.',
-  openGraph: {
-    title: 'XCP DEX - Trade Crypto Peer-to-Peer',
-    description: 'Live metrics for the Bitcoin-native Counterparty DEX.',
-  },
-}
+export const metadata: Metadata = { ...buildStaticMetadata('Trade XCP on Bitcoin', undefined, '/'), title: { absolute: 'Trade XCP on Bitcoin | XCP DEX' } }
 
 export default function Page() {
   return <HomePage />

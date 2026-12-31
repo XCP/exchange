@@ -7,6 +7,11 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  /* Scrollbars, menus and other parts the browser draws itself. */
+  color-scheme: dark;
+}
+
 body {
   background: var(--color-background);
   color: var(--color-foreground);

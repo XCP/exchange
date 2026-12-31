@@ -230,7 +230,7 @@ const isWide = (r: FeedRow) => (r.paid?.asset.length ?? 0) > 4
 
 function AssetOrders({ asset: only }: { asset: string }) {
   const { rows, isLoading } = useOrderRows()
-  const path = `/orders/latest?base_asset=${encodeURIComponent(only)}`
+  const path = `/orders/latest?exact=1&base_asset=${encodeURIComponent(only)}`
   const past = useHistory<LatestOrder>(`${path}&count=0`, 'orders')
   const ended = useMemo(() => pastOrders(past.items).filter((r) => r.asset === only), [past.items, only])
   const height = useLatestBlock()?.height ?? null
@@ -363,7 +363,7 @@ function Dispensers() {
 }
 
 function PastSales({ asset }: { asset: string }) {
-  const path = `/dispenses/latest?asset=${encodeURIComponent(asset)}`
+  const path = `/dispenses/latest?exact=1&asset=${encodeURIComponent(asset)}`
   const past = useHistory<LatestDispense>(`${path}&count=0`, 'dispenses')
   const rows = useMemo(() => dispensePayments(past.items), [past.items])
   const total = useHistoryTotal(past.older || rows.length > SOLD_ROWS ? path : null)
@@ -399,13 +399,15 @@ interface PastProps<T> extends Omit<FeedProps, 'loading'> {
 function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, place, ...feed }: PastProps<T>) {
   const { access, retry } = useFullHistory()
   const rateThen = useRateThen()
-  if (access === 'holder' && total != null && total > first) {
+  // Before there is a pass, whole lists are still paged for everyone, and the short ones just keep growing.
+  const paged = access === 'holder' || (access === 'free' && place != null)
+  if (paged && total != null && total > first) {
     return <Paged<T> {...feed} rateThen={rateThen} title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} place={place} />
   }
   return (
     <Growing
       {...feed} rateThen={rateThen} first={first} rows={rows} past={past}
-      most={access === 'holder' ? undefined : first + FREE_CLICKS * MORE_ROWS}
+      most={access === 'holder' || access === 'free' ? undefined : first + FREE_CLICKS * MORE_ROWS}
       beyond={<HistoryGate access={access} total={total} what={what} onRetry={retry} />}
     />
   )

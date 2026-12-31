@@ -5,7 +5,9 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { PairStats } from '@/lib/hooks/usePairStats'
 import type { DispenserStats } from '@/lib/hooks/useDispenserStats'
 import { assetInfoUrl, holdersUrl } from '@/lib/api/counterparty'
+import { floorOf, type Floor } from '@/lib/metadata'
 import { discard } from '@/lib/net'
+import { poolOffers } from '@/lib/pool-offers'
 
 /**
  * Deadline for server-side fetches.
@@ -194,6 +196,29 @@ export async function fetchDispenserStats(asset: string): Promise<DispenserStats
   } catch {
     return null
   }
+}
+
+async function fetchXcpPool(asset: string): Promise<{ asset_reserve: number; counter_reserve: number } | null> {
+  try {
+    const res = await internalFetch(`${DEX_API_BASE}/assets/${encodeURIComponent(asset)}/pool-venue`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS) })
+    if (!res.ok) return discard(res).then(() => null)
+    const { preferred } = await res.json()
+    return preferred?.counter_asset === 'XCP' ? preferred : null
+  } catch {
+    return null
+  }
+}
+
+/** What one costs now, and what it last went for in XCP, for a title or a share. */
+export async function fetchAssetFloor(asset: string): Promise<{ floor: Floor | null; last: number | null }> {
+  // XCP in XCP is always one, so there only dispensers have anything to say.
+  const market = asset !== 'XCP'
+  const [pair, dispensers, prices, pool] = await Promise.all([market ? fetchPairStats(`${asset}_XCP`) : null, fetchDispenserStats(asset), fetchCoinPrices(), market ? fetchXcpPool(asset) : null])
+  // A pool sells too, for what its two sides come to and its fee.
+  const [sells] = pool ? poolOffers(asset, asset, pool, true) : []
+  const pooled = sells?.paid && sells.amount ? sells.paid.amount / sells.amount : null
+  const ask = pooled && pair?.best_ask ? Math.min(pooled, pair.best_ask) : pooled ?? pair?.best_ask
+  return { floor: floorOf(ask, dispensers?.active_dispensers ? dispensers.cheapest_price : null, prices), last: pair?.last_price ?? null }
 }
 
 export interface AssetInfoResult {

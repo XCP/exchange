@@ -213,7 +213,7 @@ function Dots({ sales, usd, time, sold, now }: { sales: Sale[]; usd: number; tim
 /** One side of it, and what that address has of the asset today. */
 function Party({ role, address, pool, loading, asset, wide }: { role: string; address: string | null | undefined; pool?: boolean; loading?: boolean; asset: string; wide?: boolean }) {
   const { quantity } = useDisplayPreferences()
-  const has = useHolding(address, asset)
+  const { held: has } = useHolding(address, asset)
   const today = has != null && (has > 0 ? `Holds ${quantity(has)} today` : 'Holds none today')
   return (
     <div className={`min-w-0 ${TILE} ${wide ? 'flex items-baseline justify-between gap-4' : ''}`}>

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
-import { handleDispensersLatest } from "../src/routes/dispensers-latest";
+import { handleAssetTrades } from "../src/routes/asset-trades";
+import { handleDispensersLatest, handleDispensesLatest } from "../src/routes/dispensers-latest";
 import { handleOrdersLatest } from "../src/routes/orders-latest";
 import { handleTags } from "../src/routes/tags";
 import { handleTradesLatest } from "../src/routes/trades-latest";
@@ -107,5 +108,50 @@ describe("lists that page", () => {
     // The second read comes from the shared cache rather than counting again.
     raw.exec("DELETE FROM orders");
     assert.deepEqual((await read(handleTags(ask("/tags"), db))).tags, tags);
+  });
+
+  it("keeps to the asset named on its own page, and finds similar ones in a search", async () => {
+    const { raw, db } = seeded();
+    order(raw, "lore", "RAREPEPELORE", "XCP");
+    insert(raw, "dispensers", { tx_hash: "d", asset: "RAREPEPELORE", status: 0 });
+    insert(raw, "dispenses", { tx_hash: "e", asset: "RAREPEPELORE", dispense_quantity: 1 });
+    for (const [list, path, handle] of [["orders", "/orders/latest?base_asset", handleOrdersLatest], ["dispensers", "/dispensers/latest?asset", handleDispensersLatest], ["dispenses", "/dispenses/latest?asset", handleDispensesLatest]] as const) {
+      assert.equal((await read(handle(ask(`${path}=RAREPEPE&exact=1`), db)))[list].length, 0, list);
+      assert.equal((await read(handle(ask(`${path}=RAREPEPE`), db)))[list].length, 1, list);
+    }
+  });
+
+  it("merges an asset's trades on both sides with its sales, newest first, across pages", async () => {
+    const { raw, db } = seeded();
+    const trade = (id: number, base_asset: string, quote_asset: string, source_type: string) =>
+      insert(raw, "trades", { id, match_id: `t${id}`, pair: `${base_asset}_${quote_asset}`, base_asset, quote_asset, source_type, side: "buy", price: 4, amount: 2, volume: 8, block_time: Math.ceil(id / 3), block_index: Math.ceil(id / 3), tx0_hash: `t${id}`, tx1_hash: `t${id}` });
+    for (let id = 1; id <= 12; id++) trade(id, id % 2 ? "RAREPEPE" : "OTHER", id % 2 ? "XCP" : "RAREPEPE", id % 4 ? "order" : "pool");
+    for (let id = 1; id <= 5; id++) insert(raw, "dispenses", { id, tx_hash: `e${id}`, asset: "RAREPEPE", dispense_quantity: 1, block_time: id, block_index: id });
+    const feed = async (query: string) => (await read(handleAssetTrades(ask(`/asset/RAREPEPE/trades${query}`), db, "RAREPEPE"))).trades as { tx_hash: string; side: string; price: number; amount: number }[];
+    const whole = await feed("?limit=50");
+    assert.equal(whole.length, 17);
+    const paged: unknown[] = [];
+    for (let offset = 0; offset < 17; offset += 4) paged.push(...(await feed(`?limit=4&offset=${offset}`)));
+    assert.deepEqual(paged, whole);
+    const [as_base, as_quote] = [whole.find((t) => t.tx_hash === "t11")!, whole.find((t) => t.tx_hash === "t10")!];
+    assert.deepEqual([as_base.side, as_base.price, as_base.amount, as_quote.side, as_quote.price, as_quote.amount], ["buy", 4, 2, "sell", 0.25, 8]);
+    assert.deepEqual([(await feed("?venue=dex")).length, (await feed("?venue=dispensers")).length], [12, 5]);
+  });
+
+  it("finds a page by index rather than by reading the whole ledger", async () => {
+    const { raw, db } = seeded();
+    const asked: string[] = [];
+    const watched = { ...(db as object), prepare(sql: string) { asked.push(sql); return db.prepare(sql); } } as unknown as D1Database;
+    const plan = async (respond: () => Promise<Response>) => {
+      asked.length = 0;
+      await respond();
+      return (raw.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => /LIMIT \?/.test(sql))}`).all() as { detail: string }[]).map((r) => r.detail).join("\n");
+    };
+    insert(raw, "dispenses", { tx_hash: "e", asset: "RAREPEPE", dispense_quantity: 1 });
+    assert.ok((await plan(() => handleDispensesLatest(ask("/dispenses/latest?asset=RAREPEPE&exact=1&count=0"), watched))).includes("idx_dispenses_asset_time"));
+    assert.ok((await plan(() => handleDispensesLatest(ask("/dispenses/latest?count=0"), watched))).includes("idx_dispenses_block"));
+    assert.ok((await plan(() => handleOrdersLatest(ask("/orders/latest?status=expired&sort=expire_index:desc&count=0"), watched))).includes("idx_orders_status_expire"));
+    const feed = await plan(() => handleAssetTrades(ask("/asset/RAREPEPE/trades"), watched, "RAREPEPE"));
+    for (const index of ["idx_trades_base_asset", "idx_trades_quote_asset", "idx_dispenses_asset_time"]) assert.ok(feed.includes(index), feed);
   });
 });

@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { MAIN_BUTTON, PageShell, QUIET_BUTTON } from '@/components/browse/page-shell'
 
 export const metadata: Metadata = {
-  title: 'Atomic trading retired | XCP DEX',
+  title: 'Atomic trading retired',
   description: 'Exchange atomic PSBT trading has been retired. Use DigiRare Marketplace for PSBT trading.',
   robots: { index: false, follow: true },
 }

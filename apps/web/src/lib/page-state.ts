@@ -10,12 +10,22 @@ function listen(heard: () => void) {
   return () => on.forEach((e) => window.removeEventListener(e, heard))
 }
 
+/** What lists used to be called in links, from when they were part of the address. */
+const RENAMED: Record<string, string> = { filled: 'matches', trades: 'matches', closed: 'expired' }
+
+/** The tab a link asks for. */
+function asked(): string | null {
+  const name = window.location.hash.slice(1) || new URLSearchParams(window.location.search).get('tab')
+  return name && (RENAMED[name] ?? name)
+}
+
 /** What is kept for a page, as text; nothing at all is an empty object. */
 function read(path: string): string {
   const view = window.history.state?.view
   // While one page gives way to the next, the entry is still the last one's.
   if (view?.path === path) return view.values
-  return window.location.hash ? JSON.stringify({ tab: window.location.hash.slice(1) }) : '{}'
+  const tab = asked()
+  return tab ? JSON.stringify({ tab }) : '{}'
 }
 
 /**
@@ -32,8 +42,9 @@ export function usePageState(): [Record<string, string>, (changes: Changes, to?:
   const values = useMemo(() => JSON.parse(kept) as Record<string, string>, [kept])
   useEffect(() => {
     const url = new URL(window.location.href)
-    // What a collection used to be called, on links from before it had a page.
+    // Older links: a collection is now a page of its own, and a tab is not in the address.
     url.searchParams.delete('v')
+    url.searchParams.delete('tab')
     url.hash = ''
     if (url.href === window.location.href || url.pathname !== path) return
     window.history.replaceState({ ...window.history.state, view: { path, values: read(path) } }, '', url)
