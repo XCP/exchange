@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { AssetSelect } from '@/components/asset-select'
-import { Panel, PanelSection, AmountField, AssetChip, SelectAssetChip, FlipButton, BalancePresets } from '@/components/ui/form-kit'
+import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, SelectAssetChip, FlipButton, BalancePresets, PriceLine, DetailRow as Row } from '@/components/ui/form-kit'
 import { QuoteRing } from '@/components/ui/quote-ring'
 import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
@@ -22,6 +22,7 @@ import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useDebounced } from '@/lib/hooks/useDebounced'
 import { useXcpPrice, useBtcPrice, useFeeRate } from '@/lib/hooks/useNetworkInfo'
 import { fetcher, counterpartyUrl } from '@/lib/api/client'
+import { giveFor, poolGuess } from '@/lib/give-for'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { toBase, fromBase, fromBaseNumber, slippageMinimum, sanitizeAmountInput, rawErrorMessage, num, big, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
@@ -105,6 +106,18 @@ function trimZeros(value: string): string {
   return value.includes('.') ? value.replace(/\.?0+$/, '') : value
 }
 
+const fetchQuote = (url: string): Promise<Quote> =>
+  fetcher(url).then((d) => {
+    const result = (d as { result: Quote }).result
+    if (!result.message) {
+      parseRawInteger(result.estimated_output)
+      parseRawInteger(result.pool_output)
+      parseRawInteger(result.book_output)
+      parseRawInteger(result.give_remaining ?? 0)
+    }
+    return result
+  })
+
 export function SwapWidget({
   giveAsset,
   getAsset,
@@ -146,11 +159,14 @@ export function SwapWidget({
   const { xcpUsd } = useXcpPrice()
   const btcUsdPrice = useBtcPrice()
   const medianFeeRate = useFeeRate()
-  const [amount, setAmount] = useState('')
+  const [typed, setTyped] = useState('')
+  /** What was asked for, when the amount was typed on the other side. Null while the amount to give is the one typed. */
+  const [want, setWant] = useState<string | null>(null)
   const [priceMoved, setPriceMoved] = useState(false)
   const [selectorLeg, setSelectorLeg] = useState<'give' | 'get' | null>(null)
-  /** Which way round the rate line reads. Purely a display preference. */
-  const [rateInverted, setRateInverted] = useState(false)
+  /** Which way round the rate line reads: one of what is being traded, until it is tapped. Purely a display preference. */
+  const [rateTurned, setRateTurned] = useState(false)
+  const rateInverted = (side === 'buy') !== rateTurned
   /** When the quote on screen was fetched — drives the countdown ring. */
   const [lastQuoteAt, setLastQuoteAt] = useState<number | null>(null)
 
@@ -185,6 +201,32 @@ export function SwapWidget({
     refreshBalance,
   } = useBalance(address, giveAsset)
   const balanceKnown = balance !== null && balanceNormalized !== null
+  const { pool, isLoading: poolLoading } = usePoolByPair(giveAsset || null, getAsset || null)
+
+  // Core only answers what an amount given brings, so an amount wanted is worked back to the amount to give, and everything after that is the same.
+  const wantResult = toBase(want ?? '', getDivisible)
+  const wantBase = want !== null && wantResult.ok && wantResult.base !== '0' ? wantResult.base : null
+  const wantError = want !== null && want.trim() !== '' && !wantResult.ok ? wantResult.error : null
+  const settledWant = useDebounced(wantBase, QUOTE_DEBOUNCE_MS)
+  const { data: solved, error: solveError, isLoading: solveLoading } = useSWR(
+    wantBase !== null && wantBase === settledWant && giveDivisible !== undefined && giveAsset && getAsset && !poolLoading ? ['give-for', giveAsset, getAsset, wantBase] : null,
+    async () => {
+      const wanted = parseRawInteger(wantBase!)
+      const guess = pool ? poolGuess(wanted, rawBig(pool.asset_a === giveAsset ? pool.reserve_a_raw : pool.reserve_b_raw), rawBig(pool.asset_a === giveAsset ? pool.reserve_b_raw : pool.reserve_a_raw), OTHER_POOL_FEE_BPS) : null
+      const give = await giveFor(wanted, guess ?? (giveDivisible ? 100_000_000n : 1n), async (quantity) => {
+        const q = await fetchQuote(counterpartyUrl(`/pools/${giveAsset}/${getAsset}/quote?quantity=${quantity}`))
+        return q.message ? { output: 0n, unused: 0n } : { output: rawBig(q.estimated_output), unused: rawBig(q.give_remaining ?? 0) }
+      })
+      return give === null ? null : give.toString()
+    },
+    { refreshInterval: QUOTE_REFRESH_MS, keepPreviousData: false },
+  )
+  /** Between typing what is wanted and knowing what it takes. */
+  const solving = wantBase !== null && (wantBase !== settledWant || solveLoading || (solved === undefined && !solveError))
+  const tooMuch = !solving && wantBase !== null && solved === null
+  const amount = want === null ? typed : !solving && solved ? fromBase(solved, giveDivisible) : ''
+  /** Types an amount to give, which takes over from any amount wanted. */
+  const setAmount = (v: string) => { setTyped(v); setWant(null); setPriceMoved(false) }
   const amountNum = num(amount)
   // Each leg converts with its own flag — a div/indiv pair uses both scales.
   const giveResult = toBase(amount, giveDivisible)
@@ -200,18 +242,7 @@ export function SwapWidget({
     giveAsset && getAsset && giveBase !== null && giveBase === debouncedRaw
       ? counterpartyUrl(`/pools/${giveAsset}/${getAsset}/quote?quantity=${debouncedRaw}`)
       : null
-  const fetchQuote = (url: string): Promise<Quote> =>
-    fetcher(url).then((d) => {
-      const result = (d as { result: Quote }).result
-      if (!result.message) {
-        parseRawInteger(result.estimated_output)
-        parseRawInteger(result.pool_output)
-        parseRawInteger(result.book_output)
-        parseRawInteger(result.give_remaining ?? 0)
-      }
-      return result
-    })
-  const { data: quote, isValidating, mutate: mutateQuote } = useSWR<Quote>(quoteUrl, fetchQuote, {
+  const { data: quote, error: quoteError, isValidating, mutate: mutateQuote } = useSWR<Quote>(quoteUrl, fetchQuote, {
     refreshInterval: QUOTE_REFRESH_MS,
     keepPreviousData: false,
     onSuccess: () => setLastQuoteAt(Date.now()),
@@ -222,7 +253,7 @@ export function SwapWidget({
    * yet. Both cases must dim the output; showing a crisp number priced from a
    * different amount is the one thing this form must never do.
    */
-  const staleQuote = isValidating || giveBase !== debouncedRaw
+  const staleQuote = isValidating || solving || giveBase !== debouncedRaw
 
   const outRaw = quote?.estimated_output ?? 0
   const out = fromBaseNumber(outRaw, getDivisible)
@@ -250,13 +281,15 @@ export function SwapWidget({
   const insufficient = balanceKnown && big(amount).isGreaterThan(big(balanceNormalized))
   const [preparing, setPreparing] = useState(false)
   const intentVersion = useRef(0)
-  useEffect(() => { intentVersion.current++ }, [giveAsset, getAsset, amount, slippage, expiration, feeRate, address, giveDivisible, getDivisible])
+  useEffect(() => { intentVersion.current++ }, [giveAsset, getAsset, amount, want, slippage, expiration, feeRate, address, giveDivisible, getDivisible])
   const settingsValid = validFeeRate(feeRate) && validExpiration(expiration) && validSlippage(slippage)
   const ready =
     !!giveAsset &&
     !!getAsset &&
     giveResult.ok &&
     giveRaw > 0 &&
+    !solving &&
+    !wantError &&
     outRaw > 0 &&
     getDivisible !== undefined &&
     !busy &&
@@ -282,7 +315,9 @@ export function SwapWidget({
    * partial fill it reports a rate nobody can get.
    */
   const filledGive = fromBaseNumber(filledRaw, giveDivisible) || amountNum
-  const rate = out > 0 && filledGive > 0 ? out / filledGive : null
+  const reserves = !pool ? null : pool.asset_a === giveAsset ? { give: pool.reserve_a, get: pool.reserve_b } : { give: pool.reserve_b, get: pool.reserve_a }
+  /** Before an amount is typed, what the pool trades at. */
+  const rate = out > 0 && filledGive > 0 ? out / filledGive : giveBase === null && !solving && reserves && num(reserves.give) > 0 ? num(reserves.get) / num(reserves.give) : null
   /** Prices in XCP and BTC carry eight decimals here as everywhere else; rounded shorter, two different ones read the same. */
   const each = (value: number, name: string, label: string) => (name === 'XCP' || name === 'BTC') && value < 1 ? readPrice(value, name).number + ' ' + readPrice(value, name).unit : `${formatAmount(value)} ${label}`
   const rateText =
@@ -299,16 +334,16 @@ export function SwapWidget({
       ? null
       : giveAsset === 'XCP'
         ? xcpUsd
-        : getAsset === 'XCP' && filledGive > 0
-          ? (out / filledGive) * xcpUsd
+        : getAsset === 'XCP' && rate
+          ? rate * xcpUsd
           : null
   const getUnitUsd =
     xcpUsd == null
       ? null
       : getAsset === 'XCP'
         ? xcpUsd
-        : giveAsset === 'XCP' && out > 0
-          ? (filledGive / out) * xcpUsd
+        : giveAsset === 'XCP' && rate
+          ? xcpUsd / rate
           : null
   const rateBaseUsd = rateInverted ? getUnitUsd : giveUnitUsd
 
@@ -324,22 +359,6 @@ export function SwapWidget({
       : null
   const impactTone =
     impact >= 5 ? 'text-red-400' : impact >= 3 ? 'text-amber-400' : 'text-zinc-400'
-
-  /**
-   * Depth of the asset being bought, from the pool reserve.
-   *
-   * The pool side only — resting orders move far too fast to sum honestly on
-   * the client, so quoting a combined figure would be a number that is wrong
-   * by the time it renders.
-   */
-  const { pool, isLoading: poolLoading } = usePoolByPair(giveAsset || null, getAsset || null)
-  const availableGet = !pool
-    ? null
-    : pool.asset_a === getAsset
-      ? pool.reserve_a
-      : pool.asset_b === getAsset
-        ? pool.reserve_b
-        : null
 
   /**
    * What is already in line ahead of this trade.
@@ -507,7 +526,6 @@ export function SwapWidget({
     if (giveDivisible === undefined || balanceNormalized === null) return
     const share = big(balanceNormalized).times(pct).dividedBy(100)
     setAmount(trimZeros(share.toFixed(giveDivisible ? DIVISIBLE_DECIMALS : 0, ROUND_DOWN)))
-    setPriceMoved(false)
   }
   const presetRow =
     address && giveDivisible !== undefined && isPositive(balanceNormalized) ? (
@@ -530,32 +548,27 @@ export function SwapWidget({
       <Panel>
         <PanelSection>
           <AmountField
-            label="You pay"
+            label={side === 'sell' ? 'You sell' : 'You pay'}
             value={amount}
-            onChange={(v) => { setAmount(sanitizeAmountInput(v)); setPriceMoved(false) }}
+            shown={want === null ? undefined : formatAmount(amountNum)}
+            dim={solving && amount !== ''}
+            onChange={(v) => setAmount(sanitizeAmountInput(v))}
             error={amountError ? rawErrorMessage(amountError, giveAsset) : null}
             chip={giveChip}
             meta={presetRow}
             sub={
-              <div className="flex items-center justify-between gap-2">
-                <span>{usdLabel}</span>
-                {address && giveAsset && balanceKnown ? (
-                  // Click-to-fill, exact: balanceNormalized is the string the
-                  // API gave, so Max never round-trips through a float.
-                  <button
-                    onClick={() => setAmount(balanceNormalized)}
-                    className={`min-w-0 truncate transition-colors hover:text-zinc-300 ${
-                      insufficient ? 'text-red-400' : 'text-zinc-500'
-                    }`}
-                  >
-                    Balance: {formatAmount(balance)}
-                  </button>
-                ) : address && giveAsset ? (
-                  <span className="text-zinc-500">
-                    Balance: {balanceLoading ? 'loading…' : 'unavailable'}
-                  </span>
+              <AmountFoot
+                left={usdLabel}
+                right={address && giveAsset ? (
+                  balanceKnown ? (
+                    // Click-to-fill, exact: balanceNormalized is the string the
+                    // API gave, so Max never round-trips through a float.
+                    <button type="button" onClick={() => setAmount(balanceNormalized)} className={`transition-colors hover:text-zinc-100 ${insufficient ? 'text-red-400' : ''}`}>
+                      Balance {formatAmount(balance)}
+                    </button>
+                  ) : <>Balance {balanceLoading ? 'loading…' : 'unavailable'}</>
                 ) : null}
-              </div>
+              />
             }
           />
         </PanelSection>
@@ -565,123 +578,84 @@ export function SwapWidget({
         <PanelSection>
           <AmountField
             label="You get"
-            value={out > 0 ? formatAmount(out) : ''}
-            readOnly
-            dim={staleQuote && out > 0}
+            value={want ?? (outRaw > 0 ? trimZeros(fromBase(outRaw, getDivisible)) : '')}
+            shown={want === null ? formatAmount(out) : undefined}
+            onChange={(v) => { setWant(sanitizeAmountInput(v)); setPriceMoved(false) }}
+            dim={want === null && staleQuote && out > 0}
+            error={wantError ? rawErrorMessage(wantError, getAsset) : null}
             chip={getChip}
-            meta={
-              availableGet != null ? (
-                <span className="text-sm text-zinc-400">
-                  {formatAmount(availableGet)} in the pool
-                </span>
-              ) : undefined
-            }
             sub={
-              <div className="flex items-center justify-between gap-2">
-                <span>{usdLabel}</span>
-              </div>
+              <AmountFoot
+                left={<>{usdLabel}{impact >= 3 && outRaw > 0 && <span className={`font-medium ${impactTone}`} title="How far a trade this size moves the price against you"> −{impact.toFixed(1)}%</span>}</>}
+                right={quote && outRaw > 0 && !staleQuote ? (
+                  <span className={minBelowMempool ? 'text-red-400' : undefined} title={`Never less than this, with ${slippage}% slippage`}>
+                    At least {displayText(big(fromBase(minReceivedRaw, getDivisible)).toFormat())}
+                  </span>
+                ) : null}
+              />
             }
           />
         </PanelSection>
 
-        {quote && outRaw > 0 && (
-          <PanelSection className="text-sm">
-            {/* The price line sits above the receipt, not inside it: the rate,
-                what the trade costs you in impact, and how old the number is
-                are the three things worth reading before pressing the button.
-                The rest is detail. */}
-            <div className="flex h-6 items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setRateInverted((v) => !v)}
-                aria-label="Invert rate"
-                className="min-w-0 truncate text-left text-zinc-300 transition-colors hover:text-zinc-100"
-              >
+        {(rateText || pool || giveBase !== null) && (
+          <PriceLine
+            aside={
+              <>
+                {mempoolQuote && mempoolDrop >= 3 && <span className="font-medium text-amber-400">{mempoolQuote.pendingCount} ahead of you</span>}
+                {giveBase !== null && <QuoteRing periodMs={QUOTE_REFRESH_MS} lastUpdated={lastQuoteAt} fetching={staleQuote} />}
+              </>
+            }
+            details={quote && outRaw > 0 ? (
+              <>
+                {quote.pool_exists && <Row label="Moves the price" tone={impact >= 5 ? 'danger' : impact >= 3 ? 'warn' : undefined}>{impact.toFixed(1)}%</Row>}
+                <Row label="Filled by">
+                  {poolShare >= 99.5
+                    ? 'Liquidity pool'
+                    : poolShare <= 0.5
+                      ? quote.book_orders_matched ? `${quote.book_orders_matched} open ${quote.book_orders_matched === 1 ? 'order' : 'orders'}` : 'Open orders'
+                      : `${poolShare.toFixed(0)}% pool, ${(100 - poolShare).toFixed(0)}% open orders`}
+                </Row>
+                {/* Counterparty charges 0.5% on a pool with an XCP leg and 1% on
+                    any other pair, so the rate is worth stating rather than
+                    leaving as a silent difference between two markets. */}
+                {quote.fee_bps != null && poolShare > 0.5 && <Row label="Pool fee, included">{(quote.fee_bps / 100).toFixed(quote.fee_bps % 100 === 0 ? 0 : 1)}%</Row>}
+                {effectiveFeeRate != null && (
+                  <Row label="Bitcoin network fee">
+                    {txFeeUsd != null ? <>{money(txFeeUsd)} <span className="text-zinc-400">at {effectiveFeeRate} sat/vB</span></> : `${effectiveFeeRate} sat/vB`}
+                  </Row>
+                )}
+                {mempoolQuote && <Row label="Unconfirmed trades ahead" title="If they confirm first, this trade gets less than the quote. Auto slippage allows for it.">{mempoolQuote.pendingCount}{mempoolDrop > 0 && `, −${mempoolDrop.toFixed(1)}%`}</Row>}
+                {afterMempoolRaw !== null && <Row label="If those confirm first">≈ {formatAmount(fromBaseNumber(afterMempoolRaw, getDivisible))} {getLabel}</Row>}
+                <Row label="Slippage allowed">{slippage}%{slippageAuto && <span className="text-zinc-400"> auto</span>}</Row>
+              </>
+            ) : undefined}
+          >
+            {rateText ? (
+              <button type="button" onClick={() => setRateTurned((v) => !v)} aria-label="Show the price the other way round" className="transition-colors hover:text-zinc-50">
                 {rateText}
-                {rateBaseUsd !== null && (
-                  <span className="text-zinc-500"> ({money(rateBaseUsd, true)})</span>
-                )}
+                {rateBaseUsd !== null && <span className="text-zinc-400"> ({money(rateBaseUsd, true)})</span>}
               </button>
-              <span className="flex shrink-0 items-center gap-2">
-                {mempoolQuote && (
-                  <span
-                    className={mempoolDrop >= 3 ? 'font-medium text-amber-400' : 'text-zinc-500'}
-                    title={`${mempoolQuote.pendingCount} unconfirmed ${mempoolQuote.pendingCount === 1 ? 'order' : 'orders'} on this pair in the same direction. If they confirm first, this trade gets about ${mempoolDrop.toFixed(1)}% less than the quote. Auto slippage allows for it.`}
-                  >
-                    {mempoolQuote.pendingCount} ahead in mempool
-                    {mempoolDrop > 0 && ` · −${mempoolDrop.toFixed(1)}%`}
-                  </span>
-                )}
-                <QuoteRing
-                  periodMs={QUOTE_REFRESH_MS}
-                  lastUpdated={lastQuoteAt}
-                  fetching={staleQuote}
-                />
-              </span>
-            </div>
-
-            {/* The itemised receipt is ruled off from the line above it. The
-                rate, the impact and the quote's age are a summary you read
-                before pressing; Route/fees/minimum are the small print. Run
-                together in one stack, "Price impact" reads as just another
-                line item rather than the headline number it is. */}
-            <dl className="mt-2 space-y-1.5 border-t border-zinc-700/50 pt-2">
-            {quote.pool_exists && <Row label="Moves the price"><span className={impact >= 3 ? `font-medium ${impactTone}` : ''}>{impact.toFixed(1)}%</span></Row>}
-            <Row label="Route">
-              {poolShare >= 99.5
-                ? 'Pool'
-                : poolShare <= 0.5
-                  ? `Order book${quote.book_orders_matched ? ` · ${quote.book_orders_matched} order${quote.book_orders_matched === 1 ? '' : 's'}` : ''}`
-                  : `${poolShare.toFixed(0)}% pool · ${(100 - poolShare).toFixed(0)}% book`}
-            </Row>
-            {/* Counterparty charges 0.5% on a pool with an XCP leg and 1% on
-                any other pair, so the rate is worth stating rather than
-                leaving as a silent difference between two markets. */}
-            {quote.fee_bps != null && (
-              <Row label="Pool fee">
-                {(quote.fee_bps / 100).toFixed(quote.fee_bps % 100 === 0 ? 0 : 1)}%
-              </Row>
-            )}
-            {effectiveFeeRate != null && (
-              <Row label="Network fee">
-                <span className={feeRate > 0 ? 'text-zinc-200' : undefined}>
-                  {effectiveFeeRate} sat/vB
-                  {txFeeUsd != null && (
-                    <span className="text-zinc-500"> ({money(txFeeUsd)})</span>
-                  )}
-                </span>
-              </Row>
-            )}
-            {afterMempoolRaw !== null && (
-              <Row label="After mempool">
-                ≈ {formatAmount(fromBaseNumber(afterMempoolRaw, getDivisible))} {getAsset}
-              </Row>
-            )}
-            <Row
-              label={`At least, with ${slippage}% slippage`}
-              tone={minBelowMempool ? 'danger' : undefined}
-              title={
-                minBelowMempool
-                  ? 'Above what the pending orders would leave. If they confirm first, this order rests for a block and refunds instead of filling — raise the slippage or use Auto.'
-                  : undefined
-              }
-            >
-              {displayText(big(fromBase(minReceivedRaw, getDivisible)).toFormat())} {getLabel}
-              {minBelowMempool && <span className="text-zinc-500"> · above the mempool estimate</span>}
-            </Row>
-            </dl>
-          </PanelSection>
+            ) : staleQuote && giveBase !== null ? <span className="text-zinc-400">Finding the best price…</span> : null}
+          </PriceLine>
         )}
 
         <PanelSection bare className="space-y-2">
-          {amountError && (
-            <FormNotice tone="error">
-              {amountError === 'unknown-divisibility' && detailsUnavailableAsset === giveAsset
-                ? `Couldn't load ${giveAsset}'s details. Check the asset name or try again.`
-                : rawErrorMessage(amountError, giveAsset)}
+          {minBelowMempool && (
+            <FormNotice tone="warn">
+              Trades waiting ahead of yours may push the price past your slippage. If they confirm first, this waits as an open order instead of filling. Auto slippage allows for them.
             </FormNotice>
           )}
-          {detailsUnavailableAsset && detailsUnavailableAsset !== giveAsset && (
+          {tooMuch && (
+            <FormNotice tone="info">
+              There is not that much {getLabel} on offer right now. Try less{onNamePrice && <>, or <button type="button" onClick={onNamePrice} className="font-medium text-zinc-50 underline underline-offset-4">name your price</button></>}.
+            </FormNotice>
+          )}
+          {(quoteError || solveError) && !quote && (
+            <FormNotice tone="error">
+              Could not get a price just now. Change the amount to try again.
+            </FormNotice>
+          )}
+          {detailsUnavailableAsset && (
             <FormNotice tone="error">
               Couldn&apos;t load {detailsUnavailableAsset}&apos;s details. Check the asset name or try again.
             </FormNotice>
@@ -723,11 +697,6 @@ export function SwapWidget({
               .
             </FormNotice>
           )}
-          {insufficient && amountNum > 0 && (
-            <FormNotice tone="error">
-              Not enough {giveLabel} — you have {formatAmount(balance)}.
-            </FormNotice>
-          )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
           {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
 
@@ -739,27 +708,29 @@ export function SwapWidget({
           <ConnectCTA
             onClick={submit}
             disabled={!ready}
-            tone={incomplete ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
+            tone={incomplete || blocked ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
           >
             {busy
               ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
               : incomplete
-                ? 'Select a token'
+                ? 'Pick an asset'
                 : blocked
-                  ? 'Not tradeable here'
-                  : address && !balanceKnown
-                    ? balanceError
-                      ? 'Balance unavailable'
-                      : 'Checking balance…'
-                  : amountNum === 0
+                  ? 'Nothing to trade against'
+                  : giveBase === null && !solving && !tooMuch
                     ? 'Enter an amount'
-                    : insufficient
-                      ? `Insufficient ${giveLabel}`
-                      : outRaw === 0 && staleQuote
-                        ? 'Fetching quote…'
-                        : impact >= 5
-                          ? `Swap anyway — ${impact.toFixed(1)}% impact`
-                          : `Swap ${giveLabel} for ${getLabel}`}
+                    : balanceError && !balanceKnown
+                      ? 'Balance unavailable'
+                      : tooMuch
+                        ? 'Not enough on offer'
+                        : insufficient
+                          ? `Not enough ${giveLabel}`
+                          : staleQuote && outRaw === 0
+                            ? 'Finding the best price…'
+                            : !balanceKnown
+                              ? 'Checking balance…'
+                              : impact >= 5
+                                ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, moves the price ${impact.toFixed(1)}%`
+                                : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
           </ConnectCTA>
         </PanelSection>
       </Panel>
@@ -768,28 +739,9 @@ export function SwapWidget({
         open={selectorLeg !== null}
         onOpenChange={(o) => setSelectorLeg(o ? selectorLeg : null)}
         onSelect={(a, longname) => selectorLeg && onSelect(selectorLeg, a, longname)}
+        // Paid with or paid in, against what is being bought or sold.
+        source={(selectorLeg === 'give') === (side === 'buy') ? 'money' : side === 'sell' && address ? 'holdings' : 'pairs'}
       />
     </>
-  )
-}
-
-function Row({
-  label,
-  children,
-  tone,
-  title,
-}: {
-  label: string
-  children: React.ReactNode
-  tone?: 'warn' | 'danger'
-  title?: string
-}) {
-  return (
-    <div className="flex justify-between gap-2" title={title}>
-      <dt className="text-zinc-400">{label}</dt>
-      <dd className={tone === 'danger' ? 'text-red-400' : tone === 'warn' ? 'text-amber-400' : 'text-zinc-100'}>
-        {children}
-      </dd>
-    </div>
   )
 }

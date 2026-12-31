@@ -12,7 +12,7 @@ import { useWallet } from '@/lib/wallet/wallet-context'
 import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAmount } from '@/utils/format-amount'
 
-export type AssetSource = 'pairs' | 'dispensers' | 'holdings'
+export type AssetSource = 'pairs' | 'dispensers' | 'holdings' | 'money'
 
 /**
  * One line in the picker. Declared rather than inferred: the three sources
@@ -59,6 +59,8 @@ export function AssetSelect({
    *  - `holdings`    anything at all, browsing your own balances first —
    *                  for opening a dispenser, where the point is to create
    *                  a market that doesn't exist yet
+   *  - `money`       what to pay with or be paid in: bitcoin, XCP and the
+   *                  few others things are priced in, then anything
    */
   source?: AssetSource
 }) {
@@ -66,7 +68,7 @@ export function AssetSelect({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Select asset"
+      title={source === 'money' ? 'Trade against' : 'Select asset'}
       description="Search assets by name"
       className="max-w-md"
     >
@@ -132,15 +134,21 @@ function AssetSearch({
     includeHidden: true,
   })
   const common = commonAssets
-    // BTC prices 176 markets but cannot be a leg of a DEX swap, so it would
-    // be a chip that fails on click.
-    .filter((a) => a.asset !== 'BTC')
+    // Bitcoin trades through dispensers, so it is only ever the money side,
+    // where it has a row of its own.
+    .filter((a) => a.asset !== 'BTC' && (source !== 'money' || a.asset !== 'XCP'))
     .slice(0, 5)
 
   const browsing = query.length < 2
 
   const defaultRows: PickerRow[] =
-    source === 'dispensers'
+    source === 'money'
+      ? [
+          { asset: 'BTC', longname: null, label: 'BTC', detail: 'Bitcoin', price: null },
+          { asset: 'XCP', longname: null, label: 'XCP', detail: 'Counterparty', price: null },
+          ...common.map((a) => ({ asset: a.asset, longname: a.asset_longname, label: a.asset_longname ?? a.asset, detail: null, price: null })),
+        ]
+      : source === 'dispensers'
       ? dispensed.map((d) => ({
           asset: d.asset,
           longname: d.asset_longname,
@@ -184,13 +192,18 @@ function AssetSearch({
             detail: null,
             price: null,
           }))
-        : (data?.pairs ?? []).map((p) => ({
-            asset: p.base_asset,
-            longname: p.base_asset_longname,
-            label: p.base_asset_longname ?? p.base_asset,
-            detail: p.quote_asset,
-            price: p.last_price,
-          }))
+        : [
+            ...(source === 'money' ? defaultRows.filter((r) => r.label.toLowerCase().includes(query.trim().toLowerCase())) : []),
+            ...(data?.pairs ?? []).map((p) => ({
+              asset: p.base_asset,
+              longname: p.base_asset_longname,
+              label: p.base_asset_longname ?? p.base_asset,
+              detail: p.quote_asset,
+              price: p.last_price,
+            })),
+            // Many things only ever sold through dispensers, and the form can trade those too.
+            ...(data?.assets ?? []).map((a) => ({ asset: a.asset, longname: a.asset_longname, label: a.asset_longname ?? a.asset, detail: null, price: null })),
+          ]
 
   /**
    * One row per ASSET, not per market.
@@ -211,28 +224,27 @@ function AssetSearch({
 
   return (
     <div>
-      <div className="border-b border-zinc-800 p-2">
+      <div className="px-5 pb-3">
         <input
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search assets…"
-          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+          placeholder="Search by name" aria-label="Search by name"
+          className="h-12 w-full rounded-2xl bg-zinc-800/70 px-4 text-base text-zinc-100 placeholder:text-zinc-500 focus:bg-zinc-800 focus:outline-none"
         />
       </div>
       {/* Only while browsing, and only for the market picker: the dispenser
           and holdings pickers draw from populations where these are not
           special. */}
       {browsing && source === 'pairs' && common.length > 0 && (
-        <div className="border-b border-zinc-800 px-2 py-2">
-          <p className="mb-1.5 px-1 text-[11px] uppercase tracking-wider text-zinc-600">Common</p>
+        <div className="px-5 pb-3">
           <div className="flex flex-wrap gap-1.5">
             {common.map((a) => (
               <button
                 key={a.asset}
                 type="button"
                 onClick={() => onPick(a.asset, a.asset_longname)}
-                className="flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 py-1 pl-1 pr-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500"
+                className="flex items-center gap-1.5 rounded-full bg-zinc-800 py-1.5 pl-2 pr-3 text-sm font-medium text-zinc-100 transition-colors hover:bg-zinc-700"
               >
                 <PickerIcon asset={a.asset} label={a.asset_longname ?? a.asset} small />
                 {a.asset_longname ?? a.asset}
@@ -242,34 +254,36 @@ function AssetSearch({
         </div>
       )}
       {browsing && rows.length > 0 && (
-        <p className="border-b border-zinc-800 px-3 py-1.5 text-[11px] uppercase tracking-wider text-zinc-600">
+        <p className="px-5 pb-1 pt-1 text-sm text-zinc-400">
           {source === 'dispensers'
             ? 'Most dispensed'
             : source === 'holdings'
               ? 'Your balances'
-              : 'Most traded'}
+              : source === 'money'
+                ? 'Most used'
+                : 'Most traded'}
         </p>
       )}
-      <div className="max-h-[50vh] overflow-y-auto">
+      <div className="max-h-[50vh] overflow-y-auto px-2 pb-3">
         {rows.map((row) => (
           <button
             key={`${row.asset}-${row.detail ?? ''}`}
             type="button"
             onClick={() => onPick(row.asset, row.longname)}
-            className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-zinc-800/60"
+            className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-zinc-800/70"
           >
             <PickerIcon asset={row.asset} label={row.label} />
-            <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">{row.label}</span>
-            {row.detail && <span className="text-xs text-zinc-500">{row.detail}</span>}
+            <span className="min-w-0 flex-1 truncate font-medium text-zinc-100">{row.label}</span>
+            {row.detail && <span className="text-sm text-zinc-400">{row.detail}</span>}
             {row.held != null ? (
-              <span className="font-mono text-xs text-zinc-400">{formatAmount(row.held)}</span>
+              <span className="text-sm tabular-nums text-zinc-300">{formatAmount(row.held)}</span>
             ) : row.price != null ? (
-              <span className="font-mono text-xs text-zinc-400">{formatAmount(row.price)}</span>
+              <span className="text-sm tabular-nums text-zinc-300">{formatAmount(row.price)}</span>
             ) : null}
           </button>
         ))}
         {!loading && rows.length === 0 && (
-          <p className="px-3 py-10 text-center text-sm text-zinc-500">
+          <p className="px-3 py-10 text-center text-zinc-400">
             {!browsing
               ? 'No assets match that search'
               : source === 'dispensers'
@@ -280,7 +294,7 @@ function AssetSearch({
           </p>
         )}
         {loading && rows.length === 0 && (
-          <p className="px-3 py-10 text-center text-sm text-zinc-500">
+          <p className="px-3 py-10 text-center text-zinc-400">
             {!browsing ? 'Searching…' : source === 'holdings' ? 'Loading balances…' : 'Loading markets…'}
           </p>
         )}
@@ -296,7 +310,7 @@ function AssetSearch({
  */
 function PickerIcon({ asset, label, small = false }: { asset: string; label: string; small?: boolean }) {
   const [broken, setBroken] = useState(false)
-  const size = small ? 'size-4' : 'size-6'
+  const size = small ? 'size-5' : 'size-8'
   if (!asset || broken) {
     return (
       <span
@@ -311,10 +325,10 @@ function PickerIcon({ asset, label, small = false }: { asset: string; label: str
     <Image
       src={`${XCP_IMG_BASE}/icon/${asset}`}
       alt=""
-      width={small ? 16 : 24}
-      height={small ? 16 : 24}
+      width={small ? 20 : 32}
+      height={small ? 20 : 32}
       className={`${size} shrink-0 rounded-full object-cover`}
-      sizes={small ? '16px' : '24px'}
+      sizes={small ? '20px' : '32px'}
       unoptimized
       onError={() => setBroken(true)}
     />

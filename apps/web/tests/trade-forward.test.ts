@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { forwardTrade } from '@/lib/trade-forward'
-import { planFromLink, planHref, tradeHref } from '@/lib/trade-link'
+import { planFromLink, planHref, tradeHref, withoutTrade } from '@/lib/trade-link'
 import type { TradePlan } from '@/lib/trade-plan'
 
 describe('links to the old form pages', () => {
@@ -36,6 +36,7 @@ describe('a trade put in a link', () => {
     const url = new URL(planHref(plan), 'https://x')
     const asset = decodeURIComponent(url.pathname.slice(1))
     expect(planFromLink(url.searchParams, asset, asset)).toEqual(plan)
+    expect(withoutTrade(`${url.href}&as=holder#activity`)).toBe(`${url.pathname}?as=holder#activity`)
   })
   it('asks for nothing when the link is a plain one', () => {
     expect(planFromLink(new URLSearchParams(), 'PEPECASH', 'PEPECASH')).toBeNull()

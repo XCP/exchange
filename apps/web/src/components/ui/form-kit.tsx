@@ -38,18 +38,22 @@ export function AmountField({
   meta,
   value,
   onChange,
+  onBlur,
   readOnly,
   chip,
   sub,
   placeholder = '0',
   dim,
   error,
+  shown,
 }: {
   label: string
   /** Right of the label — presets, balance, price hints. */
   meta?: ReactNode
   value: string
   onChange?: (v: string) => void
+  /** For settling a typed amount on the nearest one that can be traded. */
+  onBlur?: () => void
   readOnly?: boolean
   chip: ReactNode
   /** Under the numeral — the fiat approximation, or a warning. */
@@ -63,12 +67,17 @@ export function AmountField({
    */
   dim?: boolean
   error?: string | null
+  /** How a worked-out value reads until someone goes to change it, when every last decimal is more than fits. */
+  shown?: string
 }) {
   const id = useId()
+  const [focused, setFocused] = useState(false)
+  const text = !focused && shown && value ? shown : value
   // An eight-decimal amount is wider than a phone at full size, and a cut-off price is worse than a smaller one.
-  const size = (value || placeholder || '').length > 7 ? 'text-[1.75rem] sm:text-[2.25rem]' : 'text-[2.25rem]'
+  const long = (text || placeholder || '').length
+  const size = long > 13 ? 'text-[1.25rem] sm:text-[1.5rem]' : long > 10 ? 'text-[1.5rem] sm:text-[1.875rem]' : long > 7 ? 'text-[1.75rem] sm:text-[2.25rem]' : 'text-[2.25rem]'
   // Padding zeros step back here as they do in every list.
-  const [before, digits, after] = splitZeros(value)
+  const [before, digits, after] = splitZeros(text)
   return (
     <div>
       <div className="flex min-h-7 items-center justify-between gap-2">
@@ -91,12 +100,22 @@ export function AmountField({
             {value ? <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}</> : placeholder}
           </span>
         ) : (
+          <div className="relative min-w-0 flex-1" style={{ opacity: dim ? 0.35 : 1 }}>
+            {/* An input can only be one colour, so its padding zeros step back in a copy laid over it, until it is being typed in. */}
+            {!focused && text && !error && (
+              <span aria-hidden className={`pointer-events-none absolute inset-0 truncate ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums text-zinc-100`}>
+                {before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}
+              </span>
+            )}
           <input
             id={id}
+            onFocus={() => setFocused(true)}
             inputMode="decimal"
             type="text"
-            value={value}
+            value={text}
+            autoComplete="off"
             onChange={(e) => onChange?.(e.target.value)}
+            onBlur={() => { setFocused(false); onBlur?.() }}
             onPaste={(event) => {
               // Read the clipboard before the single-line input removes CR/LF.
               // The retained draft remains invalid even if the DOM cannot show
@@ -114,8 +133,9 @@ export function AmountField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-error` : undefined}
             placeholder={placeholder}
-            className={`min-w-0 flex-1 bg-transparent ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none`}
+            className={`w-full bg-transparent ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums placeholder:text-zinc-600 focus:outline-none ${!focused && text && !error ? 'text-transparent' : 'text-zinc-100'}`}
           />
+          </div>
         )}
         <div className="shrink-0">{chip}</div>
       </div>
@@ -253,6 +273,112 @@ export function FlipButton({ onClick }: { onClick: () => void }) {
   )
 }
 
+/**
+ * What sits under an amount: what it is worth on the left, what is held or
+ * guaranteed on the right. Always one line high, so nothing below moves when
+ * either arrives.
+ */
+export function AmountFoot({ left, right }: { left?: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="flex min-h-5 items-center justify-between gap-3">
+      <span className="shrink-0">{left}</span>
+      <span className="min-w-0 truncate text-right">{right}</span>
+    </div>
+  )
+}
+
+/**
+ * The price in one line, with the small print folded behind it. The line is
+ * there before an amount is, so the button under it never moves.
+ */
+export function PriceLine({ children, aside, details }: { children: ReactNode; aside?: ReactNode; details?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className="px-2 pt-1.5 text-sm">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <span className="min-w-0 truncate tabular-nums text-zinc-300">{children}</span>
+        <span className="flex shrink-0 items-center gap-2 text-zinc-400">
+          {aside}
+          {details && (
+            <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="-mr-1 flex h-7 items-center gap-1 rounded-full px-2 transition-colors hover:bg-zinc-800 hover:text-zinc-100">
+              Details
+              <svg viewBox="0 0 24 24" aria-hidden className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+          )}
+        </span>
+      </div>
+      {details && open && <dl id={id} className="space-y-1.5 pb-1 pt-1.5">{details}</dl>}
+    </div>
+  )
+}
+
+/**
+ * The price of each one, under the two amounts. It is slim, so a price you set
+ * takes no more room than one you take. Trading a single one it would only say
+ * the amount again, so then it holds the shortcuts alone, at the same height.
+ */
+export function PriceRow({ value, onChange, unit, placeholder = '0', error, single, chips, hint }: {
+  value: string
+  onChange: (v: string) => void
+  /** What it is priced in. */
+  unit: string
+  placeholder?: string
+  error?: string | null
+  /** The price is already in the amount above. */
+  single: boolean
+  chips?: ReactNode
+  /** What the price is judged against, under the row, or in it for a single one. */
+  hint?: ReactNode
+}) {
+  const id = useId()
+  return (
+    <div>
+      <div className={`flex h-12 items-center gap-2 rounded-2xl bg-zinc-800/50 pl-5 pr-3 ${error ? 'ring-1 ring-inset ring-amber-400/60' : ''}`}>
+        {single ? <span className="min-w-0 flex-1 truncate text-sm tabular-nums text-zinc-400">{hint}</span> : (
+          <>
+            <label htmlFor={id} className="shrink-0 text-zinc-400">Price each</label>
+            <input
+              id={id}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={value}
+              placeholder={placeholder}
+              onChange={(e) => onChange(e.target.value)}
+              onPaste={(event) => {
+                event.preventDefault()
+                const input = event.currentTarget
+                const start = input.selectionStart ?? value.length
+                onChange(value.slice(0, start) + event.clipboardData.getData('text') + value.slice(input.selectionEnd ?? start))
+              }}
+              onDrop={(event) => { event.preventDefault(); onChange(event.dataTransfer.getData('text/plain')) }}
+              aria-invalid={!!error}
+              aria-describedby={error ? `${id}-error` : undefined}
+              className="min-w-0 flex-1 bg-transparent text-right text-lg font-medium tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            />
+            <span className="max-w-24 shrink-0 truncate font-medium text-zinc-300">{unit}</span>
+          </>
+        )}
+        {chips && <div className="flex shrink-0 items-center gap-1">{chips}</div>}
+      </div>
+      {!single && (error
+        ? <p id={`${id}-error`} role="alert" className="min-h-6 px-2 pt-1 text-sm text-amber-400">{error}</p>
+        : <div className="min-h-6 px-2 pt-1 text-sm tabular-nums text-zinc-400">{hint}</div>)}
+    </div>
+  )
+}
+
+/** One line of the small print. */
+export function DetailRow({ label, children, tone, title }: { label: string; children: ReactNode; tone?: 'warn' | 'danger'; title?: string }) {
+  return (
+    <div className="flex justify-between gap-2" title={title}>
+      <dt className="text-zinc-400">{label}</dt>
+      <dd className={`text-right tabular-nums ${tone === 'danger' ? 'text-red-400' : tone === 'warn' ? 'text-amber-400' : 'text-zinc-100'}`}>{children}</dd>
+    </div>
+  )
+}
+
 /** The full-width action at the foot of every form. */
 export function CTA({
   children,
@@ -277,14 +403,14 @@ export function CTA({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`w-full rounded-2xl py-4 text-[17px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`w-full rounded-2xl py-4 text-[17px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-400 ${
         tone === 'sell'
-          ? 'bg-red-500 text-white hover:bg-red-400 disabled:hover:bg-red-500'
+          ? 'bg-red-500 text-white hover:bg-red-400'
           : tone === 'muted'
-            ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 disabled:hover:bg-zinc-800'
+            ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
           : tone === 'plain'
-            ? 'bg-zinc-100 text-zinc-950 hover:bg-white disabled:hover:bg-zinc-100'
-            : 'bg-green-500 text-zinc-950 hover:bg-green-400 disabled:hover:bg-green-500'
+            ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
+            : 'bg-green-500 text-zinc-950 hover:bg-green-400'
       }`}
     >
       {children}
@@ -297,16 +423,18 @@ export function MiniChip({
   children,
   onClick,
   active,
+  className = '',
 }: {
   children: ReactNode
   onClick: () => void
   active?: boolean
+  className?: string
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`h-7 rounded-full px-2.5 text-sm font-medium transition-colors ${
+      className={`${className} h-7 rounded-full px-2.5 text-sm font-medium transition-colors ${
         active ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-700/60 text-zinc-300 hover:bg-zinc-600/70 hover:text-zinc-50'
       }`}
     >

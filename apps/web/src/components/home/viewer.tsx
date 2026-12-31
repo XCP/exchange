@@ -22,12 +22,6 @@ import { age } from '@/lib/age'
 import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAddress } from '@/utils/format-address'
 
-/** The asset a pick is about: whichever side of it is not the money. */
-export function pickedAsset({ plan }: Pick): { asset: string; label: string } {
-  if (plan.kind !== 'swap') return { asset: plan.asset, label: plan.label }
-  return plan.give === 'XCP' ? { asset: plan.get, label: plan.getLabel } : { asset: plan.give, label: plan.giveLabel }
-}
-
 interface ViewerProps {
   asset: string
   label: string
@@ -43,7 +37,7 @@ interface ViewerProps {
 export function Viewer({ asset, label, pick, page }: ViewerProps) {
   const { offers, loading, deal } = useOffers(asset, label, pick)
   return (
-    <div className="grid min-w-0 grid-cols-1 sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+    <div className="grid min-w-0 grid-cols-1 self-start lg:min-h-[37.75rem] sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
       <Stage key={asset} asset={asset} label={label} className="h-80 sm:h-auto sm:min-h-[30rem]" />
       <div className="min-w-0 px-5 pb-6 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
         <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
@@ -226,7 +220,7 @@ function Back({ page }: { page?: boolean }) {
 /** Moving along the list the pick came from. */
 function Controls() {
   const trade = useHomeTrade()
-  if (!trade?.pick || !trade.place || trade.place.of < 2) return null
+  if (!trade?.opened || !trade.place || trade.place.of < 2) return null
   return (
     <div className="-mr-2 flex h-11 shrink-0 items-center justify-end">
       <Round label="Previous" onClick={trade.previous} path="M10 3L5 8l5 5" />

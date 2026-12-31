@@ -84,7 +84,7 @@ export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
               return (
                 <li key={l.price}>
                   <Link
-                    href={tradeHref(asset, { side: 'buy', way: 'btc', seller: l.seller })}
+                    href={trade ? `/${encodeURIComponent(asset)}` : tradeHref(asset, { side: 'buy', way: 'btc', seller: l.seller })}
                     onClick={(e) => {
                       if (!trade || !plainClick(e)) return
                       e.preventDefault()

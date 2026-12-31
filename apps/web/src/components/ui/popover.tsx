@@ -13,7 +13,7 @@ export function Popover({
   trigger,
   children,
   align = 'end',
-  className = 'w-60',
+  className = 'w-[23rem]',
 }: {
   trigger: ReactNode
   children: ReactNode
@@ -26,8 +26,9 @@ export function Popover({
       <P.Portal>
         <P.Content
           align={align}
-          sideOffset={6}
-          className={`z-50 rounded-sm border border-zinc-700 bg-zinc-950 p-3 shadow-xl shadow-black/50 focus:outline-none ${className}`}
+          sideOffset={8}
+          collisionPadding={12}
+          className={`z-50 max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-3xl bg-zinc-900 p-5 text-zinc-100 shadow-2xl shadow-black/60 ring-1 ring-zinc-700/70 focus:outline-none ${className}`}
         >
           {children}
         </P.Content>

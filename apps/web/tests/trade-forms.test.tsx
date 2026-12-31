@@ -70,11 +70,11 @@ describe('production trading forms', () => {
     writeRaw('numberLocale', null)
     writeRaw('fiatCurrency', null)
     mount(<DisplayPreferencesProvider><SettingsPage /><LimitWidget {...limitProps} seedPrice="1" /></DisplayPreferencesProvider>)
-    const amount = screen.getByRole('textbox', { name: 'Amount' }) as HTMLInputElement
+    const amount = screen.getByRole('textbox', { name: 'You sell' }) as HTMLInputElement
     await userEvent.type(amount, '0,5')
     await userEvent.selectOptions(screen.getByLabelText('Number format'), 'fr-FR')
     expect(amount.value).toBe('0,5')
-    expect((screen.getByRole('button', { name: /sell/i }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Enter an amount' }) as HTMLButtonElement).disabled).toBe(true)
     expect(mocks.compose).not.toHaveBeenCalled()
     await userEvent.clear(amount)
     await userEvent.type(amount, '100000000.00000001')
@@ -85,7 +85,7 @@ describe('production trading forms', () => {
   })
   it('refuses invalid sequential and seeded amounts in Limit, then sends exact large digits', async () => {
     mount(<LimitWidget {...limitProps} seedPrice="1" seedAmount="1e5" />)
-    const amount = screen.getByRole('textbox', { name: 'Amount' }) as HTMLInputElement
+    const amount = screen.getByRole('textbox', { name: 'You sell' }) as HTMLInputElement
     expect(amount.value).toBe('1e5')
     const submit = screen.getByRole('button', { name: /sell/i }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
@@ -103,15 +103,15 @@ describe('production trading forms', () => {
     mocks.balance = '400'
     mount(<LimitWidget {...limitProps} seedPrice="1" />)
     await userEvent.click(screen.getByRole('button', { name: '25%' }))
-    expect((screen.getByRole('textbox', { name: 'Amount' }) as HTMLInputElement).value).toBe('100')
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Amount' }))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Amount' }), '0.5')
+    expect((screen.getByRole('textbox', { name: 'You sell' }) as HTMLInputElement).value).toBe('100')
+    await userEvent.clear(screen.getByRole('textbox', { name: 'You sell' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'You sell' }), '0.5')
     expect((screen.getByRole('button', { name: /sell/i }) as HTMLButtonElement).disabled).toBe(true)
     expect(mocks.compose).not.toHaveBeenCalled()
   })
   it('does not quote malformed Swap drafts and sends exact raw digits after correction', async () => {
     mount(<SwapWidget {...swapProps} />)
-    const amount = screen.getByRole('textbox')
+    const amount = screen.getByRole('textbox', { name: 'You pay' })
     await userEvent.type(amount, '1e5')
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(mocks.fetcher).not.toHaveBeenCalled()
@@ -119,15 +119,15 @@ describe('production trading forms', () => {
     await userEvent.clear(amount)
     await userEvent.type(amount, '100000000.00000001')
     await waitFor(() => expect(mocks.fetcher).toHaveBeenCalledWith(expect.stringContaining('quantity=10000000000000001')))
-    const submit = await screen.findByRole('button', { name: /swap/i }) as HTMLButtonElement
+    const submit = await screen.findByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement
     await waitFor(() => expect(submit.disabled).toBe(false))
     await userEvent.click(submit)
     await waitFor(() => expect(mocks.compose).toHaveBeenCalledWith(expect.objectContaining({ give_quantity: '10000000000000001', get_quantity: '99', fee_rate: 1.56 })))
   })
   it('blocks Swap when the last-moment quote cannot be confirmed', async () => {
     mount(<SwapWidget {...swapProps} />)
-    await userEvent.type(screen.getByRole('textbox'), '1')
-    const submit = await screen.findByRole('button', { name: /swap/i }) as HTMLButtonElement
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '1')
+    const submit = await screen.findByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement
     await waitFor(() => expect(submit.disabled).toBe(false))
     mocks.quoteFailure = true
     await userEvent.click(submit)
@@ -136,24 +136,80 @@ describe('production trading forms', () => {
   })
   it('abandons a pending Swap recheck when the user changes the draft', async () => {
     mount(<SwapWidget {...swapProps} />)
-    await userEvent.type(screen.getByRole('textbox'), '1')
-    const submit = await screen.findByRole('button', { name: /swap/i }) as HTMLButtonElement
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '1')
+    const submit = await screen.findByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement
     await waitFor(() => expect(submit.disabled).toBe(false))
     let resolve: (result: unknown) => void = () => {}
     mocks.fetcher.mockImplementationOnce(() => new Promise((done) => { resolve = done }))
     await userEvent.click(submit)
-    await userEvent.type(screen.getByRole('textbox'), 'e5')
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), 'e5')
     await act(async () => { resolve({ result: { estimated_output: '100', pool_output: '100', book_output: 0, give_remaining: 0, price_impact: 0 } }) })
     expect(mocks.compose).not.toHaveBeenCalled()
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('1e5')
+    expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('1e5')
   })
   it('flips an indivisible quote of 100 into a draft of 100', async () => {
     mocks.divisible = false
     mount(<SwapWidget {...swapProps} />)
-    await userEvent.type(screen.getByRole('textbox'), '1')
-    await screen.findByRole('button', { name: /swap/i })
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '1')
+    await screen.findByRole('button', { name: 'Buy ASSET' })
     await userEvent.click(screen.getByRole('button', { name: 'Flip direction' }))
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('100')
+    expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('100')
+  })
+  it('works an amount wanted back to what it takes, and signs that', async () => {
+    // Ten thousand of ASSET per XCP, flat.
+    mocks.fetcher.mockImplementation(async (url: string) => {
+      const give = BigInt(/quantity=(\d+)/.exec(url)![1])
+      return { result: { estimated_output: String(give * 10_000n), pool_output: String(give * 10_000n), book_output: 0, give_remaining: 0, price_impact: 0 } }
+    })
+    mount(<SwapWidget {...swapProps} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '25000')
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('2.5'), { timeout: 3000 })
+    const submit = await screen.findByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    await userEvent.click(submit)
+    await waitFor(() => expect(mocks.compose).toHaveBeenCalledWith(expect.objectContaining({ give_quantity: '250000000', get_quantity: '2475000000000' })))
+  })
+  it('cannot be submitted while an amount wanted is still being worked out', async () => {
+    mount(<SwapWidget {...swapProps} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '1')
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement).disabled).toBe(false))
+    mocks.fetcher.mockImplementation(() => new Promise(() => {}))
+    await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Finding the best price…' }))
+    expect(mocks.compose).not.toHaveBeenCalled()
+  })
+  it('never asks for more than the typed total covers in Limit', async () => {
+    mocks.divisible = false
+    mount(<LimitWidget {...limitProps} side="buy" seedPrice="50" />)
+    const pay = screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement
+    await userEvent.type(pay, '110')
+    expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('2')
+    await userEvent.click(screen.getByRole('button', { name: 'Place buy order' }))
+    expect(pay.value).toBe('100')
+    expect(mocks.compose).toHaveBeenCalledWith(expect.objectContaining({ give_quantity: '10000000000', get_quantity: '2' }))
+  })
+  it('asks for the price of a single card once, as the amount paid', async () => {
+    mocks.divisible = false
+    mount(<LimitWidget {...limitProps} side="buy" />)
+    const get = await screen.findByRole('textbox', { name: 'You get' }) as HTMLInputElement
+    expect(get.value).toBe('1')
+    expect(screen.queryByRole('textbox', { name: 'Price each' })).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '65')
+    expect(get.value).toBe('1')
+    await userEvent.click(screen.getByRole('button', { name: 'Place buy order' }))
+    expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '6500000000', get_quantity: '1' }))
+    await userEvent.clear(get)
+    await userEvent.type(get, '3')
+    expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('65')
+    await userEvent.click(screen.getByRole('button', { name: 'Place buy order' }))
+    expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '19500000000', get_quantity: '3' }))
+  })
+  it('lists a single card in a dispenser at the amount wanted for it', async () => {
+    mocks.divisible = false
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[]} dispensersLoading={false} pinnedAddress={null} mode="sell" feeRate={1.56} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '0.0001')
+    await userEvent.click(screen.getByRole('button', { name: 'Open dispenser' }))
+    expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '1', escrow_quantity: '1', mainchainrate: '10000' }))
   })
   it('quotes and composes pool deposits without crossing a double or removing punctuation', async () => {
     mount(<PoolManagePanel pool={null} position={null} walletStatus="connected" address="wallet" slippagePercent={1} feeRate={1.56} legA="ASSET" legB="XCP" />)
@@ -198,15 +254,47 @@ describe('production trading forms', () => {
   it('requires correcting fractional indivisible dispenser purchases before paying BTC', async () => {
     mocks.divisible = false
     const dispenser = { asset: 'ASSET', source: 'seller', tx_hash: 'hash', give_quantity: 1, give_remaining: 1000, give_quantity_normalized: '1', satoshirate: 1000 } as unknown as Dispenser
-    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[dispenser]} dispensersLoading={false} showLadder={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
-    const input = screen.getByRole('textbox')
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[dispenser]} dispensersLoading={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
+    const input = screen.getByRole('textbox', { name: 'You get' })
     await userEvent.type(input, '1.5')
-    const submit = screen.getByRole('button', { name: 'Buy ASSET' }) as HTMLButtonElement
+    const submit = screen.getByRole('button', { name: /enter an amount|buy asset/i }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     await userEvent.clear(input)
     await userEvent.type(input, '100')
     await userEvent.click(submit)
     expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'seller', quantity: '100000', fee_rate: 1.56 })
+  })
+  it('spends no more bitcoin than was typed, and pays for whole ones exactly', async () => {
+    mocks.divisible = false
+    const dispenser = { asset: 'ASSET', source: 'seller', tx_hash: 'hash', give_quantity: 1, give_remaining: 1000, give_quantity_normalized: '1', satoshirate: 1000 } as unknown as Dispenser
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[dispenser]} dispensersLoading={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
+    const pay = screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement
+    await userEvent.type(pay, '0.000055')
+    expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('5')
+    await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
+    expect(pay.value).toBe('0.00005000')
+    expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'seller', quantity: '5000', fee_rate: 1.56 })
+  })
+  it('says when a big amount goes past the cheapest seller to a far dearer one', async () => {
+    const d = (tx_hash: string, satoshirate: number, left: number) => ({ asset: 'ASSET', source: tx_hash, tx_hash, give_quantity: 1, give_remaining: left, give_quantity_normalized: '1', satoshirate, price_normalized: String(satoshirate / 1e8) }) as unknown as Dispenser
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[d('cheap', 1000, 50), d('dear', 10000, 900)]} dispensersLoading={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '60')
+    expect(screen.getByText(/10 times the cheapest price/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Buy 50 instead' }))
+    expect(screen.queryByText(/times the cheapest price/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
+    expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'cheap', quantity: '50000', fee_rate: 1.56 })
+  })
+  it('refuses a dispenser purchase the wallet cannot cover', async () => {
+    mocks.divisible = false
+    const dispenser = { asset: 'ASSET', source: 'seller', tx_hash: 'hash', give_quantity: 1, give_remaining: 1000, give_quantity_normalized: '1', satoshirate: 60000000 } as unknown as Dispenser
+    mount(<DispenseWidget asset="ASSET" assetLabel="ASSET" dispensers={[dispenser]} dispensersLoading={false} pinnedAddress={null} mode="buy" feeRate={1.56} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'You pay' }), '2')
+    const submit = screen.getByRole('button', { name: 'Not enough BTC' }) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('3')
+    await userEvent.click(screen.getByRole('button', { name: 'Buy 1 instead' }))
+    expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('0.60000000')
   })
   it('retains a malformed Attach draft and sends an exact corrected quantity', async () => {
     mount(<PortfolioUtxos address="wallet" />)

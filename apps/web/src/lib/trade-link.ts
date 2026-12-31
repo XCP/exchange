@@ -26,6 +26,13 @@ export function tradeHref(asset: string, { side, way, against, price, amount, se
   return `/${encodeURIComponent(asset)}${q.size ? `?${q}` : ''}`
 }
 
+/** The same address once the form has taken the trade from it. Anything else in it stays. */
+export function withoutTrade(address: string): string {
+  const url = new URL(address)
+  for (const key of ['side', 'way', 'with', 'price', 'amount', 'seller']) url.searchParams.delete(key)
+  return url.pathname + url.search + url.hash
+}
+
 /** What such a link asks the form to do, or null for a plain one. */
 export function planFromLink(q: { get(name: string): string | null }, asset: string, label: string): TradePlan | null {
   const side = q.get('side') === 'sell' ? 'sell' as const : 'buy' as const

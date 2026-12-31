@@ -6,7 +6,7 @@ import { HomeTrade } from '@/components/home/home-trade'
 import { Change } from '@/components/home/live-table'
 import { Tagline } from '@/components/home/tagline'
 import { useHomeTrade } from '@/components/home/trade-state'
-import { pickedAsset, Viewer } from '@/components/home/viewer'
+import { Viewer } from '@/components/home/viewer'
 import { useBtcPrice, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { usePriceHistory } from '@/lib/hooks/usePriceHistory'
 import { useDisplayPreferences } from '@/lib/display-preferences'
@@ -43,7 +43,7 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
       aria-label="Trade"
       className="mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:min-h-[37.75rem] lg:grid-cols-[minmax(0,1fr)_28.5rem]"
     >
-      {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : pick ? <Viewer {...pickedAsset(pick)} pick={pick} /> : <Welcome />}
+      {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : trade?.viewed ? <Viewer {...trade.viewed} pick={pick ?? null} /> : <Welcome />}
       <div ref={form} className="scroll-mt-28 self-start p-3 pt-0 sm:scroll-mt-24 sm:p-5 lg:pl-0">
         <HomeTrade asset={asset} />
       </div>

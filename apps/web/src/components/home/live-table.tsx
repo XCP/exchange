@@ -701,7 +701,8 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
                 <Link
-                  href={r.href ?? `/${encodeURIComponent(r.label)}`}
+                  // With a form on the page the row fills it in, so its address need only name the asset.
+                  href={(trade && r.trade ? null : r.href) ?? `/${encodeURIComponent(r.label)}`}
                   onClick={(e) => {
                     if (!trade || !plainClick(e)) return
                     // On an asset's own page there is nothing more to say about the asset, so what
@@ -712,8 +713,10 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                       return
                     }
                     const pick = toPick(r)
-                    if (!pick) return
+                    // Something the form cannot do, such as an order paid in bitcoin, is still worth a look without leaving the page.
+                    if (!pick && !r.txHash) return
                     e.preventDefault()
+                    if (!pick) return look(r)
                     trade.choose(pick, rows.map(toPick).filter((p) => p !== null))
                   }}
                   className={`block truncate font-medium ${ink}`}>
