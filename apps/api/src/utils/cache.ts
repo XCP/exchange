@@ -26,6 +26,7 @@ const EDGE_CACHE_ALLOWED_PARAMS = new Set([
   "depth",
   "end_time",
   "end_timestamp",
+  "fillable",
   "from",
   "holders_limit",
   "include_hidden",

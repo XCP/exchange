@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { PANEL } from '@/components/home/live-table'
+import { ListFoot, MORE_BUTTON, ShowMore } from '@/components/list-parts'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useHolders } from '@/lib/hooks/useHolders'
 import { useDisplayPreferences } from '@/lib/display-preferences'
@@ -9,7 +10,6 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 const SHOWN = 10
 /** Under a market's own card, which has the first claim on the space. */
 const BRIEF = 6
-const MORE = 'mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700'
 
 /** Who has it, most first. */
 export function HoldersCard({ asset, brief = false }: { asset: string; brief?: boolean }) {
@@ -43,8 +43,8 @@ export function HoldersCard({ asset, brief = false }: { asset: string; brief?: b
             ))}
           </ol>
           {/* The rest of what came with the page, and past that, the explorer, which has every one. */}
-          {!open && holders.length > few ? <button type="button" onClick={() => setOpen(true)} className={MORE}>Show more</button>
-            : open && total > holders.length && <a href={`https://www.xcp.io/asset/${encodeURIComponent(asset)}`} target="_blank" rel="noopener noreferrer" className={MORE}>All on XCP.io <span aria-hidden>↗</span></a>}
+          {!open && holders.length > few ? <ListFoot><ShowMore onClick={() => setOpen(true)} /></ListFoot>
+            : open && total > holders.length && <ListFoot><a href={`https://www.xcp.io/asset/${encodeURIComponent(asset)}`} target="_blank" rel="noopener noreferrer" className={`${MORE_BUTTON} flex-1`}>All on XCP.io <span aria-hidden>↗</span></a></ListFoot>}
         </>
       )}
     </section>

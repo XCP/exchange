@@ -2,15 +2,16 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Choices, Controls, QUIET_BUTTON } from '@/components/browse/page-shell'
+import { Choices, Controls } from '@/components/browse/page-shell'
 import { AssetArt, Digits } from '@/components/home/live-table'
+import { Empty, useStretch, Waiting } from '@/components/list-parts'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { usePortfolioBalances, usePortfolioBids, type PortfolioBid } from '@/lib/hooks/usePortfolio'
 import { tradeHref } from '@/lib/trade-link'
 import { getQuoteRank } from '@/utils/trading-pair'
 
 const SHOW = [['all', 'Everything'], ['wanted', 'With an offer']] as const
-const STEP = 50
+const STEP = 25
 
 /**
  * The better of two offers for the same thing: the better known currency
@@ -28,7 +29,6 @@ export function PortfolioBalances({ address }: { address: string }) {
   const { bids } = usePortfolioBids(address)
   const { quantity, price } = useDisplayPreferences()
   const [show, setShow] = useState<'all' | 'wanted'>('all')
-  const [most, setMost] = useState(STEP)
   const offers = useMemo(() => {
     const held = new Map(balances.map((b) => [b.asset, Number(b.quantity_normalized)]))
     const best = new Map<string, { bid: PortfolioBid; count: number }>()
@@ -38,15 +38,15 @@ export function PortfolioBalances({ address }: { address: string }) {
     }
     return best
   }, [bids, balances])
-  if (!balances.length) return <p className="px-2 py-14 text-zinc-500">{isLoading ? 'Loading…' : 'Nothing in this wallet yet.'}</p>
-  const rows = show === 'wanted' ? balances.filter((b) => offers.has(b.asset)) : balances
+  const [rows, more] = useStretch(show === 'wanted' ? balances.filter((b) => offers.has(b.asset)) : balances, STEP)
+  if (!balances.length) return isLoading ? <Waiting rows={STEP} /> : <Empty>Nothing in this wallet yet.</Empty>
   return (
     <>
       <Controls><Choices label="Show" options={SHOW} value={show} onChange={setShow} /></Controls>
       <div className="mt-2 hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 lg:flex"><span className="flex-1">Asset</span><span className="w-40 text-right">You have</span><span className="w-72 text-right">Best offer</span><span className="w-20" /></div>
-      {!rows.length && <p className="px-2 py-14 text-zinc-500">Nobody has an open offer for anything here.</p>}
+      {!rows.length && <Empty>Nobody has an open offer for anything here.</Empty>}
       <ul className="tabular-nums">
-        {rows.slice(0, most).map((b, i) => {
+        {rows.map((b, i) => {
           const offer = offers.get(b.asset)
           const p = offer && price(offer.bid.price, offer.bid.quote_asset)
           return (
@@ -60,7 +60,7 @@ export function PortfolioBalances({ address }: { address: string }) {
           )
         })}
       </ul>
-      {rows.length > most && <button type="button" onClick={() => setMost(most + STEP)} className={`${QUIET_BUTTON} mt-3`}>Show more</button>}
+      {more}
     </>
   )
 }

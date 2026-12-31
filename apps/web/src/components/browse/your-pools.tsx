@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { AssetArt } from '@/components/home/live-table'
+import { Empty, Waiting } from '@/components/list-parts'
 import { useUsdPer } from '@/components/home/use-pick'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useAddressPools, type AddressPoolSummary } from '@/lib/hooks/usePools'
@@ -9,7 +10,8 @@ import { useAddressPools, type AddressPoolSummary } from '@/lib/hooks/usePools'
 /** What an address has in pools, and the way to put in more or take it out. */
 export function YourPools({ address }: { address: string }) {
   const { pools, isLoading, error } = useAddressPools(address)
-  if (!pools.length) return <p className="px-2 py-14 text-zinc-500">{isLoading ? 'Loading…' : error ? 'Could not load these just now.' : 'Nothing in any pool yet. Adding both sides of a pair earns a share of the fee on every trade through it.'}</p>
+  if (isLoading && !pools.length) return <Waiting rows={2} />
+  if (!pools.length) return <Empty>{error ? 'Could not load these just now.' : 'Nothing in any pool yet. Adding both sides of a pair earns a share of the fee on every trade through it.'}</Empty>
   return <ul className="space-y-2">{pools.map((p) => <Share key={p.lp_asset} pool={p} />)}</ul>
 }
 

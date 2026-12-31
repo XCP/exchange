@@ -2,9 +2,10 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { Choices, Fact, PageShell } from '@/components/browse/page-shell'
+import { Fact, PageShell } from '@/components/browse/page-shell'
 import { FormSettings, PoolSlippageSetting } from '@/components/form-settings'
 import { AssetArt, PANEL, PoolTape, TabRow } from '@/components/home/live-table'
+import { Empty, useStretch } from '@/components/list-parts'
 import { useUsdPer } from '@/components/home/use-pick'
 import { PoolCharts } from '@/components/pool/pool-charts'
 import { PoolManagePanel } from '@/components/pool/pool-manage-panel'
@@ -121,13 +122,10 @@ function Yours({ position: p, worth }: { position: PoolAddressPosition; worth: (
   )
 }
 
-const MOST = [['10', '10'], ['all', 'All']] as const
-
 function Owners({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSummary; supply: number }) {
   const { quantity } = useDisplayPreferences()
-  const [most, setMost] = useState<'10' | 'all'>('10')
-  if (!holders.length) return <p className="px-2 py-14 text-zinc-500">No owners to show.</p>
-  const shown = most === '10' ? holders.slice(0, 10) : holders
+  const [shown, more] = useStretch(holders, 10)
+  if (!holders.length) return <Empty>No owners to show.</Empty>
   return (
     <>
       <ul className="tabular-nums">
@@ -143,7 +141,7 @@ function Owners({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSu
           )
         })}
       </ul>
-      {holders.length > 10 && <div className="mt-2 flex justify-end"><Choices label="Owners shown" options={MOST} value={most} onChange={setMost} /></div>}
+      {more}
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { cacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
+import { collectionColumns } from "../utils/collection";
 
 export async function handleDispensersLatest(
   request: Request,
@@ -74,15 +75,15 @@ export async function handleDispensersLatest(
   const columns = `d.tx_hash, d.asset, ds_ln.asset_longname, d.source, d.give_quantity, d.escrow_quantity,
                       d.give_remaining, d.satoshi_price, d.price, d.dispense_count,
                       d.status, d.block_index, d.block_time,
-                      dtag.slug AS collection_slug, dtag.name AS collection_name`;
+                      ${collectionColumns("d.asset")}`;
   const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
-  const joinClause = ` LEFT JOIN dispenser_stats ds_ln ON d.asset = ds_ln.asset LEFT JOIN tag_assets dta ON d.asset = dta.asset LEFT JOIN tags dtag ON dta.tag_id = dtag.id AND dtag.tag_type = 'collection'`;
+  const joinClause = ` LEFT JOIN dispenser_stats ds_ln ON d.asset = ds_ln.asset`;
 
   const sort = url.searchParams.get("sort");
-  let orderClause = "ORDER BY d.block_index DESC";
-  if (sort === "price") orderClause = "ORDER BY d.price ASC";
+  let orderClause = "ORDER BY d.block_index DESC, d.rowid DESC";
+  if (sort === "price") orderClause = "ORDER BY d.price ASC, d.rowid DESC";
   else if (sort === "price_desc") orderClause = "ORDER BY d.price DESC";
-  else if (sort === "dispenses") orderClause = "ORDER BY d.dispense_count DESC";
+  else if (sort === "dispenses") orderClause = "ORDER BY d.dispense_count DESC, d.rowid DESC";
   else if (sort === "time") orderClause = "ORDER BY d.block_index ASC";
   else if (sort === "time_desc") orderClause = "ORDER BY d.block_index DESC";
 
@@ -177,12 +178,12 @@ export async function handleDispensesLatest(
                       e.dispense_quantity, e.btc_amount, e.execution_price AS price,
                       e.quote_volume, e.payment_asset_count,
                       e.block_index, e.block_time,
-                      etag.slug AS collection_slug, etag.name AS collection_name`;
+                      ${collectionColumns("e.asset")}`;
   const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
-  const joinClause = ` LEFT JOIN dispenser_stats ds_ln ON e.asset = ds_ln.asset LEFT JOIN tag_assets eta ON e.asset = eta.asset LEFT JOIN tags etag ON eta.tag_id = etag.id AND etag.tag_type = 'collection'`;
+  const joinClause = ` LEFT JOIN dispenser_stats ds_ln ON e.asset = ds_ln.asset`;
 
   const sort = url.searchParams.get("sort");
-  let orderClause = "ORDER BY e.block_index DESC";
+  let orderClause = "ORDER BY e.block_index DESC, e.id DESC";
   if (sort === "price") orderClause = "ORDER BY e.execution_price ASC";
   else if (sort === "price_desc") orderClause = "ORDER BY e.execution_price DESC";
   else if (sort === "time") orderClause = "ORDER BY e.block_index ASC";

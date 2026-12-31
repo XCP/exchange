@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 /** The frame every page but the first shares: what it is, then a wide column and a narrow one. */
-export function PageShell({ title, lead, action, aside, children }: { title: string; lead?: ReactNode; /** The one thing to do here, if there is one. */ action?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+export function PageShell({ title, lead, action, aside, filter = false, children }: { title: string; lead?: ReactNode; /** The one thing to do here, if there is one. */ action?: ReactNode; aside?: ReactNode; /** Whether what is beside the list narrows it, and so belongs above it on a phone. */ filter?: boolean; children: ReactNode }) {
   return (
     <main className="mx-auto min-h-dvh max-w-7xl px-4 pb-24 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-2 pb-6 pt-8 sm:pt-12">
@@ -14,7 +14,7 @@ export function PageShell({ title, lead, action, aside, children }: { title: str
       {aside ? (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-4">{children}</div>
-          <aside className="min-w-0 space-y-4">{aside}</aside>
+          <aside className={`min-w-0 space-y-4 ${filter ? 'max-xl:order-first xl:[@media(min-height:54rem)]:sticky xl:top-20' : ''}`}>{aside}</aside>
         </div>
       ) : children}
     </main>

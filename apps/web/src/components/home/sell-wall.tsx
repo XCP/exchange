@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AssetArt, Digits, LiveDot, PANEL } from '@/components/home/live-table'
+import { ListFoot, ShowMore } from '@/components/list-parts'
 import { plainClick, useHomeTrade, type Pick } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useDispensersInFlight } from '@/lib/hooks/useMempool'
@@ -104,16 +105,7 @@ export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
               )
             })}
           </ol>
-          {levels.length > LEVELS && (
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-              className="mt-5.5 flex h-12 w-full items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
-            >
-              {open ? 'Show less' : 'Show more'}
-            </button>
-          )}
+          {levels.length > LEVELS && <ListFoot><ShowMore open={open} onClick={() => setOpen(!open)} /></ListFoot>}
         </div>
       )}
     </section>
@@ -162,7 +154,7 @@ function Depth({ levels, pointed, average, onPoint }: { levels: WallLevel[]; poi
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className="block h-28 w-full cursor-crosshair touch-pan-y text-red-400"
+        className="block h-[8.375rem] w-full cursor-crosshair touch-pan-y text-red-400"
         role="img"
         aria-label="Amount for sale at each price, up to double the cheapest"
         onPointerMove={point}

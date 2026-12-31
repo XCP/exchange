@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dispensePayments, openDispensers, openOrders } from '@/lib/open-offers'
+import { placeIn } from '@/components/home/history-pager'
+import { dispensePayments, marketTrades, openDispensers, openOrders } from '@/lib/open-offers'
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 
@@ -49,5 +50,26 @@ describe('dispensePayments', () => {
     const [row] = dispensePayments([{ ...part('a', 'XCP', 0.5), payment_asset_count: 3 }])
     expect(row).toMatchObject({ amount: 3, paid: null, bundle: 3 })
     expect(dispensePayments([{ ...part('b', 'XCP', 0.5), payment_asset_count: 1 }])[0].bundle).toBeUndefined()
+  })
+})
+
+describe('lists that page', () => {
+  it('keeps orders placed to stay open until cancelled', () => {
+    expect(openOrders([order({ expire_index: null })], 100)).toHaveLength(1)
+  })
+
+  it('reads a trade from the whole market', () => {
+    const [row] = marketTrades([{ id: 7, kind: 'pool', tx_hash: 't', block_time: 5, base_asset: 'A123', quote_asset: 'XCP', base_asset_longname: 'PEPE.ONE', quote_asset_longname: null, side: 'sell', price: 2, amount: 3, taker: 'me' }])
+    expect(row).toMatchObject({ verb: 'Sell', label: 'PEPE.ONE', paid: { amount: 6, asset: 'XCP' }, state: 'Completed', source: 'me' })
+  })
+
+  it('keeps its place in the address, and nothing there for the first page', () => {
+    const changes: Record<string, string | null>[] = []
+    const at = (query: string) => placeIn(new URLSearchParams(query), (c) => changes.push(c))
+    expect(at('page=12&per=50')[0]).toEqual({ page: 12, per: 50 })
+    expect(at('page=-1&per=7')[0]).toEqual({ page: 1, per: 25 })
+    at('')[1]({ page: 3, per: 25 })
+    at('')[1]({ page: 1, per: 100 })
+    expect(changes).toEqual([{ page: '3', per: null }, { page: null, per: '100' }])
   })
 })

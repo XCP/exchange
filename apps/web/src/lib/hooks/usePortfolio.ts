@@ -15,7 +15,7 @@ interface PortfolioOrder {
   remaining: number
   block_time: number
   tx_hash: string
-  expire_index: number
+  expire_index: number | null
   status: string
 }
 
@@ -85,7 +85,7 @@ export interface PortfolioBid {
   source: string
   block_time: number
   tx_hash: string
-  expire_index: number
+  expire_index: number | null
 }
 
 interface BidsResponse {

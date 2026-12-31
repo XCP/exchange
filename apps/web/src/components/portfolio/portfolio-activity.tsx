@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Choices, Controls } from '@/components/browse/page-shell'
 import { AssetArt } from '@/components/home/live-table'
+import { Empty, useStretch, Waiting } from '@/components/list-parts'
 import { age } from '@/lib/age'
 import { useAddressActivity, type ActivityKind } from '@/lib/hooks/useAddressActivity'
 import { useNow } from '@/lib/hooks/useNow'
@@ -68,8 +69,9 @@ export function PortfolioActivity({ address }: { address: string }) {
   const [filter, setFilter] = useState('all')
   const active = FILTERS.find((f) => f.key === filter) ?? FILTERS[0]
   const of = (kinds: ActivityKind[]) => (kinds.length ? activity.filter((r) => kinds.includes(r.kind)) : activity)
-  const rows = of(active.kinds)
-  if (!activity.length) return <p className="px-2 py-14 text-zinc-500">{isLoading ? 'Loading…' : error ? 'Could not load this just now.' : 'Nothing has happened in this wallet yet.'}</p>
+  const [rows, more] = useStretch(of(active.kinds), 25)
+  if (isLoading && !activity.length) return <Waiting rows={12} />
+  if (!activity.length) return <Empty>{error ? 'Could not load this just now.' : 'Nothing has happened in this wallet yet.'}</Empty>
   return (
     <>
       {/* A filter with nothing behind it is a dead control. */}
@@ -87,6 +89,7 @@ export function PortfolioActivity({ address }: { address: string }) {
           </li>
         ))}
       </ul>
+      {more}
     </>
   )
 }

@@ -4,9 +4,10 @@ import { createContext, useContext, useMemo, useRef, useState, useSyncExternalSt
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
-import { HistoryGate, Pager, PER_PAGE } from '@/components/home/history-pager'
+import { HistoryGate, Pager, PER_PAGE, type Place } from '@/components/home/history-pager'
 import { PoolFacts, usePoolRows } from '@/components/home/pool-tab'
 import { plainClick, useHomeTrade } from '@/components/home/trade-state'
+import { Empty, ListFoot, MORE_BUTTON, ShowMore, Waiting } from '@/components/list-parts'
 import { TxDialog, type Opened } from '@/components/home/tx-dialog'
 import { useToPick, useUsdPer } from '@/components/home/use-pick'
 import { useTradingMempool, type MempoolEntry } from '@/lib/hooks/useMempool'
@@ -56,15 +57,12 @@ export type Tab = (typeof TABS)[number]
  */
 const XCP_TABS: readonly Tab[] = ['Dispensers', 'Mempool']
 
-const FOOT = 'inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100'
-
 /** Where each feed carries on, in every currency. */
-const MORE: Record<Tab, { label: string; href: string }> = {
+const MORE: Partial<Record<Tab, { label: string; href: string }>> = {
   Orders: { label: 'All orders', href: '/explore/orders' },
   Matches: { label: 'All matches', href: '/explore/orders?tab=matches' },
   Dispensers: { label: 'All dispensers', href: '/explore/dispensers' },
   Pool: { label: 'All pools', href: '/explore/pools' },
-  Mempool: { label: 'All orders', href: '/explore/orders' },
 }
 
 /** Rows asked for on the homepage beyond the first screenful. */
@@ -99,6 +97,7 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
   if (picked == null && start) setTab(start)
   const tab = picked ?? start ?? own[0]
   const [extra, setExtra] = useState(0)
+  const all = MORE[tab]
   const open = (t: Tab) => { setTab(t); setExtra(0) }
   const venue = usePoolOf(asset ?? null)
   const trade = useHomeTrade()
@@ -130,15 +129,12 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
           {tab === 'Mempool' && <Mempool />}
         </Only></Extra>
       </div>
-      <div className="mt-1 flex items-center justify-between gap-4 px-2">
-        {asset ? <span className="h-11" /> : (
-          <span className="flex gap-5">
-            {tab !== 'Mempool' && TAPE_ROWS + extra < MOST_ROWS && <button type="button" onClick={() => setExtra(extra + MORE_ROWS)} className={FOOT}>Show more</button>}
-            <Link href={MORE[tab].href} className={FOOT}>{MORE[tab].label}</Link>
-          </span>
-        )}
-        <BlockClock />
-      </div>
+      {!asset && all && (
+        <ListFoot>
+          {TAPE_ROWS + extra < MOST_ROWS && <ShowMore onClick={() => setExtra(extra + MORE_ROWS)} />}
+          <Link href={all.href} className={`${MORE_BUTTON} ${TAPE_ROWS + extra < MOST_ROWS ? '' : 'flex-1'}`}>{all.label}</Link>
+        </ListFoot>
+      )}
     </section>
     </div>
     {beside?.(tab)}
@@ -210,7 +206,7 @@ function Orders() {
   const only = useContext(Only)
   const { rows, isLoading } = useOrderRows()
   const all = useWithPending('order', rows, TAPE_ROWS + useContext(Extra))
-  return only ? <AssetOrders asset={only} /> : <Feed rows={all} loading={isLoading} empty="No open orders right now." amount="Left" />
+  return only ? <AssetOrders asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No open orders right now." amount="Left" />
 }
 
 /** One asset's orders: what is open, then how the latest ones before that ended. */
@@ -228,7 +224,7 @@ function AssetOrders({ asset: only }: { asset: string }) {
   const venue = usePoolOf(only)
   const all = useWithPending('order', rows, 200)
   const divisible = useAssetInfo(only).info?.divisible
-  if (isLoading && !all.length) return <Skeleton />
+  if (isLoading && !all.length) return <Waiting short rows={PAST_ROWS} />
   const wide = all.some(isWide) || ended.some(isWide)
   const history = (
     <Past<LatestOrder>
@@ -287,7 +283,7 @@ function Matches() {
   const only = useContext(Only)
   const { rows, isLoading } = useMatchRows()
   const all = useWithPending('match', rows, TAPE_ROWS + useContext(Extra))
-  return only ? <AssetMatches asset={only} /> : <Feed rows={all} loading={isLoading} empty="No matches to show right now." />
+  return only ? <AssetMatches asset={only} /> : <Feed rows={all} loading={isLoading} room={TAPE_ROWS} empty="No matches to show right now." />
 }
 
 function AssetMatches({ asset }: { asset: string }) {
@@ -333,7 +329,7 @@ function Dispensers() {
   const half = useContext(Extra) / 2
   const openRows = useWithPending('dispenser', open.rows, only ? Infinity : OPEN_ROWS + half)
   const soldRows = useWithPending('dispense', sold.rows, SOLD_ROWS + half)
-  if ((open.isLoading && !openRows.length) || (sold.isLoading && !soldRows.length)) return <Skeleton />
+  if ((open.isLoading && !openRows.length) || (sold.isLoading && !soldRows.length)) return <Waiting short={only != null} rows={only ? PAST_ROWS : TAPE_ROWS} />
   if (only) {
     return (
       <div className="space-y-5">
@@ -377,16 +373,18 @@ interface PastProps<T> extends Omit<FeedProps, 'loading'> {
   field: string
   total: number | null
   toRows: (items: T[]) => FeedRow[]
+  /** Where in it to be, when that is kept in the page's address. */
+  place?: Place
   /** Transactions still waiting that belong at the top of it. */
   kind?: MempoolEntry['kind']
 }
 
 /** What is over. Everyone can look back a good way; holders of the pass can go to any page of it. */
-function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, ...feed }: PastProps<T>) {
+function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, place, ...feed }: PastProps<T>) {
   const { access, retry } = useFullHistory()
   const rateThen = useRateThen()
   if (access === 'holder' && total != null && total > first) {
-    return <Paged<T> {...feed} rateThen={rateThen} title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} />
+    return <Paged<T> {...feed} rateThen={rateThen} title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} place={place} />
   }
   return (
     <Growing
@@ -408,7 +406,7 @@ export function AllOffers<T>({ total, ...list }: Omit<Parameters<typeof Paged<T>
 /** What one address has on offer. Its own, so there is nothing to take: a row leads to the asset. */
 export function OwnOffers({ kind, address }: { kind: 'order' | 'dispenser'; address: string }) {
   const height = useLatestBlock()?.height ?? null
-  const path = `/${kind}s/latest?${new URLSearchParams({ status: 'open', source: address, include_hidden: '1' })}`
+  const path = `/${kind}s/latest?${new URLSearchParams({ status: 'open', source: address, include_hidden: '1', ...(kind === 'order' && { fillable: '1' }) })}`
   const total = useHistoryTotal(path)
   const own = (rows: FeedRow[]) => rows.map((r) => ({ ...r, href: `/${encodeURIComponent(r.label)}`, trade: undefined }))
   const list = { path, total: total ?? 0, kind, amount: 'Left' }
@@ -429,38 +427,31 @@ export function AllPast<T>({ path, field, toRows, ...list }: Omit<PastProps<T>, 
   return <Whole value><Past<T> {...list} path={path} field={field} toRows={toRows} rows={rows} past={past} total={total} first={PER_PAGE[0]} /></Whole>
 }
 
-/** The latest hundred trades between orders and pools, which is as far back as the node lists them together. */
-export function AllMatches() {
-  return <Extra value={MORE_ROWS}><Whole value><LatestMatches /></Whole></Extra>
-}
-
-function LatestMatches() {
-  const { rows, isLoading } = useMatchRows()
-  return <Growing first={PER_PAGE[0]} rows={useWithPending('match', rows, Infinity)} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No matches to show right now." />
-}
-
-function Paged<T>({ what, path, field, total, toRows, kind, ...feed }: Pick<PastProps<T>, 'what' | 'path' | 'field' | 'toRows' | 'kind'> & Omit<FeedProps, 'loading' | 'rows'> & { total: number }) {
-  const [per, setPer] = useState<number>(PER_PAGE[0])
-  const [page, setPage] = useState(1)
+function Paged<T>({ what, path, field, total, toRows, kind, place, ...feed }: Pick<PastProps<T>, 'what' | 'path' | 'field' | 'toRows' | 'kind' | 'place'> & Omit<FeedProps, 'loading' | 'rows'> & { total: number }) {
+  const own = useState({ page: 1, per: PER_PAGE[0] as number })
+  const [at, setAt] = place ?? own
+  const { per } = at
+  // An old link can point past the end of a list that has since got shorter.
+  const page = total > 0 ? Math.min(at.page, Math.ceil(total / per)) : at.page
   const top = useRef<HTMLDivElement>(null)
   const { items, loading, failed, retry } = useHistoryPage<T>(path, field, page, per)
   const settled = toRows(items)
   const live = useWithPending(kind ?? 'match', settled, Infinity)
   const go = (to: number) => {
-    setPage(to)
+    setAt({ page: to, per })
     // Pages differ in length, so the buttons move; start each one from its first row.
     if ((top.current?.getBoundingClientRect().top ?? 0) < 0) top.current?.scrollIntoView({ block: 'start' })
   }
   return (
     <div ref={top} className="scroll-mt-28 sm:scroll-mt-20">
       <div aria-busy={loading} className={`transition-opacity ${loading && items.length ? 'opacity-50' : ''}`}>
-        <Feed {...feed} rows={page === 1 && kind ? live : settled} loading={loading} />
+        {!(failed && !items.length) && <Feed {...feed} rows={page === 1 && kind ? live : settled} loading={loading} room={per} />}
       </div>
       {failed && !loading && <p className="px-2 py-3 text-amber-300">Could not load this page. <button type="button" onClick={retry} className="font-medium underline underline-offset-4">Try again</button></p>}
       {total > 0 && <Pager
         page={page} per={per} total={total} what={what} onPage={go}
         // Stay with the rows being read, whatever page they are on now.
-        onPer={(next) => { setPage(Math.floor(((page - 1) * per) / next) + 1); setPer(next) }}
+        onPer={(next) => setAt({ page: Math.floor(((page - 1) * per) / next) + 1, per: next })}
       />}
     </div>
   )
@@ -474,19 +465,17 @@ function Growing({ first, rows, past, most = Infinity, beyond, ...feed }: Omit<F
   const more = all.length > count || past?.older
   return (
     <div>
-      <Feed {...feed} rows={all.slice(0, count)} loading={past?.isLoading ?? false} />
+      <Feed {...feed} rows={all.slice(0, count)} loading={past?.isLoading ?? false} room={first} />
       {more && count >= most ? beyond : more && (
-        <button
-          type="button"
-          disabled={past?.fetching}
-          onClick={() => {
-            setCount(count + MORE_ROWS)
-            if (past?.older && all.length < count + MORE_ROWS * 2) past.load()
-          }}
-          className={`${FOOT} px-2`}
-        >
-          {past?.fetching ? 'Loading…' : 'Show more'}
-        </button>
+        <ListFoot>
+          <ShowMore
+            loading={past?.fetching}
+            onClick={() => {
+              setCount(count + MORE_ROWS)
+              if (past?.older && all.length < count + MORE_ROWS * 2) past.load()
+            }}
+          />
+        </ListFoot>
       )}
     </div>
   )
@@ -511,9 +500,9 @@ function Mempool() {
   const confirmed = settled.filter((r) => wanted(r) && !held.has(r.txHash)).slice(0, SPLIT_ROWS - Math.max(1, waiting.length))
   if (only) {
     // One asset's page can go weeks without a trade, so "just confirmed" there would be old news.
-    return isLoading ? <Skeleton /> : <Feed rows={waiting} loading={false} empty={upstreamOk ? 'Nothing waiting for a block here. New trades in this asset show up within seconds.' : NO_NODE} />
+    return isLoading ? <Waiting short rows={2} /> : <Feed rows={waiting} loading={false} empty={upstreamOk ? 'Nothing waiting for a block here. New trades in this asset show up within seconds.' : NO_NODE} />
   }
-  if (isLoading || (loading && !confirmed.length)) return <Skeleton />
+  if (isLoading || (loading && !confirmed.length)) return <Waiting rows={TAPE_ROWS} />
   return (
     <div className="space-y-5">
       <div>
@@ -588,7 +577,7 @@ export function LiveDot() {
   )
 }
 
-/** The chain's own heartbeat, under the lists it drives. */
+/** The chain's own heartbeat. */
 export function BlockClock() {
   const block = useLatestBlock()
   const now = useNow()
@@ -598,10 +587,10 @@ export function BlockClock() {
       href={`https://www.xcp.io/block/${block.height}`}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-sm tabular-nums text-zinc-500 transition-colors hover:text-zinc-300"
+      className="transition-colors hover:text-zinc-100"
     >
-      Block {block.height.toLocaleString('en-US')}
-      {now > 0 && <span className="hidden sm:inline">, {age(block.timestamp, now)} ago</span>}
+      Block <span className="font-medium text-zinc-100">{block.height.toLocaleString('en-US')}</span>
+      {now > 0 && <span className="text-zinc-500"> {age(block.timestamp, now)}</span>}
     </a>
   )
 }
@@ -636,6 +625,8 @@ interface FeedProps {
   title?: string
   rows: FeedRow[]
   loading: boolean
+  /** How many rows to leave room for while they load. */
+  room?: number
   empty: string
   /** For trades long done, what the currency was worth on the day. */
   rateThen?: RateThen
@@ -649,7 +640,7 @@ interface FeedProps {
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', rateThen }: FeedProps) {
+function Feed({ title, rows, loading, room = 6, empty, amount = 'Amount', worth = 'total', status = 'Status', rateThen }: FeedProps) {
   const now = useNow()
   const expected = useExpected(rows)
   const trade = useHomeTrade()
@@ -669,16 +660,16 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const priceWidth = only ? (wide ? 'w-54' : 'w-48') : wide ? 'w-54' : 'w-42'
   const amountWidth = only ? 'w-26' : 'w-22'
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
-  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
+  if (rows.length === 0) return loading ? <Waiting short={only != null} rows={room} /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
 
   return (
     <>
       {heading && <div className="flex h-10 items-center px-2 lg:hidden">{heading}</div>}
       <div className={HEAD}>
-        {heading ? <div className="flex-1">{heading}</div> : <><span className="w-16">Type</span><span className="flex-1">{only ? 'From' : 'Asset'}</span></>}
+        {heading ? <div className="flex-1">{heading}</div> : <><span className="w-10">Type</span><span className="flex-1">{only ? 'From' : 'Asset'}</span></>}
         <span className={`flex ${priceWidth} justify-end gap-1.5`}><span>Price</span><span className={unitWidth} /></span>
         <span className={`hidden ${amountWidth} shrink-0 text-right lg:block`}>{amount}</span>
-        <span className="w-24 text-right" title={rateThen && 'In dollars on the day'}>{worth === 'each' ? 'Each' : 'Value'}</span>
+        <span className="w-22 text-right" title={rateThen && 'In dollars on the day'}>{worth === 'each' ? 'Each' : 'Value'}</span>
         <span className="w-28 text-right">{status}</span>
         <span className="w-5" />
       </div>
@@ -697,7 +688,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
             <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 ${only ? 'lg:h-12' : ''} rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 lg:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
-              <span className={`hidden w-16 shrink-0 font-semibold lg:block ${void_ ? 'text-zinc-400' : TONE[r.tone]}`}>{r.verb}</span>
+              <span className={`hidden w-10 shrink-0 font-semibold lg:block ${void_ ? 'text-zinc-400' : TONE[r.tone]}`}>{r.verb}</span>
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
                 <Link
@@ -729,7 +720,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               </div>
               <span className={`hidden ${priceWidth} shrink-0 justify-end gap-1.5 whitespace-nowrap lg:flex ${ink}`} title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span><span className={`truncate text-zinc-500 ${unitWidth}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
               <span className={`hidden ${amountWidth} shrink-0 text-right lg:block ${void_ ? 'text-zinc-400' : 'text-zinc-300'}`} title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
-              <span className={`hidden w-24 shrink-0 text-right lg:block ${ink}`} title={exact}>{value}</span>
+              <span className={`hidden w-22 shrink-0 text-right lg:block ${ink}`} title={exact}>{value}</span>
               <span className={`flex shrink-0 flex-col items-end justify-center text-sm lg:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}>
                 <span className={`text-base lg:hidden ${ink}`}>{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
                 <span className="flex items-center gap-1.5">{pool ? 'Available' : <Status row={r} now={now} expected={expected.get(r.key)} />}</span>
@@ -802,20 +793,3 @@ export function Change({ value }: { value: number | null }) {
   )
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="px-2 py-14 text-zinc-500">{children}</p>
-}
-
-function Skeleton() {
-  return (
-    <ul aria-hidden>
-      {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="flex h-16 items-center gap-4 px-2">
-          <span className="size-10 rounded-lg bg-zinc-800" />
-          <span className="h-4 w-40 rounded bg-zinc-800" />
-          <span className="ml-auto h-4 w-24 rounded bg-zinc-800" />
-        </li>
-      ))}
-    </ul>
-  )
-}

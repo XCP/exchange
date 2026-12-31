@@ -1,6 +1,7 @@
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import type { FeedRow } from '@/lib/live-feed'
+import type { MarketTrade } from '@/types/trading'
 import { repeatTrade, takeOrder } from '@/lib/trade-plan'
 
 /** Less than this share left is a rounding crumb nobody can usefully take. */
@@ -18,7 +19,7 @@ function progress(left: number, total: number, done: string): string {
  */
 export function openOrders(orders: LatestOrder[], height: number | null): FeedRow[] {
   return orders
-    .filter((o) => o.status === 'open' && o.base_asset !== 'BTC' && o.quote_asset !== 'BTC' && (height == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
+    .filter((o) => o.status === 'open' && o.base_asset !== 'BTC' && o.quote_asset !== 'BTC' && (height == null || o.expire_index == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
     .map((o) => {
       const buying = /^(buy|bid)$/i.test(o.side)
       const trade = takeOrder({
@@ -58,6 +59,20 @@ export function everyOrder(orders: LatestOrder[], height: number | null): FeedRo
   return orders.flatMap((o) => {
     const [row] = o.status in ENDED ? pastOrders([o]) : openOrders([o], height)
     return row ? [{ ...row, key: `all:${o.tx_hash}` }] : []
+  })
+}
+
+/** Trades on the book and in pools, across every market. */
+export function marketTrades(trades: MarketTrade[]): FeedRow[] {
+  return trades.map((t) => {
+    const label = t.base_asset_longname ?? t.base_asset
+    const quote = t.quote_asset_longname ?? t.quote_asset
+    return {
+      key: `trade:${t.id}`, kind: 'match', txHash: t.tx_hash, pending: false, offer: false, state: 'Completed', source: t.taker, timestamp: t.block_time,
+      verb: t.side === 'buy' ? 'Buy' : 'Sell', tone: t.side, asset: t.base_asset, label, amount: t.amount,
+      paid: { amount: t.price * t.amount, asset: quote },
+      trade: repeatTrade({ side: t.side, asset: t.base_asset, label, quote: t.quote_asset, quoteLabel: quote }),
+    }
   })
 }
 

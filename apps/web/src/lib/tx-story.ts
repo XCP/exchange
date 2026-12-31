@@ -36,7 +36,7 @@ export function against(value: number, base: number): string {
 export interface Step { key: string; what: string; who?: string | null; amount?: number; time: number | null; /** Worked out rather than recorded. */ about?: boolean; done: boolean }
 
 /** The order as the chain has it now. */
-export interface ChainOrder { block_index: number; block_time: number; expire_index: number; status: string; expiration: number }
+export interface ChainOrder { block_index: number; block_time: number; expire_index: number | null; status: string; expiration: number }
 
 /** An offer's life: put up, taken bit by bit, and how it ended. */
 export function lifeOf(row: FeedRow, fills: Fill[], order: ChainOrder | undefined, height: number | null, now: number): Step[] {
@@ -51,10 +51,10 @@ export function lifeOf(row: FeedRow, fills: Fill[], order: ChainOrder | undefine
   if (row.state === 'Expired') return [...steps, { key: 'end', what: taken.length ? 'Ran out' : 'Ran out with no takers', time: order.block_time > (row.timestamp ?? 0) ? order.block_time : null, done: true }]
   if (row.state === 'Cancelled') {
     // Some have the block they run out at moved up to the one they were called off in. For the rest there is no telling when.
-    const blocks = order.expire_index - order.block_index
+    const blocks = (order.expire_index ?? -1) - order.block_index
     const moved = blocks >= 0 && blocks < order.expiration - 1
     return [...steps, { key: 'end', what: 'Called off by its owner', time: row.timestamp && moved ? row.timestamp + blocks * BLOCK : null, about: true, done: true }]
   }
-  if (row.offer && height && order.expire_index > height) return [...steps, { key: 'end', what: 'Runs out', time: now + (order.expire_index - height) * BLOCK, about: true, done: false }]
+  if (row.offer && height && order.expire_index != null && order.expire_index > height) return [...steps, { key: 'end', what: 'Runs out', time: now + (order.expire_index - height) * BLOCK, about: true, done: false }]
   return steps
 }

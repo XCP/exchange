@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { AssetArt } from '@/components/home/live-table'
+import { AssetArt, BlockClock } from '@/components/home/live-table'
 import { Trollbox } from '@/components/chat/trollbox'
 import { SitePresenceBadge } from '@/components/site-presence'
 import { useDisplayPreferences } from '@/lib/display-preferences'
@@ -20,6 +20,7 @@ export function StatusBar() {
         <Price asset="BTC" value={btc == null ? '–' : money(btc)} />
         <Price asset="XCP" value={xcpUsd == null ? '–' : money(xcpUsd, true)} />
         <span><span className="font-medium text-zinc-100">{fee == null ? '–' : displayText(String(fee))}</span> sat/vB</span>
+        <span className="max-md:hidden"><BlockClock /></span>
         <span className="max-sm:hidden sm:ml-auto"><SitePresenceBadge /></span>
         <Trollbox />
       </div>

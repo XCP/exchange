@@ -1,6 +1,7 @@
 'use client'
 
 import { AssetArt } from '@/components/home/live-table'
+import { Empty, Waiting } from '@/components/list-parts'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { launchRaised, useLaunches, XCP69_MIN_MINTERS, type Launch } from '@/lib/hooks/useLaunches'
 import { XCP_FUN_BASE } from '@/utils/constants'
@@ -11,10 +12,10 @@ type Phase = keyof typeof PHASES
 /** Tokens on their way to a pool of their own. Minting them happens on xcp.fun; this is what is coming. */
 export function Launches() {
   const { launches, isLoading, error } = useLaunches()
-  if (isLoading) return <div aria-busy="true" className="h-96" />
-  if (error) return <p className="px-2 py-14 text-zinc-500">Could not reach xcp.fun just now.</p>
+  if (isLoading) return <Waiting rows={12} />
+  if (error) return <Empty>Could not reach xcp.fun just now.</Empty>
   const groups = (Object.keys(PHASES) as Phase[]).map((phase) => ({ phase, items: launches.filter((l) => l.phase === phase).sort((a, b) => b.minters - a.minters) })).filter((g) => g.items.length)
-  if (!groups.length) return <p className="px-2 py-14 text-zinc-500">Nothing is launching right now.</p>
+  if (!groups.length) return <Empty>Nothing is launching right now.</Empty>
   return (
     <div className="space-y-5">
       <p className="max-w-2xl px-2 pt-2 text-pretty text-zinc-400">A launch that sells out to at least {XCP69_MIN_MINTERS} people becomes a pool here, with its liquidity locked in for good. Minting happens on xcp.fun.</p>

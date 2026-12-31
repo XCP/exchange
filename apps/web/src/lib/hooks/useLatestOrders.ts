@@ -15,7 +15,8 @@ export interface LatestOrder {
   give_remaining: number
   get_remaining: number
   remaining: number
-  expire_index: number
+  /** Null for one placed to stay open until cancelled. */
+  expire_index: number | null
   block_index: number
   block_time: number
   status: string

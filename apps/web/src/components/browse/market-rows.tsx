@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { AssetArt, Change, Digits } from '@/components/home/live-table'
+import { Empty, useStretch, Waiting } from '@/components/list-parts'
 import { useUsdPer } from '@/components/home/use-pick'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { MISSING } from '@/lib/read-number'
@@ -28,7 +29,8 @@ interface Heads { name: string; worth: string; count: string; last: string }
 export function MarketRows({ rows, heads, loading, empty, pools = false }: { /** Pools have no change to show, and count money traded rather than trades. */ pools?: boolean; rows: MarketRow[]; heads: Heads; loading: boolean; empty: string }) {
   const { price, money, quantity } = useDisplayPreferences()
   const usdPer = useUsdPer()
-  if (!rows.length) return loading ? <Waiting /> : <p className="px-2 py-14 text-zinc-500">{empty}</p>
+  const [shownRows, more] = useStretch(rows, 25)
+  if (!rows.length) return loading ? <Waiting rows={25} /> : <Empty>{empty}</Empty>
   const wide = rows.some((r) => (r.price?.unit.length ?? 0) > 4)
   return (
     <>
@@ -41,7 +43,7 @@ export function MarketRows({ rows, heads, loading, empty, pools = false }: { /**
         <span className="w-20 text-right">{heads.last}</span>
       </div>
       <ul className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
-        {rows.map((r) => {
+        {shownRows.map((r) => {
           const shown = r.price && price(r.price.amount, r.price.unit)
           const rate = r.worth && usdPer[r.worth.unit]
           const worth = r.worth == null ? MISSING : rate == null ? `${quantity(r.worth.amount)} ${r.worth.unit}` : money(r.worth.amount * rate)
@@ -69,11 +71,7 @@ export function MarketRows({ rows, heads, loading, empty, pools = false }: { /**
           )
         })}
       </ul>
+      {more}
     </>
   )
-}
-
-/** As tall as a full page of rows, so nothing below jumps when they arrive. */
-function Waiting() {
-  return <ul aria-hidden>{Array.from({ length: 12 }, (_, i) => <li key={i} className="flex h-15 items-center gap-4 px-2"><span className="size-9 rounded-lg bg-zinc-800" /><span className="h-4 w-40 rounded bg-zinc-800" /><span className="ml-auto h-4 w-24 rounded bg-zinc-800" /></li>)}</ul>
 }

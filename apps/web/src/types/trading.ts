@@ -18,7 +18,7 @@ export interface Order {
   get_quantity: number
   get_remaining: number
   expiration: number
-  expire_index: number
+  expire_index: number | null
   status: string
   confirmed?: boolean
   block_time: number
@@ -108,3 +108,18 @@ export interface GlobalOrderMatch {
   backward_quantity_normalized: string
 }
 
+/** One fill from /trades/latest. */
+export interface MarketTrade {
+  id: number
+  kind: 'order' | 'pool'
+  tx_hash: string
+  block_time: number
+  base_asset: string
+  quote_asset: string
+  base_asset_longname: string | null
+  quote_asset_longname: string | null
+  side: 'buy' | 'sell'
+  price: number
+  amount: number
+  taker: string
+}

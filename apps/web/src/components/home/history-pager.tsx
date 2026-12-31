@@ -7,6 +7,16 @@ import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
 
 export const PER_PAGE = [25, 50, 100] as const
 
+/** A page of a list and how long a page is, with the way to change them. */
+export type Place = readonly [{ page: number; per: number }, (to: { page: number; per: number }) => void]
+
+/** That place read from and kept in the page's address, so that coming back to a list comes back to it. */
+export function placeIn(query: URLSearchParams, set: (changes: Record<string, string | null>) => void): Place {
+  const page = Number(query.get('page'))
+  const per = PER_PAGE.find((c) => String(c) === query.get('per')) ?? PER_PAGE[0]
+  return [{ page: Number.isInteger(page) && page > 0 ? page : 1, per }, (to) => set({ page: to.page === 1 ? null : String(to.page), per: to.per === PER_PAGE[0] ? null : String(to.per) })]
+}
+
 const n = (v: number) => v.toLocaleString('en-US')
 const STEP = 'flex h-10 items-center justify-center rounded-full px-3 font-medium transition-colors enabled:hover:bg-zinc-800 enabled:hover:text-zinc-50 disabled:text-zinc-700'
 
@@ -16,25 +26,24 @@ interface PagerProps { page: number; per: number; total: number; what: string; o
 export function Pager({ page, per, total, what, onPage, onPer }: PagerProps) {
   const pages = Math.max(1, Math.ceil(total / per))
   return (
-    <div className="mt-3 space-y-2 border-t border-zinc-800 px-2 pt-3 tabular-nums">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 tabular-nums">
       {pages > 1 && (
-        <nav aria-label={`Pages of ${what}`} className="-mx-2 flex items-center justify-between gap-1 text-zinc-400 sm:justify-start">
+        <nav aria-label={`Pages of ${what}`} className="-ml-2 flex items-center gap-1 text-zinc-400 max-lg:-mr-2 max-lg:w-full max-sm:justify-between">
           <button type="button" disabled={page === 1} onClick={() => onPage(page - 1)} aria-label="Previous page" className={STEP}><Arrow left /></button>
           {pageList(page, pages).map((p, i) => p == null
             ? <span key={`gap${i}`} aria-hidden className="hidden w-6 text-center text-zinc-600 sm:block">…</span>
             : <button key={p} type="button" aria-label={`Page ${p}`} aria-current={p === page ? 'page' : undefined} onClick={() => onPage(p)} className={`${STEP} min-w-10 ${p === page ? 'bg-zinc-800 text-zinc-50' : 'hidden sm:flex'}`}>{n(p)}</button>)}
           <span className="sm:hidden">of {n(pages)}</span>
           <button type="button" disabled={page === pages} onClick={() => onPage(page + 1)} aria-label="Next page" className={STEP}><Arrow /></button>
-          <button type="button" disabled={page === pages} onClick={() => onPage(pages)} className={`${STEP} sm:ml-auto`}>Last</button>
+          <button type="button" disabled={page === pages} onClick={() => onPage(pages)} className={STEP}>Last</button>
         </nav>
       )}
-      <div className="flex items-center justify-between gap-4 text-sm text-zinc-500">
-        <span>{n((page - 1) * per + 1)} to {n(Math.min(total, page * per))} of {n(total)} {what}</span>
+      <div className="flex min-h-10 flex-1 items-center justify-between gap-4 text-sm text-zinc-400 lg:justify-end">
+        <span>{n((page - 1) * per + 1)}–{n(Math.min(total, page * per))} of {n(total)}<span className="sr-only"> {what}</span></span>
         {total > PER_PAGE[0] && (
-          <span role="group" aria-label="Rows to a page" className="flex items-center">
-            <span className="mr-1 hidden sm:inline">Show</span>
-            {PER_PAGE.map((c) => <button key={c} type="button" aria-pressed={per === c} onClick={() => onPer(c)} className={`h-10 rounded-full px-3 font-medium transition-colors ${per === c ? 'text-zinc-50' : 'text-zinc-500 hover:text-zinc-200'}`}>{c}</button>)}
-          </span>
+          <select aria-label="Rows to a page" value={per} onChange={(e) => onPer(Number(e.target.value))} className="h-10 rounded-full bg-zinc-800 pl-3 pr-2 font-medium text-zinc-100">
+            {PER_PAGE.map((c) => <option key={c} value={c}>{c} rows</option>)}
+          </select>
         )}
       </div>
     </div>
