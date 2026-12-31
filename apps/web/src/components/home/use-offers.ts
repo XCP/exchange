@@ -35,7 +35,11 @@ export interface Offer {
 /** The sale about to happen, at the price of the offer being taken. */
 export interface Deal { price: Pick['price'] | null; since: number | null }
 
-const same = (a: Pick, b: Pick | null) => b != null && JSON.stringify(a.plan) === JSON.stringify(b.plan)
+/** The same offer, however much of it was asked for. */
+const same = (a: Pick, b: Pick | null) => b != null && JSON.stringify({ ...a.plan, amount: '' }) === JSON.stringify({ ...b.plan, amount: '' })
+
+/** These buttons are about one of it, where a row in a list is about that whole order. */
+const one = (p: Pick | null): Pick | null => p?.plan.kind === 'order' && Number(p.plan.amount) > 1 ? { ...p, plan: { ...p.plan, amount: '1' } } : p
 
 /**
  * The best way to buy an asset and the best way to sell it right now, always in
@@ -74,14 +78,14 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
   }, [orders, dispensers, height, usdPer, asset, label, pool, divisible, waiting])
   const loading = ordersLoading || dispensersLoading || poolsLoading
   const offer = (verb: Offer['verb'], row: FeedRow | null, better: FeedRow | null, by: Taking | null, next: FeedRow | null): Offer[] => {
-    const coming = better && toPick(better)
-    const best = row && toPick(row)
+    const coming = better && one(toPick(better))
+    const best = row && one(toPick(row))
     if (!best) {
       // XCP is what the others are priced in, so nobody can name a price for it in itself.
       if (loading || asset === 'XCP') return []
       if (coming) return [{ verb, price: coming.price ?? null, pick: coming, chosen: same(coming, pick), waiting: better.timestamp }]
       const side = verb === 'Buy' ? 'buy' as const : 'sell' as const
-      const blank: Pick = { key: `own:${asset}:${side}`, plan: { kind: 'order', side, asset, label, quote: 'XCP', quoteLabel: 'XCP', price: '', amount: '' }, summary: '' }
+      const blank: Pick = { key: `own:${asset}:${side}`, plan: { kind: 'order', side, asset, label, quote: 'XCP', quoteLabel: 'XCP', price: '', amount: '1' }, summary: '' }
       return [{ verb, price: null, pick: blank, chosen: same(blank, pick) }]
     }
     const pooled = row.trade?.kind === 'swap'

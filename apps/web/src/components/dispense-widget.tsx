@@ -91,7 +91,9 @@ export function DispenseWidget({
   const btcPrice = useBtcPrice()
   // A dispenser only sells whole lots, so an amount wanted that falls between
   // two is pointed out, and an amount to spend buys as many as it covers.
-  const [wanted, setWanted] = useState(seedAmount ?? '')
+  /** Null until it is touched: what to open with is known only once the sellers are. */
+  const [draftWanted, setWanted] = useState<string | null>(null)
+  const wanted = draftWanted ?? seedAmount ?? ''
   /** Bitcoin to spend, when that is the side that was typed. Null while the amount wanted is. */
   const [spend, setSpend] = useState<string | null>(null)
   const [selectorOpen, setSelectorOpen] = useState(false)
@@ -294,6 +296,7 @@ export function DispenseWidget({
         txid={txid}
         txError={txError}
         reset={reset}
+        seedAmount={seedAmount}
       />
     )
   }
@@ -495,6 +498,7 @@ function CreateDispenser({
   onMoney,
   onFlip,
   onNamePrice,
+  seedAmount,
   compose,
   txStatus,
   txid,
@@ -510,6 +514,8 @@ function CreateDispenser({
   onMoney?: () => void
   onFlip?: () => void
   onNamePrice?: () => void
+  /** Tokens to open with. */
+  seedAmount?: string
   compose: ReturnType<typeof useCompose>['composeDispenser']
   feeRate: number
   txStatus: string
@@ -522,7 +528,7 @@ function CreateDispenser({
   const btcPrice = useBtcPrice()
   const [price, setPrice] = useState('')
   /** Null until it is touched, when things that come whole start at one. */
-  const [draftEscrow, setEscrow] = useState<string | null>(null)
+  const [draftEscrow, setEscrow] = useState<string | null>(seedAmount ?? null)
   const escrow = draftEscrow ?? (divisible === false ? '1' : '')
   /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
   const single = divisible === false && escrow.trim() === '1'
@@ -699,7 +705,7 @@ function CreateDispenser({
             // Sit above the cheapest, or go just under it. With nothing on sale there is nothing to step from.
             chips={cheapestSats ? (
               <>
-                <MiniChip className="max-sm:hidden" onClick={() => setSats(aboveFloorSats)}>+10%</MiniChip>
+                <MiniChip className={single ? '' : 'max-sm:hidden'} onClick={() => setSats(aboveFloorSats)}>+10%</MiniChip>
                 {floorSats && <MiniChip onClick={() => setSats(floorSats)}>Floor</MiniChip>}
               </>
             ) : undefined}

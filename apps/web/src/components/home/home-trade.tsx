@@ -20,6 +20,10 @@ import { poolOffers } from '@/lib/pool-offers'
 import type { TradePlan } from '@/lib/trade-plan'
 import type { Dispenser } from '@/types/trading'
 
+/** Where a trade goes: through a pool, into the order book, or to a dispenser. */
+type Way = 'swap' | 'limit' | 'btc'
+const WAY: Record<Way, string> = { swap: 'Swap', limit: 'Order', btc: 'Dispenser' }
+
 interface Leg { name: string; label: string }
 const XCP: Leg = { name: 'XCP', label: 'XCP' }
 const BTC: Leg = { name: 'BTC', label: 'BTC' }
@@ -39,7 +43,7 @@ interface Setup {
   token: Leg
   /** The other side of it. Null means whatever this asset trades best against, until someone chooses. */
   money: Leg | null
-  /** Naming a price rather than taking the one there is. Null goes with whatever `money` turns out to be. */
+  /** An order rather than a swap, for a pair with a pool to do either in; without one it is always an order. Null goes with whatever `money` turns out to be. */
   limit: boolean | null
   seller: string | null
 }
@@ -76,28 +80,32 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const plain = token.name === 'XCP'
   const { pools: venues, isLoading: venuesLoading } = useAssetPoolVenue(plain ? null : token.name)
   const { info } = useAssetInfo(token.name || null)
-  const { dispensers, isLoading } = useAssetDispensers(setup.money && setup.money.name !== 'BTC' ? '' : token.name, 200)
+  const { dispensers, isLoading } = useAssetDispensers(token.name, 200)
   const inStock = dispensers.filter((d) => Number(d.give_remaining) > 0)
   const height = useLatestBlock()?.height ?? null
   const usdPer = useUsdPer()
   const { orders, isLoading: ordersLoading } = useLatestOrders('open', plain ? null : { baseAsset: token.name, includeTotal: false })
   /** The cheapest order in XCP, and whether it beats every dispenser. */
   const asks = openOrders(orders, height).flatMap((r) => r.asset === token.name && r.tone === 'sell' && r.paid?.asset === 'XCP' && r.amount ? [r.paid.amount / r.amount] : [])
-  const orderWins = asks.length > 0 && (inStock.length === 0 ||
-    (usdPer.XCP != null && usdPer.BTC != null && Math.min(...asks) * usdPer.XCP < Math.min(...inStock.map((d) => Number(d.price_normalized))) * usdPer.BTC))
-  /** With a pool there is a price to be had now. Without one, whichever is cheaper of an order and a dispenser; failing all, an order asks for one. */
+  const xcpPool = venues.find((p) => p.counter_asset === 'XCP')
+  /** The least anyone wants for one in XCP, from an order or the pool, and whether it beats every dispenser. */
+  const inXcp = Math.min(...asks, xcpPool && xcpPool.asset_reserve > 0 ? xcpPool.counter_reserve / xcpPool.asset_reserve : Infinity)
+  const xcpWins = inXcp < Infinity && (inStock.length === 0 || usdPer.XCP == null || usdPer.BTC == null
+    || inXcp * usdPer.XCP <= Math.min(...inStock.map((d) => Number(d.price_normalized))) * usdPer.BTC)
+  /** Wherever it is cheapest to buy. Selling is for XCP, now if there is a pool to sell to. */
   const usual = (): { money: Leg; limit: boolean } | null => {
     if (plain) return { money: BTC, limit: side === 'sell' }
     if (venuesLoading) return null
-    if (venues.some((p) => p.counter_asset === 'XCP')) return { money: XCP, limit: false }
-    if (side === 'sell') return { money: XCP, limit: true }
+    if (side === 'sell') return { money: XCP, limit: !xcpPool }
     if (isLoading || ordersLoading) return null
-    if (orderWins) return { money: XCP, limit: false }
-    return inStock.length > 0 ? { money: BTC, limit: false } : { money: XCP, limit: true }
+    return inStock.length > 0 && !xcpWins ? { money: BTC, limit: false } : { money: XCP, limit: !xcpPool }
   }
   const deal = setup.money ? { money: setup.money, limit: setup.limit ?? false } : usual()
   const money = deal?.money ?? XCP
-  const way = !deal ? null : money.name === 'BTC' ? 'btc' : deal.limit ? 'limit' : 'swap'
+  const pool = venues.find((p) => p.counter_asset === money.name)
+  const way: Way | null = !deal ? null : money.name === 'BTC' ? 'btc' : deal.limit ? 'limit' : pool ? 'swap' : venuesLoading ? null : 'limit'
+  /** The pool a swap would go through, whatever the trade is priced in now. */
+  const swapPool = pool ?? xcpPool ?? venues[0]
   const settings = useFormSettings()
   const suggested = useFeeRate()
   /** Once the form is about something else, the row it started from no longer describes it. */
@@ -105,10 +113,11 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
     setSetup({ ...setup, ...(deal && { money, limit: deal.limit }), ...next })
     onChange(next.token ?? token)
   }
-  /** Bitcoin has one way each, buying at a seller's price and selling at yours, so asking for either by name means XCP. */
-  const go = (limit: boolean) => {
-    if (way !== 'btc' && limit === (way === 'limit')) return
-    change({ limit, money: way === 'btc' ? XCP : money, seller: null })
+  const go = (to: Way) => {
+    if (to === way) return
+    if (to === 'btc') return change({ money: BTC, limit: side === 'sell', seller: null })
+    if (to === 'limit') return change({ money: way === 'btc' ? XCP : money, limit: true, seller: null })
+    if (swapPool) change({ money: { name: swapPool.counter_asset, label: swapPool.counter_asset }, limit: false, seller: null })
   }
   const turnTo = (to: Setup['side']) => {
     if (to === side) return
@@ -147,8 +156,9 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const pinned = seller ? inStock.find((d) => d.source === seller) : undefined
   // A chosen seller may sell in lots the ordinary list leaves out.
   const offered = pinned ? inStock : units.length > 0 ? units : inStock
+  /** The order that was picked, while the form is still about it. */
+  const picked = plan?.kind === 'order' && plan.asset === token.name && plan.quote === money.name && plan.side === side ? plan : undefined
   const [give, get] = side === 'buy' ? [money, token] : [token, money]
-  const pool = venues.find((p) => p.counter_asset === money.name)
   const poolRow = pool && info && poolOffers(token.name, token.label, pool, info.divisible).find((r) => r.tone === (side === 'buy' ? 'sell' : 'buy'))
   const poolPrice = poolRow?.paid && poolRow.amount ? poolRow.paid.amount / poolRow.amount : null
 
@@ -168,37 +178,38 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
             </button>
           ))}
         </div>
+        <FormSettings>
+          {way === 'swap' && (
+            <SlippageSetting
+              value={settings.customSlippage}
+              onChange={settings.setCustomSlippage}
+              auto={settings.slippageAuto}
+              onAutoChange={settings.setSlippageAuto}
+              effective={settings.slippage}
+            />
+          )}
+          <FeeRateSetting value={settings.feeRate} onChange={settings.setFeeRate} suggested={suggested} />
+          {way !== 'btc' && <ExpirationSetting value={settings.expiration} onChange={settings.setExpiration} />}
+        </FormSettings>
       </div>
-      <div className="mb-2 flex min-h-10 items-center gap-1">
-        {/* A bitcoin trade is a dispenser, with nothing to choose. The row stays, so the form does not move. */}
-        {way !== 'btc' && ([[false, 'Market', side === 'buy' ? 'Buy now, at the best price on offer' : 'Sell now, at the best price on offer'], [true, 'Limit', 'Set your own price and wait for someone to take it']] as const).map(([limit, label, title]) => (
+      {/* XCP itself only trades at dispensers, so there it has nothing to choose. */}
+      {!plain && (
+        <div role="group" aria-label="Where" className="mb-2 flex min-h-10 items-center gap-1">
+          {([...(swapPool ? ['swap'] : []), 'limit', 'btc'] as Way[]).map((to) => (
             <button
-              key={label}
+              key={to}
               type="button"
-              aria-pressed={way !== null && limit === (way === 'limit')}
-              title={title}
-              onClick={() => go(limit)}
-              className={`h-10 rounded-full px-4 font-medium transition-colors ${way !== null && limit === (way === 'limit') ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-100'}`}
+              aria-pressed={way === to}
+              // Nobody is selling one for bitcoin.
+              disabled={to === 'btc' && way !== 'btc' && side === 'buy' && !isLoading && inStock.length === 0}
+              onClick={() => go(to)}
+              className={`h-10 rounded-full px-4 font-medium transition-colors ${way === to ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 enabled:hover:text-zinc-100 disabled:text-zinc-600'}`}
             >
-              {label}
+              {WAY[to]}
             </button>
           ))}
-        <span className="ml-auto">
-          <FormSettings>
-            {way === 'swap' && (
-              <SlippageSetting
-                value={settings.customSlippage}
-                onChange={settings.setCustomSlippage}
-                auto={settings.slippageAuto}
-                onAutoChange={settings.setSlippageAuto}
-                effective={settings.slippage}
-              />
-            )}
-            <FeeRateSetting value={settings.feeRate} onChange={settings.setFeeRate} suggested={suggested} />
-            {way !== 'btc' && <ExpirationSetting value={settings.expiration} onChange={settings.setExpiration} />}
-          </FormSettings>
-        </span>
-      </div>
+        </div>
+      )}
       {way == null && <div aria-busy="true" className="h-[23rem]" />}
       {way === 'swap' && (
         <SwapWidget
@@ -211,7 +222,8 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           getLabel={get.label}
           onSelect={(leg, name, longname) => ((leg === 'give') === (side === 'buy') ? pickMoney : pickToken)(name, longname)}
           onFlip={() => change({ side: side === 'buy' ? 'sell' : 'buy' })}
-          onNamePrice={() => go(true)}
+          onNamePrice={() => go('limit')}
+          seedAmount="1"
           slippage={settings.slippage}
           slippageAuto={settings.slippageAuto}
           onAutoSlippage={settings.setAutoSlippage}
@@ -231,17 +243,17 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           dispensersLoading={isLoading}
           pinnedAddress={pinned ? seller : null}
           pickGone={!!seller && !pinned && !isLoading}
-          seedAmount={pinned && smallestBuy(pinned)}
+          seedAmount={side === 'sell' ? '1' : pinned ? smallestBuy(pinned) : offered[0] && smallestBuy(offered[0])}
           mode={side}
           feeRate={settings.feeRate}
           lotOnly={units.length === 0 && inStock.length > 0}
-          onNamePrice={() => go(true)}
+          onNamePrice={() => go('limit')}
         />
       )}
       {way === 'limit' && (
         <LimitWidget
           // A price named for one asset must never carry over to another.
-          key={`${token.name}/${money.name}`}
+          key={`${token.name}/${money.name}:${side}`}
           asset={token.name}
           assetLabel={token.label}
           onAssetChange={pickToken}
@@ -252,8 +264,8 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           side={side}
           expiration={settings.expiration}
           poolPrice={poolPrice}
-          seedPrice={plan?.kind === 'order' && plan.asset === token.name ? plan.price : undefined}
-          seedAmount={plan?.kind === 'order' && plan.asset === token.name ? plan.amount : undefined}
+          seedPrice={picked?.price}
+          seedAmount={picked?.amount ?? '1'}
         />
       )}
       <AssetSelect open={choosingMoney} onOpenChange={setChoosingMoney} onSelect={pickMoney} source="money" />

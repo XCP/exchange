@@ -15,6 +15,7 @@ import { useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { toBase, totalToBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
 import { validExpiration } from '@/utils/form-settings'
+import { levels, onOffer, priceToTake } from '@/lib/take-price'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 
 /**
@@ -70,7 +71,8 @@ export function LimitWidget({
   /**
    * URL seeds remain visible drafts and pass the same validation as typing.
    */
-  const [price, setPrice] = useState(() => sanitizeAmountInput(seedPrice ?? ''))
+  /** Null until it is touched, and until then the price goes where the amount needs it to. */
+  const [typedPrice, setPrice] = useState<string | null>(null)
   /** Null until it is touched, when things that come whole start at one. */
   const [draftAmount, setTypedAmount] = useState<string | null>(() => seedAmount == null && seedPrice == null ? null : sanitizeAmountInput(seedAmount ?? ''))
   /** The other side of the trade, when that is the one that was typed. Null while the amount is. */
@@ -98,7 +100,7 @@ export function LimitWidget({
   } = useAssetInfo(quoteAsset && quoteAsset !== 'XCP' ? quoteAsset : null)
   // useOrderBook takes the display market ("BASE/QUOTE") and reverses it
   // itself for core — the underscore slug is the site's own URL format.
-  const { bids, asks } = useOrderBook(asset ? `${asset}/${quoteAsset}` : '')
+  const { bids, asks, rawBids, rawAsks } = useOrderBook(asset ? `${asset}/${quoteAsset}` : '')
   const baseDivisible: boolean | undefined = baseInfo?.divisible
   const quoteDivisible: boolean | undefined =
     quoteAsset === 'XCP' ? true : quoteInfo?.divisible
@@ -119,6 +121,22 @@ export function LimitWidget({
   const bestBid = bookPrice(bids?.[0]?.pricePlain ?? bids?.[0]?.price)
   const bestAsk = bookPrice(asks?.[0]?.pricePlain ?? asks?.[0]?.price)
   const lastPrice = pairData?.last_price ?? null
+
+  /** Everyone on the other side, by the price that reaches them. */
+  const book = samePair ? [] : levels(side === 'buy' ? rawAsks : rawBids, side)
+  /** The dearer of two prices when buying, the lower when selling: the one that reaches further. */
+  const further = (a: ReturnType<typeof big>, b: ReturnType<typeof big>) => (side === 'buy' ? a.gt(b) : a.lt(b)) ? a : b
+  const pooled = poolPrice == null || !(poolPrice > 0) ? null : big(big(poolPrice).toFixed(DIVISIBLE_DECIMALS, side === 'buy' ? 0 : 1))
+  /** What takes the best there is: an order's price, or the pool's where that is better. */
+  const nearest = pooled && (!book[0] || !further(pooled, book[0].price).eq(pooled)) ? pooled : book[0]?.price ?? pooled
+  const seeded = sanitizeAmountInput(seedPrice ?? '')
+  const openPrice = (() => {
+    const taking = nearest && nearest === pooled ? pooled : priceToTake(book, side, isPositive(typedTotal) ? { total: big(typedTotal) } : { amount: isPositive(typedAmount) ? big(typedAmount) : 1 })
+    if (!isPositive(seeded)) return seeded || (taking?.toFixed() ?? '')
+    // A row that was picked keeps its price, unless the amount has grown past what that reaches.
+    return taking ? further(big(seeded), taking).toFixed() : seeded
+  })()
+  const price = typedPrice ?? openPrice
 
   const typedTotalResult = toBase(typedTotal ?? '', quoteDivisible)
   /** As many as the typed total covers at this price. */
@@ -202,12 +220,14 @@ export function LimitWidget({
   const going = (rival: string | null) =>
     rival && (!lastPrice || (side === 'buy' ? big(rival).gt(lastPrice) : big(rival).lt(lastPrice))) ? rival : lastPrice
 
-  // "Market" takes the price that would fill now; the offsets step away from
+  // The first shortcut is the price that would fill now; the offset steps away from
   // it in the direction that rests rather than crosses.
   // Guarded on samePair too: a self-pair has no real book, but the API still
-  // answers with a nominal price, and offering "Market" off that number would
+  // answers with a nominal price, and a shortcut to that number would
   // populate the field with something meaningless.
-  const marketPrice = samePair ? null : side === 'buy' ? bestAsk ?? going(bestBid) : bestBid ?? going(bestAsk)
+  const marketPrice = samePair ? null : nearest?.toFixed() ?? going(side === 'buy' ? bestBid : bestAsk)
+  /** That price by its own name. */
+  const marketName = nearest ? side === 'buy' ? 'Floor' : 'Best offer' : marketPrice === lastPrice ? 'Last sale' : side === 'buy' ? 'Best offer' : 'Floor'
 
   /**
    * Share-of-balance quick fill for the Amount field.
@@ -247,9 +267,12 @@ export function LimitWidget({
     setPrice(adjusted.toFixed(DIVISIBLE_DECIMALS, 1).replace(/\.?0+$/, ''))
   }
 
+  /** How much this price gets now. Unknown with a pool, which sells any amount at a rising price. */
+  const waitingHere = pooled || !(priceNum > 0) ? null : onOffer(book, side, big(price))
+  const reachable = waitingHere?.gt(0) ? <span className={big(amount).gt(waitingHere) ? 'text-zinc-200' : ''}>{formatAmount(num(waitingHere))} {big(amount).gt(waitingHere) ? 'now, rest waits' : side === 'buy' ? 'available' : 'wanted'}</span> : null
+
   /** Whether a price this good is already on offer, which is the thing a price is judged by. */
-  const against = side === 'buy' ? [bestAsk, poolPrice] : [bestBid, poolPrice]
-  const crosses = against.some((p) => p != null && (side === 'buy' ? big(price).gte(p) : big(price).lte(p)))
+  const crosses = nearest != null && priceNum > 0 && (side === 'buy' ? big(price).gte(nearest) : big(price).lte(nearest))
 
   const exactTotal = totalResult.ok && totalResult.raw > 0 ? fromBase(totalResult.base, quoteDivisible) : ''
   const held = (extra = '') => !address ? null : balanceKnown ? (
@@ -259,15 +282,9 @@ export function LimitWidget({
   /** Settles both sides on what the order will really say. */
   const settle = () => { if (typedTotal !== null && isPositive(amount)) setAmount(amount) }
 
-  /** What the price is judged against: whoever is nearest on the other side, or the last sale. */
-  const rivals = (
-    <span className="inline-flex gap-3">
-      {(side === 'buy' ? bestAsk : bestBid) == null && lastPrice && <button type="button" onClick={() => setPrice(big(lastPrice).toFixed())} className="transition-colors hover:text-zinc-100">Last {formatAmount(lastPrice)}</button>}
-      {([['Best offer', bestBid], ['Floor', bestAsk]] as const).map(([label, p]) => p != null && !(bestBid != null && bestAsk != null && label !== (side === 'buy' ? 'Floor' : 'Best offer')) && (
-        <button key={label} type="button" onClick={() => setPrice(big(p).toFixed())} className="transition-colors hover:text-zinc-100">{label} {formatAmount(p)}</button>
-      ))}
-    </span>
-  )
+  /** Under one, every decimal of a price counts. */
+  const read = (v: string) => num(v) < 1 ? big(v).toFixed() : formatAmount(v)
+  const step = <MiniChip className={single ? '' : 'max-sm:hidden'} onClick={() => applyOffset(10)}>{side === 'buy' ? '−' : '+'}10%</MiniChip>
 
   const assetTile = (
     <PanelSection>
@@ -281,7 +298,8 @@ export function LimitWidget({
         meta={side === 'sell' ? presets : undefined}
         sub={
           <AmountFoot
-            right={side === 'sell' && balanceKnown ? <button type="button" onClick={() => setAmount(balanceNormalized)} className="transition-colors hover:text-zinc-100">{held()}</button> : side === 'sell' ? held() : null}
+            left={side === 'sell' ? reachable : undefined}
+            right={side === 'buy' ? reachable : balanceKnown ? <button type="button" onClick={() => setAmount(balanceNormalized)} className="transition-colors hover:text-zinc-100">{held()}</button> : held()}
           />
         }
       />
@@ -293,7 +311,7 @@ export function LimitWidget({
         label={side === 'buy' ? 'You pay' : 'You get'}
         value={single ? price : typedTotal ?? exactTotal}
         placeholder={single && marketPrice ? big(marketPrice).toFixed() : '0'}
-        shown={!single && typedTotal === null && exactTotal ? formatAmount(exactTotal) : undefined}
+        shown={!single && typedTotal === null && num(exactTotal) >= 1 ? formatAmount(exactTotal) : undefined}
         error={single ? price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null : typedTotal?.trim() && !typedTotalResult.ok ? rawErrorMessage(typedTotalResult.error, quoteAsset) : null}
         onChange={(v) => (single ? setPrice : setTypedTotal)(sanitizeAmountInput(v))}
         onBlur={settle}
@@ -324,13 +342,10 @@ export function LimitWidget({
           error={price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null}
           single={single}
           // Each is a step away FROM the market price, so with an empty book there is nothing to offer.
-          chips={marketPrice ? (
-            <>
-              <MiniChip className="max-sm:hidden" onClick={() => applyOffset(10)}>{side === 'buy' ? '−' : '+'}10%</MiniChip>
-              <MiniChip onClick={() => applyOffset(0)}>Market</MiniChip>
-            </>
-          ) : undefined}
-          hint={single ? rivals : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={rivals} />}
+          chips={marketPrice && !single ? <>{step}<MiniChip onClick={() => applyOffset(0)}>{marketName}</MiniChip></> : undefined}
+          hint={!marketPrice ? null : single
+            ? <span className="flex items-center gap-1.5"><MiniChip onClick={() => applyOffset(0)}>{marketName} {read(marketPrice)}</MiniChip>{step}</span>
+            : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={`${marketName} ${read(marketPrice)}`} />}
         />
 
         <PanelSection bare className="space-y-2">

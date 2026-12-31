@@ -18,6 +18,7 @@ import type { PoolSummary, PoolAddressPosition } from '@/lib/hooks/usePools'
 const mocks = vi.hoisted(() => ({
   compose: vi.fn(), fetcher: vi.fn(), divisible: true as boolean | undefined,
   balance: '1000000000', output: '100', quoteFailure: false, closing: new Set<string>(),
+  asks: [] as unknown[], bids: [] as unknown[],
 }));
 vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, reset: vi.fn() }) }))
 vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: () => ({ address: 'wallet', status: 'connected' }) }))
@@ -28,7 +29,7 @@ vi.mock('@/components/order-book-ladder', () => ({ OrderBookLadder: () => null }
 vi.mock('@/lib/hooks/useAssetInfo', () => ({ useAssetInfo: (asset: string) => ({ info: asset ? { divisible: asset === 'XCP' ? true : mocks.divisible } : null }) }))
 vi.mock('@/lib/hooks/useBalance', () => ({ useBalance: () => ({ balance: Number(mocks.balance), balanceNormalized: mocks.balance }) }))
 vi.mock('@/lib/hooks/usePairStats', () => ({ usePairStats: () => ({}) }))
-vi.mock('@/lib/hooks/useOrderBook', () => ({ useOrderBook: () => ({ bids: [], asks: [] }) }))
+vi.mock('@/lib/hooks/useOrderBook', () => ({ useOrderBook: () => ({ bids: [], asks: [], rawBids: mocks.bids, rawAsks: mocks.asks }) }))
 vi.mock('@/lib/hooks/useNetworkInfo', () => ({ useXcpPrice: () => ({ xcpUsd: null }), useBtcPrice: () => null, useFeeRate: () => 1.56 }))
 vi.mock('@/lib/hooks/useMempool', () => ({ useMempool: () => ({ entries: [] }), useDispensersInFlight: () => ({ buying: new Set(), closing: mocks.closing }) }))
 vi.mock('@/lib/hooks/useBtcBalance', () => ({ useBtcBalance: () => ({ sats: 100000000 }) }))
@@ -54,6 +55,8 @@ beforeEach(() => {
   mocks.balance = '1000000000'
   mocks.output = '100'
   mocks.quoteFailure = false
+  mocks.asks = []
+  mocks.bids = []
   mocks.fetcher.mockReset().mockImplementation(async (url: string) => {
     if (mocks.quoteFailure) throw new Error('offline')
     if (url.includes('/quote/deposit')) return { result: { first_deposit: true, asset_a: 'ASSET', asset_b: 'XCP', quantity_a_required: null, quantity_b_required: null, quantity_minted_estimate: null } }
@@ -203,6 +206,46 @@ describe('production trading forms', () => {
     expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('65')
     await userEvent.click(screen.getByRole('button', { name: 'Place buy order' }))
     expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '19500000000', get_quantity: '3' }))
+  })
+  /** Someone else's open order for whole cards. */
+  const selling = (cards: number, xcp: number) => ({ status: 'open', give_asset: 'ASSET', get_asset: 'XCP', give_quantity: cards, give_remaining: cards, get_quantity: xcp * 1e8, get_remaining: xcp * 1e8, give_asset_info: { divisible: false }, get_asset_info: { divisible: true } })
+  it('opens on the floor price and follows the amount to the next seller close to it', async () => {
+    mocks.divisible = false
+    mocks.asks = [selling(1, 50), selling(5, 260), selling(1, 5000)]
+    mount(<LimitWidget {...limitProps} side="buy" seedAmount="1" />)
+    expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('50')
+    await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
+    expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '5000000000', get_quantity: '1' }))
+    const get = screen.getByRole('textbox', { name: 'You get' })
+    await userEvent.clear(get)
+    await userEvent.type(get, '3')
+    expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('52')
+    await userEvent.clear(get)
+    await userEvent.type(get, '9')
+    expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('52')
+    expect(screen.getByText(/now, rest waits/)).toBeTruthy()
+  })
+  it('leaves a price that was typed alone, whatever the amount', async () => {
+    mocks.divisible = false
+    mocks.asks = [selling(1, 50), selling(5, 260)]
+    mount(<LimitWidget {...limitProps} side="buy" seedAmount="2" />)
+    const each = screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement
+    await userEvent.clear(each)
+    expect(each.value).toBe('')
+    await userEvent.type(each, '40')
+    const get = screen.getByRole('textbox', { name: 'You get' })
+    await userEvent.clear(get)
+    await userEvent.type(get, '6')
+    expect(each.value).toBe('40')
+    expect(screen.getByRole('button', { name: 'Place buy order' })).toBeTruthy()
+  })
+  it('opens at one with no price when nobody wants to buy', async () => {
+    mocks.divisible = false
+    mocks.asks = [selling(1, 50)]
+    mount(<LimitWidget {...limitProps} side="sell" seedPrice="" seedAmount="1" />)
+    expect((screen.getByRole('textbox', { name: 'You sell' }) as HTMLInputElement).value).toBe('1')
+    expect((screen.getByRole('textbox', { name: 'You get' }) as HTMLInputElement).value).toBe('')
+    expect((screen.getByRole('button', { name: 'Enter a price' }) as HTMLButtonElement).disabled).toBe(true)
   })
   it('lists a single card in a dispenser at the amount wanted for it', async () => {
     mocks.divisible = false

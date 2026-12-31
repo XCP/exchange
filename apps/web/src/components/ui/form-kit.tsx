@@ -109,7 +109,11 @@ export function AmountField({
             )}
           <input
             id={id}
-            onFocus={() => setFocused(true)}
+            onFocus={({ currentTarget: field }) => {
+              setFocused(true)
+              // Forms open filled in, so typing replaces what is there. A click puts its caret down first.
+              requestAnimationFrame(() => { if (document.activeElement === field && field.value === text) field.select() })
+            }}
             inputMode="decimal"
             type="text"
             value={text}
@@ -334,8 +338,8 @@ export function PriceRow({ value, onChange, unit, placeholder = '0', error, sing
   const id = useId()
   return (
     <div>
-      <div className={`flex h-12 items-center gap-2 rounded-2xl bg-zinc-800/50 pl-5 pr-3 ${error ? 'ring-1 ring-inset ring-amber-400/60' : ''}`}>
-        {single ? <span className="min-w-0 flex-1 truncate text-sm tabular-nums text-zinc-400">{hint}</span> : (
+      <div className={`flex h-12 items-center gap-2 rounded-2xl pl-5 pr-3 ${single && !hint && !chips ? '' : 'bg-zinc-800/50'} ${error ? 'ring-1 ring-inset ring-amber-400/60' : ''}`}>
+        {single ? <span className="-ml-2 min-w-0 flex-1 truncate text-sm tabular-nums text-zinc-400">{hint}</span> : (
           <>
             <label htmlFor={id} className="shrink-0 text-zinc-400">Price each</label>
             <input

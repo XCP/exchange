@@ -127,6 +127,7 @@ export function SwapWidget({
   onFlip,
   side = 'buy',
   onNamePrice,
+  seedAmount = '',
   slippage,
   slippageAuto,
   onAutoSlippage,
@@ -144,6 +145,8 @@ export function SwapWidget({
   side?: 'buy' | 'sell'
   /** Moves on to naming a price, where the form has that to offer. */
   onNamePrice?: () => void
+  /** How much of what is being traded to open with. */
+  seedAmount?: string
   /** The tolerance actually in force — already resolved from Auto upstream. */
   slippage: number
   slippageAuto: boolean
@@ -159,9 +162,9 @@ export function SwapWidget({
   const { xcpUsd } = useXcpPrice()
   const btcUsdPrice = useBtcPrice()
   const medianFeeRate = useFeeRate()
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(side === 'sell' ? seedAmount : '')
   /** What was asked for, when the amount was typed on the other side. Null while the amount to give is the one typed. */
-  const [want, setWant] = useState<string | null>(null)
+  const [want, setWant] = useState<string | null>(side === 'buy' && seedAmount ? seedAmount : null)
   const [priceMoved, setPriceMoved] = useState(false)
   const [selectorLeg, setSelectorLeg] = useState<'give' | 'get' | null>(null)
   /** Which way round the rate line reads: one of what is being traded, until it is tapped. Purely a display preference. */
@@ -550,7 +553,7 @@ export function SwapWidget({
           <AmountField
             label={side === 'sell' ? 'You sell' : 'You pay'}
             value={amount}
-            shown={want === null ? undefined : formatAmount(amountNum)}
+            shown={want === null || amountNum < 1 ? undefined : formatAmount(amountNum)}
             dim={solving && amount !== ''}
             onChange={(v) => setAmount(sanitizeAmountInput(v))}
             error={amountError ? rawErrorMessage(amountError, giveAsset) : null}
@@ -579,7 +582,7 @@ export function SwapWidget({
           <AmountField
             label="You get"
             value={want ?? (outRaw > 0 ? trimZeros(fromBase(outRaw, getDivisible)) : '')}
-            shown={want === null ? formatAmount(out) : undefined}
+            shown={want === null && out >= 1 ? formatAmount(out) : undefined}
             onChange={(v) => { setWant(sanitizeAmountInput(v)); setPriceMoved(false) }}
             dim={want === null && staleQuote && out > 0}
             error={wantError ? rawErrorMessage(wantError, getAsset) : null}
