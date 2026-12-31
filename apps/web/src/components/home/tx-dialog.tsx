@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import Image from 'next/image'
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
+import { CardArt } from '@/components/home/card-art'
 import { AssetArt, Digits, LiveDot } from '@/components/home/live-table'
 import type { Pick } from '@/components/home/trade-state'
 import { useOffers } from '@/components/home/use-offers'
@@ -19,7 +19,6 @@ import type { FeedRow } from '@/lib/live-feed'
 import { priceRange, type Sale } from '@/lib/sales'
 import type { Part } from '@/lib/tx-details'
 import { against, lifeOf, standing, type Step } from '@/lib/tx-story'
-import { XCP_IMG_BASE } from '@/utils/constants'
 import { formatAddress } from '@/utils/format-address'
 
 /** The most steps of an offer's life to list; what is left out is counted. */
@@ -96,7 +95,7 @@ function Details({ row, expected, pick, onUse, onClose }: { row: FeedRow; expect
   return (
     <div className="p-4 tabular-nums sm:p-6">
       <header className="flex items-start gap-4">
-        <Link href={`/${encodeURIComponent(row.asset)}`} onClick={onClose} aria-label={`Open ${row.label}`} className="shrink-0"><Card key={row.asset} asset={row.asset} label={row.label} /></Link>
+        <Link href={`/${encodeURIComponent(row.asset)}`} onClick={onClose} aria-label={`Open ${row.label}`} className="shrink-0"><CardArt key={row.asset} asset={row.asset} label={row.label} /></Link>
         <div className="min-w-0 flex-1 pt-1">
           <p className="flex items-center gap-1.5 text-sm">
             {row.pending ? <><LiveDot /><span className="text-amber-400">Waiting for a block, {age(row.timestamp, now)}</span></>
@@ -145,13 +144,6 @@ function Details({ row, expected, pick, onUse, onClose }: { row: FeedRow; expect
       {tx && row.kind !== 'match' && <p className="mt-3 text-center text-sm text-zinc-500">Block {tx.block_index.toLocaleString('en-US')}{tx.fee > 0 && `, ${tx.fee.toLocaleString('en-US')} sats to the miner`}</p>}
     </div>
   )
-}
-
-/** The card itself, at a size that can be made out; the plain icon for assets with no picture. */
-function Card({ asset, label }: { asset: string; label: string }) {
-  const [broken, setBroken] = useState(false)
-  if (broken || asset === 'XCP' || asset === 'BTC') return <AssetArt asset={asset} className="size-16 rounded-2xl" size={64} />
-  return <span className="relative block h-28 w-20"><Image src={`${XCP_IMG_BASE}/card/${encodeURIComponent(asset)}`} alt={label} fill unoptimized sizes="80px" onError={() => setBroken(true)} className="object-contain object-top" /></span>
 }
 
 /** This price among everything the asset has sold for, each sale in dollars of its own day. */

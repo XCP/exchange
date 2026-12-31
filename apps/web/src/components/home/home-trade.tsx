@@ -6,6 +6,7 @@ import { AssetSelect } from '@/components/asset-select'
 import { DispenseWidget } from '@/components/dispense-widget'
 import { FormSettings, ExpirationSetting, FeeRateSetting, SlippageSetting } from '@/components/form-settings'
 import { useHomeTrade, type Pick } from '@/components/home/trade-state'
+import { Receipts } from '@/components/receipt'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
 import { trackOnce } from '@/lib/analytics'
@@ -70,7 +71,11 @@ function fromPlan(plan: TradePlan): Setup {
 export function HomeTrade({ asset }: { asset?: Leg }) {
   const trade = useHomeTrade()
   // Remounting per pick lets each form open on its values and own them from there.
-  return <TradeCard key={trade?.version ?? 0} asset={asset} pick={trade?.pick ?? null} onChange={(token) => trade?.follow({ asset: token.name, label: token.label })} />
+  return (
+    <Receipts about={trade?.version}>
+      <TradeCard key={trade?.version ?? 0} asset={asset} pick={trade?.pick ?? null} onChange={(token) => trade?.follow({ asset: token.name, label: token.label })} />
+    </Receipts>
+  )
 }
 
 function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for the forms to start from. */ asset?: Leg; pick: Pick | null; /** Something was changed here, so the row it started from no longer describes it. */ onChange: (token: Leg) => void }) {

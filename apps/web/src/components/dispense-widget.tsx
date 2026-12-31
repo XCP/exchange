@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, BalancePresets, FlipButton, MiniChip, PriceLine, DetailRow, PriceRow } from '@/components/ui/form-kit'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { FormNotice } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useBalance } from '@/lib/hooks/useBalance'
@@ -86,7 +86,7 @@ export function DispenseWidget({
 }) {
   const { formatAmount, money, displayText } = useDisplayPreferences()
   const { address } = useWallet()
-  const { status: txStatus, txid, error: txError, composeDispense, composeDispenser, reset } = useCompose()
+  const { status: txStatus, error: txError, composeDispense, composeDispenser, describe } = useCompose()
   const { satsMode } = useSatsMode()
   const btcPrice = useBtcPrice()
   // A dispenser only sells whole lots, so an amount wanted that falls between
@@ -271,6 +271,7 @@ export function DispenseWidget({
 
   const submit = () => {
     if (!ready || !selected) return
+    describe({ kind: 'buy', through: 'dispenser', asset, label: assetLabel, amount: tokens, money: { amount: num(satsOwed) / 1e8, label: 'BTC' } })
     composeDispense({
       dispenser: selected.source,
       quantity: satsOwed.toFixed(0),
@@ -293,9 +294,8 @@ export function DispenseWidget({
         compose={composeDispenser}
         feeRate={feeRate}
         txStatus={txStatus}
-        txid={txid}
         txError={txError}
-        reset={reset}
+        describe={describe}
         seedAmount={seedAmount}
       />
     )
@@ -416,23 +416,19 @@ export function DispenseWidget({
               <FormNotice tone="warn">Also buys {alsoPays.map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`).join(', ')}</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid ? (
-              <TxBroadcast txid={txid} onReset={reset} />
-            ) : (
-              <ConnectCTA onClick={submit} disabled={!ready}>
-                {busy
-                  ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                  : dispensers.length === 0 && !dispensersLoading
-                    ? 'None for sale'
-                    : !typed && !(spending && !forSpend)
-                      ? 'Enter an amount'
-                      : address && !btcKnown
-                        ? btcLoading ? 'Checking balance…' : 'Balance unavailable'
-                        : shortOfBalance
-                          ? 'Not enough BTC'
-                          : `Buy ${assetLabel}`}
-              </ConnectCTA>
-            )}
+            <ConnectCTA onClick={submit} disabled={!ready}>
+              {busy
+                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                : dispensers.length === 0 && !dispensersLoading
+                  ? 'None for sale'
+                  : !typed && !(spending && !forSpend)
+                    ? 'Enter an amount'
+                    : address && !btcKnown
+                      ? btcLoading ? 'Checking balance…' : 'Balance unavailable'
+                      : shortOfBalance
+                        ? 'Not enough BTC'
+                        : `Buy ${assetLabel}`}
+            </ConnectCTA>
           </PanelSection>
         </Panel>
 
@@ -503,9 +499,8 @@ function CreateDispenser({
   seedAmount,
   compose,
   txStatus,
-  txid,
   txError,
-  reset,
+  describe,
 }: {
   asset: string
   assetLabel: string
@@ -521,9 +516,8 @@ function CreateDispenser({
   compose: ReturnType<typeof useCompose>['composeDispenser']
   feeRate: number
   txStatus: string
-  txid: string | null
   txError: string | null
-  reset: () => void
+  describe: ReturnType<typeof useCompose>['describe']
 }) {
   const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
@@ -639,6 +633,7 @@ function CreateDispenser({
 
   const submit = () => {
     if (!ready || !lotResult.ok || !escrowResult.ok || !rateResult.ok) return
+    describe({ kind: 'sell', through: 'listing', asset, label: assetLabel, amount: escrowNum, money: { amount: priceNum, label: 'BTC', each: !single } })
     compose({
       asset,
       give_quantity: lotResult.base,
@@ -733,25 +728,21 @@ function CreateDispenser({
               <FormNotice tone="warn">Whole ones only, {formatAmount(strandedRemainder)} won’t sell</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid ? (
-              <TxBroadcast txid={txid} onReset={reset} />
-            ) : (
-              <ConnectCTA onClick={submit} disabled={!ready} tone="sell">
-                {busy
-                  ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                  : priceNum <= 0
-                    ? 'Enter a price'
-                    : escrowNum <= 0
-                      ? 'Enter an amount'
-                      : address && !balanceKnown
-                        ? balanceError
-                          ? 'Balance unavailable'
-                          : 'Checking balance…'
-                        : overBalance
-                          ? `Not enough ${assetLabel}`
-                          : 'Open dispenser'}
-              </ConnectCTA>
-            )}
+            <ConnectCTA onClick={submit} disabled={!ready} tone="sell">
+              {busy
+                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                : priceNum <= 0
+                  ? 'Enter a price'
+                  : escrowNum <= 0
+                    ? 'Enter an amount'
+                    : address && !balanceKnown
+                      ? balanceError
+                        ? 'Balance unavailable'
+                        : 'Checking balance…'
+                      : overBalance
+                        ? `Not enough ${assetLabel}`
+                        : 'Open dispenser'}
+            </ConnectCTA>
           </PanelSection>
         </Panel>
 

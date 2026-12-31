@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, SelectAssetChip, FlipButton, MiniChip, BalancePresets, PriceRow } from '@/components/ui/form-kit'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { FormNotice } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useCompose } from '@/lib/wallet/useCompose'
@@ -66,7 +66,7 @@ export function LimitWidget({
 }) {
   const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
-  const { status: txStatus, txid, error: txError, composeOrder, reset } = useCompose()
+  const { status: txStatus, error: txError, composeOrder, describe } = useCompose()
   const { xcpUsd } = useXcpPrice()
   /**
    * URL seeds remain visible drafts and pass the same validation as typing.
@@ -197,6 +197,7 @@ export function LimitWidget({
 
   const submit = () => {
     if (!ready || !amountResult.ok || !totalResult.ok) return
+    describe({ kind: side, through: 'order', asset, label: assetLabel, amount: amountNum, money: { amount: total, label: quoteLabel } })
     // Each leg carries its own scale: the base amount in the base asset's,
     // the total in the quote asset's. Mixing them is the div/indiv bug.
     if (side === 'buy') {
@@ -368,35 +369,31 @@ export function LimitWidget({
             <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
-          {txStatus === 'confirmed' && txid ? (
-            <TxBroadcast txid={txid} onReset={reset} />
-          ) : (
-            <ConnectCTA
-              onClick={submit}
-              disabled={!ready}
-              tone={!asset || samePair ? 'muted' : side === 'sell' ? 'sell' : 'primary'}
-            >
-              {busy
-                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                : !asset
-                  ? 'Select a token'
-                  : samePair
-                    ? 'Pick a different pair'
-                    : !(priceNum > 0)
-                      ? 'Enter a price'
-                      : !(amountNum > 0)
-                        ? 'Enter an amount'
-                        : address && !balanceKnown
-                          ? balanceError
-                            ? 'Balance unavailable'
-                            : 'Checking balance…'
-                          : insufficient
-                            ? `Not enough ${side === 'buy' ? quoteLabel : assetLabel}`
-                            : crosses
-                              ? `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`
-                              : `Place ${side} order`}
-            </ConnectCTA>
-          )}
+          <ConnectCTA
+            onClick={submit}
+            disabled={!ready}
+            tone={!asset || samePair ? 'muted' : side === 'sell' ? 'sell' : 'primary'}
+          >
+            {busy
+              ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+              : !asset
+                ? 'Select a token'
+                : samePair
+                  ? 'Pick a different pair'
+                  : !(priceNum > 0)
+                    ? 'Enter a price'
+                    : !(amountNum > 0)
+                      ? 'Enter an amount'
+                      : address && !balanceKnown
+                        ? balanceError
+                          ? 'Balance unavailable'
+                          : 'Checking balance…'
+                        : insufficient
+                          ? `Not enough ${side === 'buy' ? quoteLabel : assetLabel}`
+                          : crosses
+                            ? `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`
+                            : `Place ${side} order`}
+          </ConnectCTA>
         </PanelSection>
       </Panel>
 

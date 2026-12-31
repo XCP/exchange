@@ -5,7 +5,7 @@ import useSWR from 'swr'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, SelectAssetChip, FlipButton, BalancePresets, PriceLine, DetailRow as Row } from '@/components/ui/form-kit'
 import { QuoteRing } from '@/components/ui/quote-ring'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { FormNotice } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useCompose } from '@/lib/wallet/useCompose'
@@ -158,7 +158,7 @@ export function SwapWidget({
 }) {
   const { formatAmount, displayText, money, price: readPrice } = useDisplayPreferences()
   const { address } = useWallet()
-  const { status: txStatus, txid, error: txError, composeOrder, reset } = useCompose()
+  const { status: txStatus, error: txError, composeOrder, describe } = useCompose()
   const { xcpUsd } = useXcpPrice()
   const btcUsdPrice = useBtcPrice()
   const medianFeeRate = useFeeRate()
@@ -505,6 +505,9 @@ export function SwapWidget({
     }
     setPriceMoved(false)
     if (!giveResult.ok) return
+    describe(side === 'buy'
+      ? { kind: 'buy', through: 'order', asset: getAsset, label: getLabel, amount: out, money: { amount: filledGive, label: giveLabel } }
+      : { kind: 'sell', through: 'order', asset: giveAsset, label: giveLabel, amount: filledGive, money: { amount: out, label: getLabel } })
     // Base units cross as exact digit strings: above 2^53 a JS number cannot
     // hold a quantity, and this is the value being signed.
     composeOrder({
@@ -681,37 +684,33 @@ export function SwapWidget({
               the reason; naming it here means there is nothing to hunt for.
               Past 5% impact it turns red and asks for the press again — the
               trade is allowed, but not on the quiet default styling. */}
-          {txStatus === 'confirmed' && txid ? (
-            <TxBroadcast txid={txid} onReset={reset} />
-          ) : (
-            <ConnectCTA
-              onClick={submit}
-              disabled={!ready}
-              tone={incomplete || blocked ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
-            >
-              {busy
-                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                : incomplete
-                  ? 'Pick an asset'
-                  : blocked
-                    ? 'Pick two assets'
-                    : giveBase === null && !solving && !tooMuch
-                      ? 'Enter an amount'
-                      : balanceError && !balanceKnown
-                        ? 'Balance unavailable'
-                        : tooMuch
-                          ? 'Not enough on offer'
-                          : insufficient
-                            ? `Not enough ${giveLabel}`
-                            : staleQuote && outRaw === 0
-                              ? 'Getting price…'
-                              : !balanceKnown
-                                ? 'Checking balance…'
-                                : impact >= 5
-                                  ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, −${impact.toFixed(1)}%`
-                                  : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
-            </ConnectCTA>
-          )}
+          <ConnectCTA
+            onClick={submit}
+            disabled={!ready}
+            tone={incomplete || blocked ? 'muted' : (impact >= 5 && ready) || side === 'sell' ? 'sell' : 'primary'}
+          >
+            {busy
+              ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+              : incomplete
+                ? 'Pick an asset'
+                : blocked
+                  ? 'Pick two assets'
+                  : giveBase === null && !solving && !tooMuch
+                    ? 'Enter an amount'
+                    : balanceError && !balanceKnown
+                      ? 'Balance unavailable'
+                      : tooMuch
+                        ? 'Not enough on offer'
+                        : insufficient
+                          ? `Not enough ${giveLabel}`
+                          : staleQuote && outRaw === 0
+                            ? 'Getting price…'
+                            : !balanceKnown
+                              ? 'Checking balance…'
+                              : impact >= 5
+                                ? `${side === 'sell' ? 'Sell' : 'Buy'} anyway, −${impact.toFixed(1)}%`
+                                : side === 'sell' ? `Sell ${giveLabel}` : `Buy ${getLabel}`}
+          </ConnectCTA>
         </PanelSection>
       </Panel>
 

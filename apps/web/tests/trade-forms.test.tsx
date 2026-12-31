@@ -16,11 +16,11 @@ import type { Dispenser } from '@/types/trading'
 import type { PoolSummary, PoolAddressPosition } from '@/lib/hooks/usePools'
 
 const mocks = vi.hoisted(() => ({
-  compose: vi.fn(), fetcher: vi.fn(), divisible: true as boolean | undefined,
+  compose: vi.fn(), describe: vi.fn(), fetcher: vi.fn(), divisible: true as boolean | undefined,
   balance: '1000000000', output: '100', quoteFailure: false, closing: new Set<string>(),
   asks: [] as unknown[], bids: [] as unknown[],
 }));
-vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, reset: vi.fn() }) }))
+vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', describe: mocks.describe, composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, reset: vi.fn() }) }))
 vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: () => ({ address: 'wallet', status: 'connected' }) }))
 vi.mock('@/lib/wallet/useConnectFlow', () => ({ useConnectFlow: () => ({ start: vi.fn(), connecting: false }) }))
 vi.mock('@/components/connect-cta', () => ({ ConnectCTA: (props: ComponentProps<'button'>) => <button {...props} /> }))
@@ -51,6 +51,7 @@ function mount(children: ReactNode) {
 }
 beforeEach(() => {
   mocks.compose.mockReset()
+  mocks.describe.mockReset()
   mocks.divisible = true
   mocks.balance = '1000000000'
   mocks.output = '100'
@@ -206,6 +207,7 @@ describe('production trading forms', () => {
     expect((screen.getByRole('textbox', { name: 'Price each' }) as HTMLInputElement).value).toBe('65')
     await userEvent.click(screen.getByRole('button', { name: 'Place buy order' }))
     expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '19500000000', get_quantity: '3' }))
+    expect(mocks.describe).toHaveBeenLastCalledWith({ kind: 'buy', through: 'order', asset: 'ASSET', label: 'ASSET', amount: 3, money: { amount: 195, label: 'XCP' } })
   })
   /** Someone else's open order for whole cards. */
   const selling = (cards: number, xcp: number) => ({ status: 'open', give_asset: 'ASSET', get_asset: 'XCP', give_quantity: cards, give_remaining: cards, get_quantity: xcp * 1e8, get_remaining: xcp * 1e8, give_asset_info: { divisible: false }, get_asset_info: { divisible: true } })
@@ -253,6 +255,7 @@ describe('production trading forms', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'You get' }), '0.0001')
     await userEvent.click(screen.getByRole('button', { name: 'Open dispenser' }))
     expect(mocks.compose).toHaveBeenLastCalledWith(expect.objectContaining({ give_quantity: '1', escrow_quantity: '1', mainchainrate: '10000' }))
+    expect(mocks.describe).toHaveBeenLastCalledWith({ kind: 'sell', through: 'listing', asset: 'ASSET', label: 'ASSET', amount: 1, money: { amount: 0.0001, label: 'BTC', each: false } })
   })
   it('quotes and composes pool deposits without crossing a double or removing punctuation', async () => {
     mount(<PoolManagePanel pool={null} position={null} walletStatus="connected" address="wallet" slippagePercent={1} feeRate={1.56} legA="ASSET" legB="XCP" />)
@@ -317,6 +320,7 @@ describe('production trading forms', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Buy ASSET' }))
     expect(pay.value).toBe('0.00005000')
     expect(mocks.compose).toHaveBeenCalledWith({ dispenser: 'seller', quantity: '5000', fee_rate: 1.56 })
+    expect(mocks.describe).toHaveBeenLastCalledWith({ kind: 'buy', through: 'dispenser', asset: 'ASSET', label: 'ASSET', amount: 5, money: { amount: 0.00005, label: 'BTC' } })
   })
   it('says when a big amount goes past the cheapest seller to a far dearer one', async () => {
     const d = (tx_hash: string, satoshirate: number, left: number) => ({ asset: 'ASSET', source: tx_hash, tx_hash, give_quantity: 1, give_remaining: left, give_quantity_normalized: '1', satoshirate, price_normalized: String(satoshirate / 1e8) }) as unknown as Dispenser

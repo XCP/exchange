@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { useBalance } from '@/lib/hooks/useBalance'
 import { useCompose } from '@/lib/wallet/useCompose'
 import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
@@ -13,7 +13,8 @@ import {
 } from '@/lib/hooks/usePools'
 import { Panel, PanelSection, AmountField, AssetChip, SelectAssetChip, MiniChip, CTA } from '@/components/ui/form-kit'
 import { Tabs, SegmentedList, SegmentedTrigger } from '@/components/ui/tabs'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { FormNotice } from '@/components/ui/form-notice'
+import { Receipts } from '@/components/receipt'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { poolFeeLabel } from '@/utils/pool-fee'
 import { useXcpPrice } from '@/lib/hooks/useNetworkInfo'
@@ -58,7 +59,11 @@ function applySlippage(raw: number | string | null | undefined, slippagePercent:
   return slippageMinimum(raw, slippagePercent)
 }
 
-export function PoolManagePanel({
+export function PoolManagePanel(props: ComponentProps<typeof ManagePanel>) {
+  return <Receipts><ManagePanel {...props} /></Receipts>
+}
+
+function ManagePanel({
   pool,
   position,
   walletStatus,
@@ -180,7 +185,7 @@ export function PoolManagePanel({
     balanceLoading: balanceBLoading,
     refreshBalance: refreshBalanceB,
   } = useBalance(address, assetB)
-  const { status, txid, error, composePoolDeposit, composePoolWithdraw, reset } = useCompose()
+  const { status, error, composePoolDeposit, composePoolWithdraw, reset, describe } = useCompose()
   const { xcpUsd } = useXcpPrice()
 
   // Not defaulted: an unresolved asset blocks the action rather than being
@@ -349,6 +354,7 @@ export function PoolManagePanel({
      * amount.
      */
     const displayIsCanonical = canonicalA === assetA
+    describe({ kind: 'deposit', through: 'pool', asset: assetA === 'XCP' ? assetB : assetA, label: `${assetA} / ${assetB}`, amount: null, money: null })
     composePoolDeposit({
       asset_a: displayIsCanonical ? assetA : assetB,
       asset_b: displayIsCanonical ? assetB : assetA,
@@ -373,6 +379,7 @@ export function PoolManagePanel({
     // Same reconciliation as the deposit: the minimums are per-asset, and the
     // protocol names them by the pool's order rather than the screen's.
     const displayIsPoolOrder = pool.asset_a === assetA
+    describe({ kind: 'withdraw', through: 'pool', asset: assetA === 'XCP' ? pool.asset_b === 'XCP' ? pool.asset_a : pool.asset_b : assetA, label: `${pool.asset_a} / ${pool.asset_b}`, amount: null, money: null })
     composePoolWithdraw({
       lp_asset: pool.lp_asset,
       quantity: withdrawBase,
@@ -612,9 +619,7 @@ export function PoolManagePanel({
                 </FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
-              {status === 'confirmed' && txid ? (
-                <TxBroadcast txid={txid} onReset={reset} />
-              ) : cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
+              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
             </PanelSection>
           </>
         ) : (
@@ -686,9 +691,7 @@ export function PoolManagePanel({
                 <FormNotice tone="error">You hold no LP tokens for this pool.</FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
-              {status === 'confirmed' && txid ? (
-                <TxBroadcast txid={txid} onReset={reset} />
-              ) : cta('Withdraw liquidity', !withdrawValid)}
+              {cta('Withdraw liquidity', !withdrawValid)}
             </PanelSection>
           </>
         )}
