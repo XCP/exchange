@@ -300,13 +300,14 @@ function MarketRow({ asset, label, price, unit, usd, change, volume, last, href,
   return (
     <li className="relative flex h-16 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-900 sm:gap-4">
       <AssetArt asset={asset} className="size-10 rounded-lg" size={40} />
-      <Link href={`/${encodeURIComponent(label)}`} className="min-w-0 flex-1 truncate font-medium text-zinc-100">
+      <Link href={`/${encodeURIComponent(label)}`} className="min-w-0 flex-1 font-medium text-zinc-100">
         <span aria-hidden className="absolute inset-0" />
-        {label}
+        <span className="block truncate">{label}</span>
+        {unit.length > 6 && <span className="block truncate text-sm font-normal text-zinc-500 sm:hidden">in {unit}</span>}
       </Link>
       <div className="shrink-0 text-right sm:w-40">
         <p className="text-zinc-100">{price} {unit.length <= 6 && <span className="text-zinc-500">{unit}</span>}</p>
-        {unit.length > 6 && <p className="max-w-32 truncate text-sm text-zinc-500 sm:max-w-none">{unit}</p>}
+        {unit.length > 6 && <p className="hidden text-sm text-zinc-500 sm:block">{unit}</p>}
         {usd && <p className="hidden text-sm text-zinc-500 sm:block">{usd}</p>}
         {change !== undefined && <p className="text-sm sm:hidden"><Change value={change} /></p>}
       </div>
