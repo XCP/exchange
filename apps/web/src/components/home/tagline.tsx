@@ -16,6 +16,7 @@ const LINES = [
   'No counterparty risk. Just Counterparty.',
   'Settles in about ten minutes. Established 2014.',
   'Your order is in the mempool. So are your feelings.',
+  'Like Ordinals and Runes but made in 2014.',
 ]
 
 /** Long enough to read one, look away, and come back to another. */
