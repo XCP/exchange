@@ -94,9 +94,9 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
     setSetup({ ...setup, ...(deal && { money, limit: deal.limit }), ...next })
     onChange(next.token ?? token)
   }
-  /** Bitcoin has one way each: buying is at a seller's price, selling is at yours. The other one is had in XCP. */
+  /** Bitcoin has one way each, buying at a seller's price and selling at yours, so asking for either by name means XCP. */
   const go = (limit: boolean) => {
-    if (limit === (way === 'btc' ? side === 'sell' : way === 'limit')) return
+    if (way !== 'btc' && limit === (way === 'limit')) return
     change({ limit, money: way === 'btc' ? XCP : money, seller: null })
   }
   const turnTo = (to: Setup['side']) => {
@@ -119,7 +119,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
     // Trading XCP for anything but bitcoin is that thing's market, seen from the other side.
     if (plain) return change({ token: picked, money: XCP, side: side === 'buy' ? 'sell' : 'buy', limit: false, seller: null })
     if (name === token.name) return money.name === 'BTC' ? undefined : change({ token: money, money: token, seller: null })
-    change({ money: picked, limit: name === 'BTC' ? side === 'sell' : way === 'limit', seller: null })
+    change({ money: picked, limit: name === 'BTC' ? side === 'sell' : way === 'btc' ? !venues.some((p) => p.counter_asset === name) : way === 'limit', seller: null })
   }
 
   const units = inStock.filter((d) => Number(d.give_quantity_normalized) === 1)
@@ -149,16 +149,15 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
         </div>
       </div>
       <div className="mb-2 flex min-h-10 items-center gap-1">
-        {plain
-          ? <span className="flex h-10 items-center rounded-full bg-zinc-800 px-4 font-medium text-zinc-50">{side === 'buy' ? 'Market' : 'Limit'}</span>
-          : ([[false, 'Market', side === 'buy' ? 'Buy now, at the best price on offer' : 'Sell now, at the best price on offer'], [true, 'Limit', 'Set your own price and wait for someone to take it']] as const).map(([limit, label, title]) => (
+        {/* A bitcoin trade is a dispenser, with nothing to choose. The row stays, so the form does not move. */}
+        {way !== 'btc' && ([[false, 'Market', side === 'buy' ? 'Buy now, at the best price on offer' : 'Sell now, at the best price on offer'], [true, 'Limit', 'Set your own price and wait for someone to take it']] as const).map(([limit, label, title]) => (
             <button
               key={label}
               type="button"
-              aria-pressed={way !== null && limit === (way === 'btc' ? side === 'sell' : way === 'limit')}
+              aria-pressed={way !== null && limit === (way === 'limit')}
               title={title}
               onClick={() => go(limit)}
-              className={`h-10 rounded-full px-4 font-medium transition-colors ${way !== null && limit === (way === 'btc' ? side === 'sell' : way === 'limit') ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-100'}`}
+              className={`h-10 rounded-full px-4 font-medium transition-colors ${way !== null && limit === (way === 'limit') ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-100'}`}
             >
               {label}
             </button>
