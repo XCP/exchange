@@ -110,8 +110,8 @@ export async function handleAssets(
    * caller holding twenty names would have to page the whole table to find
    * them.
    *
-   * Capped, because the filter is inlined as placeholders and a caller could
-   * otherwise hand us a query with ten thousand of them.
+   * Capped so a caller cannot hand us ten thousand names, and bound as one JSON
+   * array: D1 allows 100 bound values per statement, fewer than the cap.
    */
   const assetsParam = url.searchParams.get("assets");
   const assetList = assetsParam
@@ -141,7 +141,7 @@ export async function handleAssets(
   if (assetFilter) {
     clauses.push(
       assetList.length > 0
-        ? `asset IN (${assetList.map(() => "?").join(",")})`
+        ? "asset IN (SELECT value FROM json_each(?))"
         : "0"
     );
   }
@@ -267,7 +267,7 @@ export async function handleAssets(
 
   const binds: (string | number)[] = [
     ...(kind ? [kind] : []),
-    ...(assetFilter ? assetList : []),
+    ...(assetList.length > 0 ? [JSON.stringify(assetList)] : []),
   ];
 
   const cacheKey =
