@@ -51,6 +51,14 @@ export function pastOrders(orders: LatestOrder[]): FeedRow[] {
   })
 }
 
+/** Every order in the order given, open ones among them, for reading straight through a history. */
+export function everyOrder(orders: LatestOrder[], height: number | null): FeedRow[] {
+  return orders.flatMap((o) => {
+    const [row] = o.status in ENDED ? pastOrders([o]) : openOrders([o], height)
+    return row ? [{ ...row, key: `all:${o.tx_hash}` }] : []
+  })
+}
+
 /** Dispensers with something still in them. */
 export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
   return dispensers.filter((d) => d.give_remaining > 0).map((d) => {

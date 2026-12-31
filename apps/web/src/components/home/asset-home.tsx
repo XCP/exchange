@@ -6,10 +6,12 @@ import { Hero } from '@/components/home/hero'
 import { LiveActivity } from '@/components/home/live-table'
 import { SalesChart } from '@/components/home/sales-chart'
 import { SellWall } from '@/components/home/sell-wall'
+import { SetStrip } from '@/components/home/set-strip'
 import { HomeTradeProvider } from '@/components/home/trade-state'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
+import { sellWall } from '@/lib/sell-wall'
 
 /** Fewer sellers' prices than this and the list already says everything a chart would. */
 const WALL = 3
@@ -24,8 +26,7 @@ export function AssetHome({ asset: asked }: { asset: string }) {
   const { dispensers } = useAssetDispensers(asset, 200)
   const { preferred } = useAssetPoolVenue(asset && asset !== 'XCP' ? asset : null)
   if (!asset) return <main className="mx-auto min-h-dvh max-w-7xl px-4 pt-20 text-zinc-400 sm:px-6">Loading {label}…</main>
-  const prices = new Set(dispensers.filter((d) => Number(d.give_remaining) > 0).map((d) => d.price_normalized))
-  const wall = prices.size >= WALL
+  const wall = sellWall(dispensers).length >= WALL
   const pool = preferred?.counter_asset === 'XCP' && preferred.asset_reserve > 0
   return (
     <main className="mx-auto max-w-7xl px-4 pb-24 sm:px-6">
@@ -35,12 +36,14 @@ export function AssetHome({ asset: asked }: { asset: string }) {
           <LiveActivity
             asset={asset}
             above={<SalesChart asset={asset} />}
-            // The chart that goes with the open list, or the asset's other one. With neither, there is no market to draw, so who has it.
-            beside={(tab) => (
-              wall && (tab === 'Dispensers' || !pool) ? <SellWall assets={[asset]} /> : pool ? <DepthCard asset={asset} label={label} /> : <HoldersCard asset={asset} />
-            )}
+            // The chart that goes with the open list, or the asset's other one, and who has it. A quiet asset has only the second.
+            beside={(tab) => {
+              const market = wall && (tab === 'Dispensers' || !pool) ? <SellWall assets={[asset]} /> : pool && <DepthCard asset={asset} label={label} />
+              return <div className="min-w-0 space-y-4">{market}<HoldersCard asset={asset} brief={!!market} /></div>
+            }}
           />
         </div>
+        <SetStrip asset={asset} />
       </HomeTradeProvider>
     </main>
   )

@@ -195,12 +195,16 @@ export function LimitWidget({
     }
   }
 
+  /** With nobody on the other side, the last sale, unless an offer now open has already gone past it. */
+  const going = (rival: string | null) =>
+    rival && (!lastPrice || (side === 'buy' ? big(rival).gt(lastPrice) : big(rival).lt(lastPrice))) ? rival : lastPrice
+
   // "Market" takes the price that would fill now; the offsets step away from
   // it in the direction that rests rather than crosses.
   // Guarded on samePair too: a self-pair has no real book, but the API still
   // answers with a nominal price, and offering "Market" off that number would
   // populate the field with something meaningless.
-  const marketPrice = samePair ? null : side === 'buy' ? bestAsk ?? lastPrice : bestBid ?? lastPrice
+  const marketPrice = samePair ? null : side === 'buy' ? bestAsk ?? going(bestBid) : bestBid ?? going(bestAsk)
 
   /**
    * Share-of-balance quick fill for the Amount field.

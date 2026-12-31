@@ -148,7 +148,7 @@ function OfferList({ asset, label, pick, page, className }: ViewerProps & { clas
               <span className={`font-semibold ${VERB[o.verb]}`}>{o.verb}</span>
               <span className="truncate text-sm text-zinc-400">{o.from}</span>
             </span>
-            {o.price && <Price offer={o.price} />}
+            {o.price ? <Price offer={o.price} /> : <span className="block text-xl font-semibold tracking-[-0.01em] text-zinc-50">{o.verb === 'Buy' ? 'Make an offer' : 'Set your price'}</span>}
           </button>
         </li>
       ))}

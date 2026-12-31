@@ -51,7 +51,7 @@ export function DepthCard({ asset, label }: { asset: string; label: string }) {
   }
 
   return (
-    <section aria-label={`${label} depth`} className={`tabular-nums xl:sticky xl:top-20 ${PANEL}`}>
+    <section aria-label={`${label} depth`} className={`tabular-nums ${PANEL}`}>
       <div className="flex items-baseline justify-between px-2">
         <h2 className="text-xl font-semibold text-zinc-100">Depth</h2>
         <span className="text-sm text-zinc-500">Orders and pool</span>

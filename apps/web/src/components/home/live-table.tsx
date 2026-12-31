@@ -1,9 +1,10 @@
 'use client'
 
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useState } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
+import { HistoryGate, Pager, PER_PAGE } from '@/components/home/history-pager'
 import { PoolFacts, usePoolRows } from '@/components/home/pool-tab'
 import { plainClick, useHomeTrade } from '@/components/home/trade-state'
 import { TxDialog, type Opened } from '@/components/home/tx-dialog'
@@ -13,7 +14,10 @@ import { useMatches } from '@/lib/hooks/useMatches'
 import { useAssetPoolVenue, type PoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import type { AssetTrade } from '@/lib/hooks/useAssetTrades'
+import { useAssetSummary } from '@/lib/hooks/useAssetSummary'
+import { useFullHistory } from '@/lib/hooks/useFullHistory'
 import { useHistory } from '@/lib/hooks/useHistory'
+import { useHistoryPage, useHistoryTotal } from '@/lib/hooks/useHistoryPage'
 import { useLatestOrders, type LatestOrder } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest, type LatestDispense } from '@/lib/hooks/useDispensersLatest'
 import { useLatestBlock } from '@/lib/hooks/useNetworkInfo'
@@ -21,7 +25,7 @@ import { useExpected } from '@/lib/hooks/useExpected'
 import { useNow } from '@/lib/hooks/useNow'
 import { MISSING, splitZeros } from '@/lib/read-number'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { dispensePayments, openDispensers, openOrders, pastOrders } from '@/lib/open-offers'
+import { dispensePayments, everyOrder, openDispensers, openOrders, pastOrders } from '@/lib/open-offers'
 import { age } from '@/lib/age'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import type { Expected } from '@/lib/expected-match'
@@ -193,31 +197,44 @@ function Orders() {
 }
 
 /** One asset's orders: what is open, then how the latest ones before that ended. */
+/** Set where lists stand one above the other, so a long currency name in one moves the prices of both. */
+const Wide = createContext(false)
+const isWide = (r: FeedRow) => (r.paid?.asset.length ?? 0) > 4
+
 function AssetOrders({ asset: only }: { asset: string }) {
   const { rows, isLoading } = useOrderRows()
-  const past = useHistory<LatestOrder>(`/orders/latest?base_asset=${encodeURIComponent(only)}&count=0`, 'orders')
+  const path = `/orders/latest?base_asset=${encodeURIComponent(only)}`
+  const past = useHistory<LatestOrder>(`${path}&count=0`, 'orders')
   const ended = useMemo(() => pastOrders(past.items).filter((r) => r.asset === only), [past.items, only])
+  const height = useLatestBlock()?.height ?? null
+  const total = useHistoryTotal(past.older || ended.length > PAST_ROWS ? path : null)
   const venue = usePoolOf(only)
   const all = useWithPending('order', rows, 200)
   const divisible = useAssetInfo(only).info?.divisible
   if (isLoading && !all.length) return <Skeleton />
-  const history = <Growing title="Past orders" status="Status, placed" first={PAST_ROWS} rows={ended} past={past} empty="No past orders." />
+  const wide = all.some(isWide) || ended.some(isWide)
+  const history = (
+    <Past<LatestOrder>
+      title="Past orders" allTitle="Every order" what="orders" status="Status, placed" first={PAST_ROWS} rows={ended} past={past} empty="No past orders."
+      path={path} field="orders" total={total} toRows={(o) => everyOrder(o, height)}
+    />
+  )
   if (venue?.counter_asset === 'XCP' && venue.asset_reserve > 0) {
     const ladder = poolLadder(only, only, venue, divisible ?? true, all)
     const { above, below, others } = orderBook([...all, ...ladder], venue.counter_reserve / venue.asset_reserve, OPEN_ORDERS + ladder.length)
     return (
-      <div className="space-y-5">
+      <Wide value={wide}><div className="space-y-5">
         <div><Feed title="Open now" rows={[...above, ...below]} loading={false} empty="" amount="Left" /></div>
         {others.length > 0 && <div><Feed title="Open, priced in something else" rows={others} loading={false} empty="" amount="Left" /></div>}
         {history}
-      </div>
+      </div></Wide>
     )
   }
   return (
-    <div className="space-y-5">
+    <Wide value={wide}><div className="space-y-5">
       <Growing title="Open now" first={OPEN_ORDERS} rows={all} empty="No open orders right now." amount="Left" />
       {history}
-    </div>
+    </div></Wide>
   )
 }
 
@@ -251,14 +268,16 @@ function Matches() {
 }
 
 function AssetMatches({ asset }: { asset: string }) {
-  const past = useHistory<AssetTrade>(`/asset/${encodeURIComponent(asset)}/trades?venue=dex`, 'trades')
-  const rows = useMemo(() => past.items.map((t): FeedRow => ({
+  const path = `/asset/${encodeURIComponent(asset)}/trades?venue=dex`
+  const past = useHistory<AssetTrade>(path, 'trades')
+  const { trades: total } = useAssetSummary(asset)
+  const toRows = (trades: AssetTrade[]) => trades.map((t): FeedRow => ({
     key: `trade:${t.kind}:${t.id}`, kind: 'match', txHash: t.tx_hash, pending: false, offer: false, state: 'Filled', source: t.counterparty, timestamp: t.block_time,
     verb: t.side === 'buy' ? 'Buy' : 'Sell', tone: t.side,
     asset, label: asset, amount: t.amount, paid: { amount: t.price * t.amount, asset: t.quote_asset },
     trade: repeatTrade({ side: t.side, asset, quote: t.quote_asset }),
-  })), [past.items, asset])
-  return <Growing first={TAPE_ROWS} rows={useWithPending('match', rows, Infinity)} past={past} empty="No matches yet." />
+  }))
+  return <Past<AssetTrade> kind="match" what="matches" first={TAPE_ROWS} rows={useWithPending('match', toRows(past.items), Infinity)} past={past} empty="No matches yet." path={path} field="trades" total={total} toRows={toRows} />
 }
 
 function useDispenserRows() {
@@ -309,13 +328,80 @@ function Dispensers() {
 }
 
 function PastSales({ asset }: { asset: string }) {
-  const past = useHistory<LatestDispense>(`/dispenses/latest?asset=${encodeURIComponent(asset)}&count=0`, 'dispenses')
+  const path = `/dispenses/latest?asset=${encodeURIComponent(asset)}`
+  const past = useHistory<LatestDispense>(`${path}&count=0`, 'dispenses')
   const rows = useMemo(() => dispensePayments(past.items), [past.items])
-  return <Growing title="Past sales" first={SOLD_ROWS} rows={useWithPending('dispense', rows, Infinity)} past={past} empty="No dispenser has sold any yet." worth="each" />
+  const total = useHistoryTotal(past.older || rows.length > SOLD_ROWS ? path : null)
+  return (
+    <Past<LatestDispense>
+      title="Past sales" kind="dispense" what="sales" first={SOLD_ROWS} rows={useWithPending('dispense', rows, Infinity)} past={past} empty="No dispenser has sold any yet." worth="each"
+      path={path} field="dispenses" total={total} toRows={dispensePayments}
+    />
+  )
+}
+
+/** How many times a list grows for everyone before the rest of it is for holders of the pass. */
+const FREE_CLICKS = 3
+
+interface PastProps<T> extends Omit<FeedProps, 'loading'> {
+  /** What the list is called once it holds everything rather than the latest. */
+  allTitle?: string
+  /** What it is a list of, for counting them. */
+  what: string
+  first: number
+  past: ReturnType<typeof useHistory<T>>
+  path: string
+  field: string
+  total: number | null
+  toRows: (items: T[]) => FeedRow[]
+  /** Transactions still waiting that belong at the top of it. */
+  kind?: MempoolEntry['kind']
+}
+
+/** What is over. Everyone can look back a good way; holders of the pass can go to any page of it. */
+function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, ...feed }: PastProps<T>) {
+  const { access, retry } = useFullHistory()
+  if (access === 'holder' && total != null && total > first) {
+    return <Paged<T> {...feed} over title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} />
+  }
+  return (
+    <Growing
+      {...feed} over first={first} rows={rows} past={past}
+      most={access === 'holder' ? undefined : first + FREE_CLICKS * MORE_ROWS}
+      beyond={<HistoryGate access={access} total={total} what={what} onRetry={retry} />}
+    />
+  )
+}
+
+function Paged<T>({ what, path, field, total, toRows, kind, ...feed }: Pick<PastProps<T>, 'what' | 'path' | 'field' | 'toRows' | 'kind'> & Omit<FeedProps, 'loading' | 'rows'> & { total: number }) {
+  const [per, setPer] = useState<number>(PER_PAGE[0])
+  const [page, setPage] = useState(1)
+  const top = useRef<HTMLDivElement>(null)
+  const { items, loading, failed, retry } = useHistoryPage<T>(path, field, page, per)
+  const settled = toRows(items)
+  const live = useWithPending(kind ?? 'match', settled, Infinity)
+  const go = (to: number) => {
+    setPage(to)
+    // Pages differ in length, so the buttons move; start each one from its first row.
+    if ((top.current?.getBoundingClientRect().top ?? 0) < 0) top.current?.scrollIntoView({ block: 'start' })
+  }
+  return (
+    <div ref={top} className="scroll-mt-28 sm:scroll-mt-20">
+      <div aria-busy={loading} className={`transition-opacity ${loading && items.length ? 'opacity-50' : ''}`}>
+        <Feed {...feed} rows={page === 1 && kind ? live : settled} loading={loading} />
+      </div>
+      {failed && !loading && <p className="px-2 py-3 text-amber-300">Could not load this page. <button type="button" onClick={retry} className="font-medium underline underline-offset-4">Try again</button></p>}
+      <Pager
+        page={page} per={per} total={total} what={what} onPage={go}
+        // Stay with the rows being read, whatever page they are on now.
+        onPer={(next) => { setPage(Math.floor(((page - 1) * per) / next) + 1); setPer(next) }}
+      />
+    </div>
+  )
 }
 
 /** A list that starts short and goes on for as long as someone keeps asking, all the way back. */
-function Growing({ first, rows, past, ...feed }: Omit<FeedProps, 'loading'> & { first: number; past?: { isLoading: boolean; older: boolean; fetching: boolean; load: () => void } }) {
+function Growing({ first, rows, past, most = Infinity, beyond, ...feed }: Omit<FeedProps, 'loading'> & { first: number; /** Where it stops growing, and what stands there. */ most?: number; beyond?: React.ReactNode; past?: { isLoading: boolean; older: boolean; fetching: boolean; load: () => void } }) {
   const [count, setCount] = useState(first)
   // New arrivals push older rows onto the next page, where they would show up twice.
   const all = useMemo(() => [...new Map(rows.map((r) => [r.key, r])).values()], [rows])
@@ -323,7 +409,7 @@ function Growing({ first, rows, past, ...feed }: Omit<FeedProps, 'loading'> & { 
   return (
     <div>
       <Feed {...feed} rows={all.slice(0, count)} loading={past?.isLoading ?? false} />
-      {more && (
+      {more && count >= most ? beyond : more && (
         <button
           type="button"
           disabled={past?.fetching}
@@ -381,7 +467,7 @@ interface TabSpec { id: string; label: string; icon?: string; count?: number; /*
 
 function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void }) {
   return (
-    <div role="tablist" aria-label={label} className="-mx-3 flex min-w-0 max-w-[calc(100%+1.5rem)] items-center gap-3 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-6 sm:px-0">
+    <div role="tablist" aria-label={label} className="-mx-3 flex min-w-0 max-w-[calc(100%+1.5rem)] items-center gap-3 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-6 sm:px-2">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -483,7 +569,7 @@ export function AssetArt({ asset, className, size }: { asset: string; className:
   )
 }
 
-const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 sm:flex'
+const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 lg:flex'
 
 interface FeedProps {
   /** Names the list where a tab holds more than one. */
@@ -491,6 +577,8 @@ interface FeedProps {
   rows: FeedRow[]
   loading: boolean
   empty: string
+  /** Trades long done, whose dollars are today's and not the day's. */
+  over?: boolean
   amount?: string
   /** What the money column is worth of: the whole trade, or one unit when nothing has been bought yet. */
   worth?: 'total' | 'each'
@@ -501,7 +589,7 @@ interface FeedProps {
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status' }: FeedProps) {
+function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', over }: FeedProps) {
   const now = useNow()
   const expected = useExpected(rows)
   const trade = useHomeTrade()
@@ -513,17 +601,24 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const toPick = (r: FeedRow) => pickRow(r.take && expected.get(r.key)?.will === 'list' ? { ...r, trade: r.take } : r)
   const usdPer = useUsdPer()
   const { quantity, price: readPrice, money } = useDisplayPreferences()
+  /** Room for the longest currency in the list, given to every row, so prices end in line whatever they are in. */
+  const shared = useContext(Wide)
+  const wide = shared || rows.some(isWide)
+  const unitWidth = wide ? 'w-22' : 'w-9'
+  // Names need the room on a list of many assets; addresses, on one asset's own page, are all one short length.
+  const priceWidth = only ? (wide ? 'w-54' : 'w-48') : wide ? 'w-50' : 'w-38'
+  const amountWidth = only ? 'w-26' : 'w-22'
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
   if (rows.length === 0) return loading ? <Skeleton /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
 
   return (
     <>
-      {heading && <div className="flex h-10 items-center px-2 sm:hidden">{heading}</div>}
+      {heading && <div className="flex h-10 items-center px-2 lg:hidden">{heading}</div>}
       <div className={HEAD}>
         {heading ? <div className="flex-1">{heading}</div> : <><span className="w-16">Type</span><span className="flex-1">{only ? 'From' : 'Asset'}</span></>}
-        <span className="flex w-48 justify-end gap-1.5"><span>Price</span><span className="w-9" /></span>
-        <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
-        <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
+        <span className={`flex ${priceWidth} justify-end gap-1.5`}><span>Price</span><span className={unitWidth} /></span>
+        <span className={`hidden ${amountWidth} shrink-0 text-right lg:block`}>{amount}</span>
+        <span className="w-24 text-right">{worth === 'each' ? 'Each' : over ? 'Value now' : 'Value'}</span>
         <span className="w-28 text-right">{status}</span>
         <span className="w-5" />
       </div>
@@ -541,8 +636,8 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
-            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
-              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${void_ ? 'text-zinc-400' : TONE[r.tone]}`}>{r.verb}</span>
+            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 ${only ? 'lg:h-12' : ''} rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 lg:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''}`}>
+              <span className={`hidden w-16 shrink-0 font-semibold lg:block ${void_ ? 'text-zinc-400' : TONE[r.tone]}`}>{r.verb}</span>
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
                 <Link
@@ -566,22 +661,22 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                   {/* Naming the asset on every row of its own page would say nothing; who is trading it does. */}
                   {pool ? 'Liquidity Pool' : only ? <span className={`font-normal ${void_ ? '' : 'text-zinc-300'}`}>{formatAddress(r.source)}</span> : r.label}
                 </Link>
-                <span className="block truncate text-sm text-zinc-400 sm:hidden">
+                <span className="block truncate text-sm text-zinc-400 lg:hidden">
                   <span className={`font-medium ${void_ ? '' : TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)}${price ? ' at' : ''}`}{price ? <> {price}</> : r.bundle && `, bundle of ${r.bundle}`}
                 </span>
               </div>
-              <span className={`hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap sm:flex ${ink}`} title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
-              <span className={`hidden w-26 shrink-0 text-right md:block ${void_ ? 'text-zinc-400' : 'text-zinc-300'}`} title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
-              <span className={`hidden w-24 shrink-0 text-right sm:block ${ink}`} title={exact}>{value}</span>
-              <span className={`flex shrink-0 flex-col items-end justify-center text-sm sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}>
-                <span className={`text-base sm:hidden ${ink}`}>{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
+              <span className={`hidden ${priceWidth} shrink-0 justify-end gap-1.5 whitespace-nowrap lg:flex ${ink}`} title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span><span className={`truncate text-zinc-500 ${unitWidth}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
+              <span className={`hidden ${amountWidth} shrink-0 text-right lg:block ${void_ ? 'text-zinc-400' : 'text-zinc-300'}`} title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
+              <span className={`hidden w-24 shrink-0 text-right lg:block ${ink}`} title={exact}>{value}</span>
+              <span className={`flex shrink-0 flex-col items-end justify-center text-sm lg:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}>
+                <span className={`text-base lg:hidden ${ink}`}>{value ?? (r.amount == null ? '' : quantity(r.amount))}</span>
                 <span className="flex items-center gap-1.5">{pool ? 'Available' : <Status row={r} now={now} expected={expected.get(r.key)} />}</span>
               </span>
               {r.txHash ? (
-                <button type="button" aria-label="Details" title="Details" onClick={() => look(r)} className="relative -my-3 -mr-2 flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 sm:-mx-2 [.feed-row:hover_&:not(:hover)]:text-zinc-400">
+                <button type="button" aria-label="Details" title="Details" onClick={() => look(r)} className="relative -my-3 -mr-2 flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 lg:-mx-2 [.feed-row:hover_&:not(:hover)]:text-zinc-400">
                   <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.5v3.25M8 5.25v.01" /></svg>
                 </button>
-              ) : <span className="hidden w-5 shrink-0 sm:block" />}
+              ) : <span className="hidden w-5 shrink-0 lg:block" />}
             </li>
           )
         })}

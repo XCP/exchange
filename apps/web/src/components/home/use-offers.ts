@@ -14,7 +14,7 @@ import { poolFeeLabel } from '@/utils/pool-fee'
 
 export interface Offer {
   verb: 'Buy' | 'Sell'
-  /** Whose price it is. */
+  /** Whose price it is, or that nobody has named one. */
   from: string
   price: Pick['price'] | null
   /** Sets the form up. */
@@ -49,10 +49,18 @@ export function useOffers(asset: string, label: string, pick: Pick | null): { of
     ], usdPer),
     [orders, dispensers, height, usdPer, asset, label, pool, divisible],
   )
+  const loading = ordersLoading || dispensersLoading || poolsLoading
   const offer = (verb: Offer['verb'], row: FeedRow | null, from: string): Offer[] => {
     const best = row && toPick(row)
-    return best ? [{ verb, from: row.trade?.kind === 'swap' ? `Pool, after ${poolFeeLabel(asset, 'XCP')} fee` : from, price: best.price ?? null, pick: best, chosen: same(best, pick) }] : []
+    if (!best) {
+      // XCP is what the others are priced in, so nobody can name a price for it in itself.
+      if (loading || asset === 'XCP') return []
+      const side = verb === 'Buy' ? 'buy' as const : 'sell' as const
+      const blank: Pick = { key: `own:${asset}:${side}`, plan: { kind: 'order', side, asset, label, quote: 'XCP', quoteLabel: 'XCP', price: '', amount: '' }, summary: '' }
+      return [{ verb, from: verb === 'Buy' ? 'Nobody is selling' : 'Nobody is buying', price: null, pick: blank, chosen: same(blank, pick) }]
+    }
+    return [{ verb, from: row.trade?.kind === 'swap' ? `Pool, after ${poolFeeLabel(asset, 'XCP')} fee` : from, price: best.price ?? null, pick: best, chosen: same(best, pick) }]
   }
   const offers = [...offer('Buy', ask, 'Cheapest seller'), ...offer('Sell', bid, 'Highest buyer')]
-  return { offers, loading: ordersLoading || dispensersLoading || poolsLoading }
+  return { offers, loading }
 }
