@@ -385,7 +385,7 @@ export function SwapWidget({
   // failed to load counts as empty: the pool then absorbs every pending
   // order, which overstates the drop, and overstating is the safe direction
   // for a tolerance.
-  const mempoolQuote = useMemo(() => {
+  const replayMempool = () => {
     if (pendingAhead.length === 0 || giveRaw <= 0 || poolLoading) return null
     const book = restingBook ?? (restingBookError ? [] : undefined)
     if (book === undefined) return null
@@ -401,7 +401,8 @@ export function SwapWidget({
         : null
     if (!simPool && book.length === 0) return null
     return quoteAfterMempool({ pool: simPool, book }, pendingAhead, rawBig(giveBase!))
-  }, [pendingAhead, giveRaw, giveBase, poolLoading, restingBook, restingBookError, pool, giveAsset, getAsset, quote?.fee_bps])
+  }
+  const mempoolQuote = replayMempool()
   const mempoolDrop = mempoolQuote?.dropPercent ?? 0
   // Core's quote, scaled by what the replay says the mempool leaves of it.
   // Scaled rather than used directly so any drift between the port and the
