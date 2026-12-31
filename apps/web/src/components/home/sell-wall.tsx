@@ -12,7 +12,7 @@ import { REACH, sellWall, type WallLevel } from '@/lib/sell-wall'
 const ASSETS = ['XCP', 'PEPECASH']
 /** Prices listed at first, and at most. */
 const LEVELS = 7
-const MORE_LEVELS = 21
+const MORE_LEVELS = 14
 
 /**
  * What XCP and PEPECASH cost in bitcoin right now, and how much stands in the
@@ -96,7 +96,7 @@ export function SellWall() {
               type="button"
               aria-expanded={open}
               onClick={() => setOpen(!open)}
-              className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
+              className="mt-4.5 flex h-12 w-full items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
             >
               {open ? 'Show less' : 'Show more'}
             </button>
