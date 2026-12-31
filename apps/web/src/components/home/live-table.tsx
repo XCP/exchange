@@ -10,7 +10,7 @@ import { useLatestOrders } from '@/lib/hooks/useLatestOrders'
 import { useDispensersLatest, useDispensesLatest } from '@/lib/hooks/useDispensersLatest'
 import { useBtcPrice, useLatestBlock, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useNow } from '@/lib/hooks/useNow'
-import { splitZeros } from '@/lib/read-number'
+import { MISSING, splitZeros } from '@/lib/read-number'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import { marketPath } from '@/utils/pairs'
@@ -299,7 +299,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
           const shown = r.paid && each != null ? readPrice(each, r.paid.asset) : null
           const rate = r.paid ? usdPer[r.paid.asset] : null
           const counted = worth === 'each' ? each : r.paid?.amount
-          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : null
+          const value = rate != null && counted != null ? money(counted * rate, worth === 'each') : r.paid ? MISSING : null
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (

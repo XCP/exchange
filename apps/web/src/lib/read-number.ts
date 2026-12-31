@@ -29,13 +29,23 @@ export function readQuantity(value: Value, locale: NumberLocale): string {
 /**
  * What one costs, and in what. Bitcoin prices are in sats, where they are
  * whole numbers, until a million of them; from there BTC is the shorter read.
+ *
+ * Nothing on Counterparty divides past eight decimals, so no price shows more.
+ * Dividing one side of a trade by the other gives digits nobody could pay.
  */
 export function readPrice(value: Value, quote: string, locale: NumberLocale): { number: string; unit: string } {
   const n = new BigNumber(value ?? NaN)
   if (!n.isFinite()) return { number: MISSING, unit: '' }
   const sats = quote === 'BTC' && n.lt(0.01)
-  const text = shorten(sats ? n.shiftedBy(8) : n, 4, BigNumber.ROUND_HALF_UP)
-  return { number: localizeDisplay(text, locale), unit: sats ? 'sats' : quote }
+  const unit = sats ? 'sats' : quote
+  // A sat is already the eighth decimal; a cheap token still needs a little more to rank by.
+  const amount = sats ? n.shiftedBy(8) : n
+  const places = sats ? (amount.gte(100) ? 0 : 2) : 8
+  const shown = amount.decimalPlaces(places, BigNumber.ROUND_HALF_UP)
+  if (shown.isZero() && !n.isZero()) {
+    return { number: `<${localizeDisplay(new BigNumber(10).pow(-places).toFixed(), locale)}`, unit }
+  }
+  return { number: localizeDisplay(shorten(shown, sats ? 6 : 4, BigNumber.ROUND_HALF_UP), locale), unit }
 }
 
 /**

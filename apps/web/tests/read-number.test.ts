@@ -8,12 +8,17 @@ describe('reading numbers', () => {
   it('prices bitcoin in sats until a million of them', () => {
     expect(price('0.0000565', 'BTC')).toBe('5,650 sats')
     expect(price('0.000000084', 'BTC')).toBe('8.4 sats')
+    expect(price('0.000003342', 'BTC')).toBe('334 sats')
+    expect(price('0.00000000334187', 'BTC')).toBe('0.33 sats')
     expect(price('0.0024', 'BTC')).toBe('240,000 sats')
     expect(price('0.0202', 'BTC')).toBe('0.0202 BTC')
   })
 
-  it('prints a tiny price in full, to four digits', () => {
-    expect(price('0.0000092934', 'XCP')).toBe('0.000009293 XCP')
+  it('prints a tiny price in full, to the eighth decimal and no further', () => {
+    expect(price('0.0000092934', 'XCP')).toBe('0.00000929 XCP')
+    expect(price('0.00000001', 'XCP')).toBe('0.00000001 XCP')
+    expect(price('0.000000003', 'XCP')).toBe('<0.00000001 XCP')
+    expect(price(1, 'XCP')).toBe('1 XCP')
     expect(price('0.000211505', 'XCP')).toBe('0.0002115 XCP')
     expect(price(72.9, 'XCP')).toBe('72.9 XCP')
   })
@@ -40,7 +45,7 @@ describe('reading numbers', () => {
   })
 
   it('follows the reader\'s number format and currency', () => {
-    expect(readPrice('0.0000092934', 'XCP', 'de-DE').number).toBe('0,000009293')
+    expect(readPrice('0.0000092934', 'XCP', 'de-DE').number).toBe('0,00000929')
     expect(readMoney(10, 'JPY', 150, 'en-US')).toBe('¥1,500')
     expect(readMoney(0.001, 'JPY', 150, 'en-US')).toBe('<¥1')
   })
