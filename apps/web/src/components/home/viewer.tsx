@@ -313,11 +313,7 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
           <Image
             src={src} alt={label} fill unoptimized sizes="400px"
             onError={() => setBroken(true)}
-            onLoad={({ currentTarget: { naturalWidth: w, naturalHeight: h } }) => {
-              setTiny(w < 128)
-              // With no art to give, the CDN answers with XCP's own logo, and this is not XCP.
-              if (w === 300 && h === 180 && asset !== 'XCP') setBroken(true)
-            }}
+            onLoad={(e) => setTiny(e.currentTarget.naturalWidth < 128)}
             className={`object-contain drop-shadow-2xl ${tiny ? '[image-rendering:pixelated]' : ''}`}
           />
         </span>
