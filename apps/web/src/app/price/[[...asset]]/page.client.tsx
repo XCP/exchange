@@ -59,7 +59,7 @@ const BUY_BTC = 'https://simpleswap.io'
 
 export default function PriceClient({ initial }: { initial: Coin }) {
   const [coin, setCoin] = useState<Coin>(initial)
-  const [window_, setWindow] = useState<(typeof WINDOWS)[number]['label']>('1M')
+  const [window_, setWindow] = useState<(typeof WINDOWS)[number]['label']>('1Y')
   /**
    * Milestone dots, on from the start: behind a button nobody found them. The
    * list under the chart says what each one is.
