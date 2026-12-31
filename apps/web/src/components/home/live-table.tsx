@@ -429,11 +429,11 @@ function useSettled() {
 }
 
 /** A move with its direction drawn as well as coloured, so it reads without the colour. */
-export function Change({ value }: { value: number | null }) {
+export function Change({ value, quiet = false }: { value: number | null; /** Falls in grey, where red would shout. */ quiet?: boolean }) {
   if (value == null) return <span className="text-zinc-600">–</span>
   const flat = Math.abs(value) < 0.05
   return (
-    <span className={`inline-flex items-center gap-1 font-medium ${flat ? 'text-zinc-400' : value > 0 ? 'text-green-400' : 'text-red-400'}`}>
+    <span className={`inline-flex items-center gap-1 font-medium ${flat ? 'text-zinc-400' : value > 0 ? 'text-green-400' : quiet ? 'text-zinc-400' : 'text-red-400'}`}>
       {!flat && (
         <svg aria-hidden viewBox="0 0 10 8" className={`h-2 w-2.5 fill-current ${value < 0 ? 'rotate-180' : ''}`}><path d="M5 0l5 8H0z" /></svg>
       )}

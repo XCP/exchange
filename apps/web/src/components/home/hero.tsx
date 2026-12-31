@@ -55,32 +55,38 @@ function Welcome() {
   const btcUsd = useBtcPrice()
   const { rows } = usePriceHistory(false)
   const month = rows.slice(-DAYS)
+  const xcpToday = sinceYesterday(xcpUsd, month.map((r) => r.xcp))
   return (
     <div className="flex min-w-0 flex-col">
       <div className="px-5 pt-8 sm:px-10 sm:pt-12">
         <h1 className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] text-zinc-50 sm:text-[5.25rem]">
-          <span className="block">Trade XCP</span> <span className="block text-zinc-500">on Bitcoin</span>
+          <span className="block">Trade XCP</span> <span className="block text-zinc-400">on Bitcoin</span>
         </h1>
         <p className="mt-6 text-lg text-zinc-400">The Yahoo Finance of Counterparty&apos;s protocol.</p>
         <div className="mt-8 flex gap-x-10">
-          <Ticker asset="XCP" usd={xcpUsd} days={month.map((r) => r.xcp)} />
-          <Ticker asset="BTC" usd={btcUsd} days={month.map((r) => r.btc)} />
+          <Ticker asset="XCP" usd={xcpUsd} change={xcpToday} />
+          <Ticker asset="BTC" usd={btcUsd} change={sinceYesterday(btcUsd, month.map((r) => r.btc))} />
         </div>
       </div>
-      <Month values={month.map((r) => r.xcp)} />
+      <Month values={month.map((r) => r.xcp)} up={(xcpToday ?? 0) >= 0.05} />
     </div>
   )
 }
 
-function Ticker({ asset, usd, days }: { asset: string; usd: number | null; days: number[] }) {
-  const { money } = useDisplayPreferences()
+/** Percent since yesterday's close, or null while either price is missing. */
+function sinceYesterday(now: number | null, days: number[]): number | null {
   const yesterday = days.at(-2)
+  return now == null || !yesterday ? null : (now / yesterday - 1) * 100
+}
+
+function Ticker({ asset, usd, change }: { asset: string; usd: number | null; change: number | null }) {
+  const { money } = useDisplayPreferences()
   const price = money(usd)
   return (
     <Link href={`/price/${asset}`} className="group block tabular-nums">
       <span className="flex items-center gap-2 text-zinc-400 transition-colors group-hover:text-zinc-100">
         {asset}
-        <Change value={usd == null || !yesterday ? null : (usd / yesterday - 1) * 100} />
+        <Change value={change} quiet />
         <span className="hidden text-sm text-zinc-500 sm:inline">today</span>
       </span>
       {/* Keyed by the price, so a new one replays the flash. */}
@@ -92,16 +98,19 @@ function Ticker({ asset, usd, days }: { asset: string; usd: number | null; days:
 const W = 600
 const H = 160
 
-/** A month of XCP running along the foot of the panel. Its shape only: a
- * second percentage beside today's reads as a contradiction whenever the two disagree. */
-function Month({ values }: { values: number[] }) {
+/**
+ * A month of XCP running along the foot of the panel. Green when today's change
+ * beside the price is up, grey otherwise, so the two always agree and the front
+ * page never greets anyone in red.
+ */
+function Month({ values, up }: { values: number[]; up: boolean }) {
   const ready = values.length > 1
   const low = Math.min(...values)
   const range = Math.max(...values) - low || 1
   const y = (v: number) => H - 24 - ((v - low) / range) * (H - 34)
   const line = values.map((v, i) => `${i ? 'L' : 'M'}${(i / (values.length - 1)) * W},${y(v)}`).join('')
   return (
-    <div className="relative mt-6 h-28 text-zinc-500 lg:mt-auto lg:h-40">
+    <div className={`relative mt-6 h-28 lg:mt-auto lg:h-40 ${up ? 'text-green-400' : 'text-zinc-500'}`}>
       {ready && (
         <>
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 size-full" role="img" aria-label={`XCP price over the last ${DAYS} days`}>
