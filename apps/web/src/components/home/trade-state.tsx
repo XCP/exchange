@@ -33,6 +33,8 @@ interface TradeState {
   /** Where the pick stands in that list, counting from one. */
   place: { at: number; of: number } | null
   clear: () => void
+  /** Puts everything back as it was before any row was picked, form included. */
+  close: () => void
 }
 
 const Context = createContext<TradeState | null>(null)
@@ -43,6 +45,7 @@ export function HomeTradeProvider({ children }: { children: React.ReactNode }) {
   const choose = useCallback((pick: Pick, among: Pick[] = []) => setState((s) => ({ pick, opened: pick, among, version: s.version + 1 })), [])
   const use = useCallback((pick: Pick) => setState((s) => ({ ...s, pick, version: s.version + 1 })), [])
   const clear = useCallback(() => setState((s) => ({ ...s, pick: null, opened: null })), [])
+  const close = useCallback(() => setState((s) => ({ pick: null, opened: null, among: [], version: s.version + 1 })), [])
   const value = useMemo(() => {
     const { pick, opened, among, version } = state
     const at = among.findIndex((p) => p.key === opened?.key)
@@ -50,8 +53,8 @@ export function HomeTradeProvider({ children }: { children: React.ReactNode }) {
       const to = at < 0 ? undefined : among[at + by]
       return to ? () => choose(to, among) : null
     }
-    return { pick, opened, version, choose, use, clear, previous: step(-1), next: step(1), place: at < 0 ? null : { at: at + 1, of: among.length } }
-  }, [state, choose, use, clear])
+    return { pick, opened, version, choose, use, clear, close, previous: step(-1), next: step(1), place: at < 0 ? null : { at: at + 1, of: among.length } }
+  }, [state, choose, use, clear, close])
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 

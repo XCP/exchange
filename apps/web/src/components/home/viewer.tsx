@@ -9,6 +9,7 @@ import { useOffers, type Offer } from '@/components/home/use-offers'
 import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useCard } from '@/lib/hooks/useCard'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
+import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useAssetTrades } from '@/lib/hooks/useAssetTrades'
 import { useTradingMempool } from '@/lib/hooks/useMempool'
 import { useHolders } from '@/lib/hooks/useHolders'
@@ -16,6 +17,7 @@ import { useNow } from '@/lib/hooks/useNow'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
 import { XCP_IMG_BASE } from '@/utils/constants'
+import { formatAddress } from '@/utils/format-address'
 
 /** The asset a pick is about: whichever side of it is not the money. */
 export function pickedAsset({ plan }: Pick): { asset: string; label: string } {
@@ -39,35 +41,37 @@ export function Viewer({ asset, label, pick, page }: ViewerProps) {
   return (
     <div className="grid min-w-0 grid-cols-1 sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
       <Stage key={asset} asset={asset} label={label} className="h-80 sm:h-auto sm:min-h-[30rem]" />
-      <div className="flex min-w-0 flex-col px-5 pb-5 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
-        <div className="flex items-center justify-between gap-3">
-          <Onward asset={asset} label={label} page={page} />
-          <Controls pick={pick} label={label} page={page} />
+      <div className="min-w-0 px-5 pb-6 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
+        <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
+          <Back page={page} />
+          <Controls />
         </div>
-        <div className="flex flex-1 flex-col pb-1 pt-3 sm:pt-4">
-          <Name label={label} page={page} />
-          <Origin asset={asset} />
-          <Stats asset={asset} />
-          <Notes pick={pick} />
-          <OfferList asset={asset} label={label} pick={pick} page={page} className="mt-5" />
-        </div>
+        <Name label={label} page={page} />
+        <Origin asset={asset} />
+        <Stats asset={asset} />
+        <Notes pick={pick} />
+        <OfferList asset={asset} label={label} pick={pick} page={page} className="mt-5" />
+        <Onward asset={asset} label={label} page={page} />
       </div>
     </div>
   )
 }
 
-/** The set it belongs to, its number there, and who made it. */
+/** The set it belongs to, its number there, and who made it; for everything else, who issued it, which a copycat cannot fake. */
 function Origin({ asset }: { asset: string }) {
   const { card, isLoading } = useCard(asset)
+  const { info } = useAssetInfo(asset)
   const number = card && [card.series != null && `series ${card.series}`, card.card != null && `card ${card.card}`].filter(Boolean).join(', ')
   return (
-    <p className="mt-1.5 min-h-12 text-zinc-300">
+    <p className={`mt-1.5 text-zinc-300 ${isLoading ? 'min-h-12' : 'min-h-6'}`}>
       {card ? (
         <>
           <a href={`https://digirare.com/x/${card.collection}`} target="_blank" rel="noopener noreferrer" className="font-medium text-zinc-100 underline-offset-4 hover:underline">{card.collection_name ?? card.collection}</a>
           {number && ` ${number}`}{card.artist && <span className="block">by {card.artist}</span>}
         </>
-      ) : !isLoading && 'Counterparty token'}
+      ) : !isLoading && info?.issuer && (
+        <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className="font-medium text-zinc-100 underline-offset-4 hover:underline">{formatAddress(info.issuer)}</a></>
+      )}
     </p>
   )
 }
@@ -163,23 +167,25 @@ function Price({ offer }: { offer: NonNullable<Offer['price']> }) {
   )
 }
 
-/** Moving along the list the pick came from. */
-function Controls({ pick, label, page }: { pick: Pick | null; label: string; page?: boolean }) {
+/** The way out: to the front page, or back to it from a row picked there. */
+function Back({ page }: { page?: boolean }) {
   const trade = useHomeTrade()
+  const look = '-ml-1 inline-flex h-11 items-center gap-1.5 pr-3 font-medium text-zinc-300 transition-colors hover:text-zinc-50'
+  const arrow = <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5" /></svg>
+  return page
+    ? <Link href="/" className={look}>{arrow}Home</Link>
+    : <button type="button" onClick={() => trade?.close()} className={look}>{arrow}Back</button>
+}
+
+/** Moving along the list the pick came from. */
+function Controls() {
+  const trade = useHomeTrade()
+  if (!trade?.pick || !trade.place) return null
   return (
     <div className="-mr-2 flex h-11 shrink-0 items-center justify-end">
-      {pick && (
-        <>
-          {trade?.place && (
-            <>
-              <Round label="Previous" onClick={trade.previous} path="M10 3L5 8l5 5" />
-              <span className="hidden min-w-14 text-center sm:block text-sm tabular-nums text-zinc-400">{trade.place.at} of {trade.place.of}</span>
-              <Round label="Next" onClick={trade.next} path="M6 3l5 5-5 5" />
-            </>
-          )}
-          <Round label={page ? 'Clear' : `Put ${label} away`} onClick={trade?.clear} path="M3.5 3.5l9 9m0-9l-9 9" />
-        </>
-      )}
+      <Round label="Previous" onClick={trade.previous} path="M10 3L5 8l5 5" />
+      <span className="min-w-14 text-center text-sm tabular-nums text-zinc-400">{trade.place.at} of {trade.place.of}</span>
+      <Round label="Next" onClick={trade.next} path="M6 3l5 5-5 5" />
     </div>
   )
 }
@@ -192,16 +198,23 @@ function Round({ label, onClick, path }: { label: string; onClick?: (() => void)
   )
 }
 
-/** Where to go from here. */
+/** The next thing to do with it: its own page from the front page, and from there its pool and what other sites know of it. */
 function Onward({ asset, label, page }: { asset: string; label: string; page?: boolean }) {
-  const link = 'inline-flex h-11 items-center font-medium text-zinc-300 underline-offset-4 transition-colors hover:text-zinc-50 hover:underline'
+  const { card } = useCard(asset)
+  const name = encodeURIComponent(asset)
+  const { preferred: pool } = useAssetPoolVenue(page && asset !== 'XCP' ? asset : null)
+  const link = 'flex h-11 flex-1 items-center justify-center rounded-2xl font-medium text-zinc-300 ring-1 ring-inset ring-zinc-800 transition-colors hover:bg-zinc-800/50 hover:text-zinc-50'
   return (
-    <div className="flex gap-5">
+    <div className="mt-1.5 flex gap-1.5">
       {page ? (
-        <a href={`https://www.xcp.io/asset/${encodeURIComponent(asset)}`} target="_blank" rel="noopener noreferrer" className={link}>View on xcp.io</a>
+        <>
+          {pool && <Link href={`/liquidity/deposit/${name}/${encodeURIComponent(pool.counter_asset)}`} className={link}>Add liquidity</Link>}
+          {card && <a href={`https://digirare.com/${name}`} target="_blank" rel="noopener noreferrer" className={link}>DigiRare</a>}
+          <a href={`https://www.xcp.io/asset/${name}`} target="_blank" rel="noopener noreferrer" className={link}>XCP.io</a>
+        </>
       ) : (
         <>
-          <Link href={`/${encodeURIComponent(label)}`} className={link}>Full page</Link>
+          <Link href={`/${encodeURIComponent(label)}`} className={link}>Open full page</Link>
           <button type="button" onClick={() => document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className={`${link} lg:hidden`}>Back to list</button>
         </>
       )}

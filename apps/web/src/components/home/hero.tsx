@@ -41,7 +41,7 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
       ref={box}
       tabIndex={-1}
       aria-label="Trade"
-      className={`mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:grid-cols-[minmax(0,1fr)_28.5rem] ${own ? 'lg:min-h-[37.75rem]' : 'lg:min-h-[35.75rem]'}`}
+      className="mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:min-h-[37.75rem] lg:grid-cols-[minmax(0,1fr)_28.5rem]"
     >
       {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : pick ? <Viewer {...pickedAsset(pick)} pick={pick} /> : <Welcome />}
       <div ref={form} className="scroll-mt-28 self-start p-3 pt-0 sm:scroll-mt-24 sm:p-5 lg:pl-0">
