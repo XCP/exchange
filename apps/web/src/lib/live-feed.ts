@@ -18,7 +18,9 @@ export interface FeedRow {
   timestamp: number | null
   txHash: string
   pending: boolean
-  /** Where an order stands, in a word. */
+  /** Still there to be taken, as opposed to a trade that has happened. */
+  offer: boolean
+  /** Where it stands, in a word or two. */
   state?: string
   /** Where the row leads, when that is not the asset's own page. */
   href?: string
@@ -33,6 +35,7 @@ function fromEntry(e: MempoolEntry): FeedRow {
     timestamp: e.timestamp,
     txHash: e.tx_hash,
     pending: true,
+    offer: e.kind === 'order' || e.kind === 'dispenser',
   }
   if ((e.kind === 'order' || e.kind === 'match') && e.give_asset && e.get_asset) {
     // Giving money for an asset is a buy; anything else reads as a sale of what is given.

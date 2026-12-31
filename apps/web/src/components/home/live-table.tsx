@@ -12,8 +12,8 @@ import { useBtcPrice, useLatestBlock, useXcpPrice } from '@/lib/hooks/useNetwork
 import { useNow } from '@/lib/hooks/useNow'
 import { MISSING, splitZeros } from '@/lib/read-number'
 import { useDisplayPreferences } from '@/lib/display-preferences'
+import { dispensePayments, openDispensers, openOrders } from '@/lib/open-offers'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
-import { marketPath } from '@/utils/pairs'
 import { XCP_IMG_BASE } from '@/utils/constants'
 
 const TAPE_ROWS = 14
@@ -84,27 +84,22 @@ function useWithPending(tab: Tab, settled: FeedRow[]): FeedRow[] {
  */
 const inMainCurrency = (row: FeedRow) => row.paid == null || row.paid.asset === 'XCP' || row.paid.asset === 'BTC'
 
-const STATE: Record<string, string> = { open: 'Open', filled: 'Filled', cancelled: 'Cancelled', expired: 'Expired' }
+function useOrderRows() {
+  const { orders, isLoading } = useLatestOrders('open', { includeTotal: false })
+  const height = useLatestBlock()?.height ?? null
+  return { rows: useMemo(() => openOrders(orders, height), [orders, height]), isLoading }
+}
 
+/** What you could fill right now. */
 function Orders() {
-  const { orders, isLoading } = useLatestOrders('all', { includeTotal: false })
-  const settled = useMemo(() => orders.map((o): FeedRow => {
-    const buying = /^(buy|bid)$/i.test(o.side)
-    return {
-      key: o.tx_hash, txHash: o.tx_hash, pending: false, source: o.source, timestamp: o.block_time,
-      verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
-      asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.amount,
-      paid: { amount: o.price * o.amount, asset: o.quote_asset_longname ?? o.quote_asset },
-      state: STATE[o.status], href: marketPath(o.pair),
-    }
-  }), [orders])
-  return <Feed rows={useWithPending('Orders', settled)} loading={isLoading} empty="No orders to show right now." />
+  const { rows, isLoading } = useOrderRows()
+  return <Feed rows={useWithPending('Orders', rows)} loading={isLoading} empty="No open orders right now." amount="Left" />
 }
 
 function useMatchRows() {
   const { matches, isLoading } = useMatches()
   const rows = useMemo(() => matches.map((m): FeedRow => ({
-    key: m.key, txHash: m.txHash, pending: false, source: m.taker, timestamp: m.time,
+    key: m.key, txHash: m.txHash, pending: false, offer: false, state: 'Filled', source: m.taker, timestamp: m.time,
     verb: m.side === 'buy' ? 'Buy' : 'Sell', tone: m.side,
     asset: m.base, label: m.baseLabel, amount: m.amount, paid: { amount: m.total, asset: m.quote },
   })), [matches])
@@ -116,28 +111,20 @@ function Matches() {
   return <Feed rows={useWithPending('Matches', rows)} loading={isLoading} empty="No matches to show right now." />
 }
 
-function Dispensers() {
+function useDispenserRows() {
   const { dispensers, isLoading } = useDispensersLatest({ status: 'open', includeTotal: false }, 40)
-  const settled = useMemo(() => dispensers.map((d): FeedRow => {
-    const label = d.asset_longname ?? d.asset
-    return {
-      key: d.tx_hash, txHash: d.tx_hash, pending: false, source: d.source, timestamp: d.block_time,
-      verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
-      paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
-      href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
-    }
-  }), [dispensers])
-  return <Feed rows={useWithPending('Dispensers', settled)} loading={isLoading} empty="No open dispensers to show right now." amount="For sale" worth="each" />
+  return { rows: useMemo(() => openDispensers(dispensers), [dispensers]), isLoading }
+}
+
+/** What you could buy right now. */
+function Dispensers() {
+  const { rows, isLoading } = useDispenserRows()
+  return <Feed rows={useWithPending('Dispensers', rows)} loading={isLoading} empty="No open dispensers right now." amount="Left" worth="each" />
 }
 
 function useDispenseRows() {
-  const { dispenses, isLoading } = useDispensesLatest({ includeTotal: false }, 40)
-  const rows = useMemo(() => dispenses.map((d): FeedRow => ({
-    key: `${d.tx_hash}:${d.dispense_index}`, txHash: d.tx_hash, pending: false, source: d.destination, timestamp: d.block_time,
-    verb: 'Buy', tone: 'buy', asset: d.asset, label: d.asset_longname ?? d.asset, amount: d.dispense_quantity,
-    paid: { amount: d.quote_volume, asset: 'BTC' },
-  })), [dispenses])
-  return { rows, isLoading }
+  const { dispenses, isLoading } = useDispensesLatest({ includeTotal: false }, 60)
+  return { rows: useMemo(() => dispensePayments(dispenses), [dispenses]), isLoading }
 }
 
 function Dispenses() {
@@ -260,8 +247,6 @@ function age(ts: number | null, now: number): string {
   return `${Math.floor(s / 86400)}d`
 }
 
-const TONE = { buy: 'text-green-400', sell: 'text-red-400', plain: 'text-zinc-400' } as const
-
 const HEAD = 'hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 sm:flex'
 
 /**
@@ -291,7 +276,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
         <span className="w-44 text-right">Price</span>
         <span className="hidden w-26 shrink-0 text-right md:block">{amount}</span>
         <span className="w-24 text-right">{worth === 'each' ? 'Each' : 'Value'}</span>
-        <span className="w-24 text-right">Status</span>
+        <span className="w-28 text-right">Status</span>
       </div>
       <ul>
         {rows.map((r) => {
@@ -304,7 +289,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
             <li key={r.key} className="feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4">
-              <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
+              <span className="hidden w-16 shrink-0 sm:block"><Verb row={r} /></span>
               <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />
               <div className="min-w-0 flex-1">
                 <Link href={r.href ?? `/${encodeURIComponent(r.label)}`} className="block truncate font-medium text-zinc-100">
@@ -312,7 +297,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
                   {r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 sm:hidden">
-                  <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{price && <> {price}</>}
+                  <Verb row={r} />{price && <> {price}</>}
                 </span>
               </div>
               <span className="hidden w-44 shrink-0 whitespace-nowrap text-right text-zinc-100 sm:block" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{price}</span>
@@ -323,7 +308,7 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`relative flex h-11 w-10 shrink-0 items-center justify-end gap-2 text-sm hover:text-zinc-100 sm:w-24 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
+                className={`relative flex h-11 w-10 shrink-0 items-center justify-end gap-2 text-sm hover:text-zinc-100 sm:w-28 ${r.pending ? 'text-amber-400' : 'text-zinc-500'}`}
               >
                 {r.pending ? <><LiveDot /><span className="hidden sm:inline">Pending</span></> : r.state && <span className="hidden text-zinc-400 sm:inline">{r.state}</span>}
                 {age(r.timestamp, now)}
@@ -334,6 +319,18 @@ function Feed({ rows, loading, empty, amount = 'Amount', worth = 'total' }: {
       </ul>
     </>
   )
+}
+
+/**
+ * Buy or sell. Filled in when the trade has happened, outlined while the offer
+ * is still there to take, so the two read apart in a mixed list without
+ * tinting whole rows.
+ */
+function Verb({ row }: { row: FeedRow }) {
+  const shape = row.tone === 'plain' ? 'text-zinc-400'
+    : row.offer ? (row.tone === 'buy' ? 'text-green-400 ring-1 ring-inset ring-green-400/50' : 'text-red-400 ring-1 ring-inset ring-red-400/50')
+      : (row.tone === 'buy' ? 'bg-green-400 text-zinc-950' : 'bg-red-400 text-zinc-950')
+  return <span className={`inline-flex h-6 items-center rounded-md text-sm font-semibold ${row.tone === 'plain' ? '' : 'px-2'} ${shape}`}>{row.verb}</span>
 }
 
 /** A price with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
@@ -347,15 +344,17 @@ function Unit({ children }: { children: string }) {
   return <span className="text-zinc-500">{children.length > 8 ? `${children.slice(0, 7)}…` : children}</span>
 }
 
-/** Settled trades from both venues, newest first. */
+/** Everything on the chain, newest first: trades that happened and offers still open. */
 function useSettled() {
   const matches = useMatchRows()
   const dispenses = useDispenseRows()
+  const orders = useOrderRows()
+  const dispensers = useDispenserRows()
   const rows = useMemo(
-    () => [...matches.rows, ...dispenses.rows].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)),
-    [matches.rows, dispenses.rows],
+    () => [...matches.rows, ...dispenses.rows, ...orders.rows, ...dispensers.rows].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)),
+    [matches.rows, dispenses.rows, orders.rows, dispensers.rows],
   )
-  return { rows, loading: matches.isLoading || dispenses.isLoading }
+  return { rows, loading: matches.isLoading || dispenses.isLoading || orders.isLoading || dispensers.isLoading }
 }
 
 /** A move with its direction drawn as well as coloured, so it reads without the colour. */

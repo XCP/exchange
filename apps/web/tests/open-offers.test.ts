@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { dispensePayments, openDispensers, openOrders } from '@/lib/open-offers'
+import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
+import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
+
+const order = (over: Partial<LatestOrder>) => ({
+  tx_hash: 'a', pair: 'CARD_XCP', base_asset: 'CARD', quote_asset: 'XCP', side: 'ask', price: 2, amount: 20, remaining: 20,
+  status: 'open', expire_index: 200, block_time: 1, ...over,
+}) as LatestOrder
+
+describe('openOrders', () => {
+  it('keeps only what someone could still fill', () => {
+    const rows = openOrders([
+      order({ tx_hash: 'open' }),
+      order({ tx_hash: 'filled', status: 'filled', remaining: 0 }),
+      order({ tx_hash: 'cancelled', status: 'cancelled' }),
+      order({ tx_hash: 'crumb', remaining: 0.001 }),
+      order({ tx_hash: 'expired', expire_index: 100 }),
+    ], 100)
+    expect(rows.map((r) => r.key)).toEqual(['open'])
+  })
+
+  it('shows what is left, and how far along it is', () => {
+    const [row] = openOrders([order({ remaining: 15 })], null)
+    expect(row).toMatchObject({ amount: 15, paid: { amount: 30, asset: 'XCP' }, state: '25% filled', offer: true })
+  })
+})
+
+describe('openDispensers', () => {
+  it('leaves out empty ones and says how much has sold', () => {
+    const d = (left: number) => ({ tx_hash: `${left}`, asset: 'CARD', source: 's', price: 0.001, give_remaining: left, escrow_quantity: 4 }) as LatestDispenser
+    expect(openDispensers([d(0), d(3), d(4)]).map((r) => r.state)).toEqual(['25% sold', 'Open'])
+  })
+})
+
+describe('dispensePayments', () => {
+  const part = (tx: string, asset: string, btc: number) =>
+    ({ tx_hash: tx, asset, dispense_quantity: 3, quote_volume: btc, destination: 'd', block_time: 1 }) as LatestDispense
+
+  it('folds one payment for several assets into its total, without a price', () => {
+    const rows = dispensePayments([part('a', 'CARD', 0.25), part('a', 'XCP', 0.5), part('b', 'CARD', 0.25)])
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ label: 'XCP + 1 more', amount: null, paid: { amount: 0.75 }, href: '/XCP' })
+    expect(rows[1]).toMatchObject({ label: 'CARD', amount: 3 })
+  })
+})

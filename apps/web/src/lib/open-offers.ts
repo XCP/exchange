@@ -1,0 +1,65 @@
+import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
+import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
+import type { FeedRow } from '@/lib/live-feed'
+import { marketPath } from '@/utils/pairs'
+
+/** Less than this share left is a rounding crumb nobody can usefully take. */
+const CRUMB = 0.01
+
+/** What is left of an offer, in words. */
+function progress(left: number, total: number, done: string): string {
+  const share = Math.floor((1 - left / total) * 100)
+  return share >= 1 ? `${share}% ${done}` : 'Open'
+}
+
+/** Orders someone could still fill: open, not run out, and with more than a crumb left. */
+export function openOrders(orders: LatestOrder[], height: number | null): FeedRow[] {
+  return orders
+    .filter((o) => o.status === 'open' && (height == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
+    .map((o) => {
+      const buying = /^(buy|bid)$/i.test(o.side)
+      return {
+        key: o.tx_hash, txHash: o.tx_hash, pending: false, offer: true, source: o.source, timestamp: o.block_time,
+        verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
+        asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.remaining,
+        paid: { amount: o.price * o.remaining, asset: o.quote_asset_longname ?? o.quote_asset },
+        state: progress(o.remaining, o.amount, 'filled'), href: marketPath(o.pair),
+      }
+    })
+}
+
+/** Dispensers with something still in them. */
+export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
+  return dispensers.filter((d) => d.give_remaining > 0).map((d) => {
+    const label = d.asset_longname ?? d.asset
+    return {
+      key: d.tx_hash, txHash: d.tx_hash, pending: false, offer: true, source: d.source, timestamp: d.block_time,
+      verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
+      paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
+      state: progress(d.give_remaining, d.escrow_quantity, 'sold'),
+      href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
+    }
+  })
+}
+
+/**
+ * Dispenses, one row per payment. An address running several dispensers pays
+ * out of all of them at once, and the split of that payment between assets is
+ * ours, not a price anyone agreed to, so a mixed payment shows only its total.
+ */
+export function dispensePayments(dispenses: LatestDispense[]): FeedRow[] {
+  const payments = new Map<string, LatestDispense[]>()
+  for (const d of dispenses) payments.set(d.tx_hash, [...(payments.get(d.tx_hash) ?? []), d])
+  return [...payments.values()].map((parts) => {
+    const first = parts.find((d) => d.asset === 'XCP') ?? parts[0]
+    const label = first.asset_longname ?? first.asset
+    const others = new Set(parts.map((d) => d.asset)).size - 1
+    return {
+      key: first.tx_hash, txHash: first.tx_hash, pending: false, offer: false, source: first.destination, timestamp: first.block_time,
+      verb: 'Buy', tone: 'buy', asset: first.asset, label: others > 0 ? `${label} + ${others} more` : label,
+      amount: others > 0 ? null : parts.reduce((sum, d) => sum + d.dispense_quantity, 0),
+      paid: { amount: parts.reduce((sum, d) => sum + d.quote_volume, 0), asset: 'BTC' },
+      state: 'Filled', href: `/${encodeURIComponent(label)}`,
+    }
+  })
+}
