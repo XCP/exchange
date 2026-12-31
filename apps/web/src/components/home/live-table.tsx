@@ -1,10 +1,9 @@
 'use client'
 
-import { createContext, Fragment, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
-import { DividerPool, LookSwitch, MergedPool, type PoolLook } from '@/components/home/pool-line'
 import { PoolFacts, usePoolRows } from '@/components/home/pool-tab'
 import { plainClick, useHomeTrade } from '@/components/home/trade-state'
 import { useToPick, useUsdPer } from '@/components/home/use-pick'
@@ -25,7 +24,7 @@ import { dispensePayments, openDispensers, openOrders, pastOrders } from '@/lib/
 import { age } from '@/lib/age'
 import { mempoolRows, type FeedRow } from '@/lib/live-feed'
 import type { Expected } from '@/lib/expected-match'
-import { isPool, poolLadder, poolOffers } from '@/lib/pool-offers'
+import { isPool, poolLadder } from '@/lib/pool-offers'
 import { orderBook } from '@/lib/order-book'
 import { repeatTrade } from '@/lib/trade-plan'
 import { XCP_IMG_BASE } from '@/utils/constants'
@@ -159,9 +158,6 @@ function Orders() {
   return only ? <AssetOrders asset={only} /> : <Feed rows={all} loading={isLoading} empty="No open orders right now." amount="Left" />
 }
 
-/** DRAFT: keeps the look being tried while moving between assets. */
-let lastLook: PoolLook = 'Merged'
-
 /** One asset's orders: what is open, then how the latest ones before that ended. */
 function AssetOrders({ asset: only }: { asset: string }) {
   const { rows, isLoading } = useOrderRows()
@@ -169,19 +165,15 @@ function AssetOrders({ asset: only }: { asset: string }) {
   const ended = useMemo(() => pastOrders(past.items).filter((r) => r.asset === only), [past.items, only])
   const venue = usePoolOf(only)
   const all = useWithPending('order', rows, 200)
-  const [look, setLook] = useState<PoolLook>(lastLook)
   const divisible = useAssetInfo(only).info?.divisible
   if (isLoading && !all.length) return <Skeleton />
   const history = <Growing title="Past orders" status="Status, placed" first={PAST_ROWS} rows={ended} past={past} empty="No past orders." />
   if (venue?.counter_asset === 'XCP' && venue.asset_reserve > 0) {
-    const offers = poolOffers(only, only, venue, divisible ?? true)
-    const ladder = look === 'Ladder' ? poolLadder(only, only, venue, divisible ?? true) : []
+    const ladder = poolLadder(only, only, venue, divisible ?? true, all)
     const { above, below, others } = orderBook([...all, ...ladder], venue.counter_reserve / venue.asset_reserve, OPEN_ORDERS + ladder.length)
-    const line = look === 'Merged' ? <MergedPool offers={offers} venue={venue} asset={only} /> : look === 'Divider' ? <DividerPool offers={offers} /> : null
     return (
       <div className="space-y-5">
-        <LookSwitch look={look} onChange={(l) => { lastLook = l; setLook(l) }} />
-        <div><Feed title="Open now" rows={[...above, ...below]} loading={false} empty="" amount="Left" line={line ? { at: above.length, row: line } : undefined} /></div>
+        <div><Feed title="Open now" rows={[...above, ...below]} loading={false} empty="" amount="Left" /></div>
         {others.length > 0 && <div><Feed title="Open, priced in something else" rows={others} loading={false} empty="" amount="Left" /></div>}
         {history}
       </div>
@@ -469,15 +461,13 @@ interface FeedProps {
   /** What the money column is worth of: the whole trade, or one unit when nothing has been bought yet. */
   worth?: 'total' | 'each'
   status?: string
-  /** Something to set between the rows, after the first `at` of them. */
-  line?: { at: number; row: React.ReactNode }
 }
 
 /**
  * The tape. Read left to right it answers, in order: buy or sell, what, at
  * what price, how much, for how much in total, and when. New lines slide in.
  */
-function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status', line }: FeedProps) {
+function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total', status = 'Status' }: FeedProps) {
   const now = useNow()
   const expected = useExpected(rows)
   const trade = useHomeTrade()
@@ -488,7 +478,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const usdPer = useUsdPer()
   const { quantity, price: readPrice, money } = useDisplayPreferences()
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
-  if (rows.length === 0 && !line) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
+  if (rows.length === 0) return loading ? <Skeleton /> : <>{heading && <div className="px-2">{heading}</div>}<Empty>{empty}</Empty></>
 
   return (
     <>
@@ -501,8 +491,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
         <span className="w-28 text-right">{status}</span>
       </div>
       <ul>
-        {line?.at === 0 && line.row}
-        {rows.map((r, i) => {
+        {rows.map((r) => {
           const pool = isPool(r)
           // It never traded at this price, so it steps back behind the ones that did.
           const void_ = r.state === 'Cancelled' || r.state === 'Expired'
@@ -514,8 +503,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
           const exact = r.paid ? `${new BigNumber(counted ?? 0).decimalPlaces(8).toFormat()} ${r.paid.asset}` : undefined
           const price = shown && <><Digits>{shown.number}</Digits> <Unit>{shown.unit}</Unit></>
           return (
-            <Fragment key={r.key}>
-            <li className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''} ${void_ ? '[&>*:not(:last-child)]:opacity-45' : ''}`}>
+            <li key={r.key} className={`feed-row relative flex h-15 items-center gap-3 rounded-xl px-2 tabular-nums transition-colors hover:bg-zinc-800/60 sm:gap-4 ${trade?.pick?.key === r.key ? 'bg-zinc-800/60' : ''} ${void_ ? '[&>*:not(:last-child)]:opacity-45' : ''}`}>
               <span className={`hidden w-16 shrink-0 font-semibold sm:block ${TONE[r.tone]}`}>{r.verb}</span>
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
@@ -530,7 +518,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                   className="block truncate font-medium text-zinc-100">
                   <span aria-hidden className="absolute inset-0" />
                   {/* Naming the asset on every row of its own page would say nothing; who is trading it does. */}
-                  {pool ? 'Pool' : only ? <span className="font-normal text-zinc-300">{formatAddress(r.source)}</span> : r.label}
+                  {pool ? 'Liquidity Pool' : only ? <span className="font-normal text-zinc-300">{formatAddress(r.source)}</span> : r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 sm:hidden">
                   <span className={`font-medium ${TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)} at`}{price && <> {price}</>}
@@ -539,7 +527,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
               <span className="hidden w-48 shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 sm:flex" title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span>{/* XCP, BTC and sats share a width, so prices end in line from list to list. A longer name takes the room it needs from its own row only. */}<span className={`truncate text-zinc-500 ${shown.unit.length > 4 ? 'max-w-24' : 'w-9'}`}>{shown.unit}</span></>}</span>
               <span className="hidden w-26 shrink-0 text-right text-zinc-300 md:block" title={r.amount == null ? undefined : new BigNumber(r.amount).toFormat()}>{r.amount == null ? '' : quantity(r.amount)}</span>
               <span className="hidden w-24 shrink-0 text-right text-zinc-100 sm:block" title={exact}>{value}</span>
-              {pool ? <span className="shrink-0 text-right text-sm text-zinc-400 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span>Always open</span> : <a
+              {pool ? <span className="shrink-0 text-right text-sm text-zinc-400 sm:w-28"><span className="block text-base text-zinc-100 sm:hidden">{value}</span><span className="text-zinc-100">Open</span> <span role="img" aria-label="never expires" className="ml-0.5 text-lg leading-none text-zinc-500">∞</span></span> : <a
                 href={`https://www.xcp.io/tx/${r.txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -549,8 +537,6 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                 <span className="flex items-center gap-1.5"><Status row={r} now={now} expected={expected.get(r.key)} /></span>
               </a>}
             </li>
-            {line && line.at === i + 1 && line.row}
-            </Fragment>
           )
         })}
       </ul>

@@ -37,32 +37,54 @@ export function poolOffers(asset: string, label: string, pool: Pool, divisible: 
   return rows
 }
 
-/** How far the price moves by the end of each step of the ladder. */
-const STEPS = [0.01, 0.05]
+/** Trades the ladder marks where nothing on the book does it instead, in XCP: an everyday one and a big one. */
+const MARKS = [TYPICAL_XCP, 50]
+/** Past this much of a move in price, a rung is no longer an offer anyone is weighing up. */
+const REACH = 1.25
+const MOST_RUNGS = 3
 
 /**
  * The pool as the orders it stands in for. Its price climbs as it is bought
  * from, so it is the same as a run of offers: this many at this price or
  * better, then this many more at the next. Each row can then be read just like
  * an order beside it. Dearest first.
+ *
+ * Where a rung ends comes from both sides. The pool's depth sets how far an
+ * everyday trade and a big one would push it, so a deep pool has close rungs
+ * and a shallow one wide ones. And where an order stands within reach, a rung
+ * ends at its price, showing how much the pool has before that order is next.
  */
-export function poolLadder(asset: string, label: string, pool: Pool, divisible: boolean): FeedRow[] {
+export function poolLadder(asset: string, label: string, pool: Pool, divisible: boolean, book: FeedRow[]): FeedRow[] {
   const { asset_reserve: held, counter_reserve: xcp } = pool
-  if (!(held > 0) || !(xcp > 0)) return []
   const keep = 1 - poolFeeBps(asset, 'XCP') / 10_000
-  const [ask, bid] = poolOffers(asset, label, pool, divisible).length === 2 ? poolOffers(asset, label, pool, divisible) : [null, null]
-  const rungs = (offer: FeedRow | null, sign: 1 | -1) => {
+  return poolOffers(asset, label, pool, divisible).flatMap((offer) => {
+    const selling = offer.tone === 'sell'
+    /** The pool's price before anything trades, on this side of its fee. */
+    const start = (xcp / held) * (selling ? 1 / keep : keep)
+    /** How many times dearer (or cheaper) the pool is once a price is reached, always 1 or more. */
+    const move = (price: number) => (selling ? price / start : start / price)
+    const orders = book
+      .filter((r) => r.tone === offer.tone && r.paid?.asset === 'XCP' && r.amount)
+      // A hair short of the order's own price, so the pool sorts as the one that comes first.
+      .map((r) => move(r.paid!.amount / r.amount!) * (1 - 1e-9))
+      .filter((m) => m > 1.0001 && m <= REACH)
+    const marks = MARKS
+      .map((size) => Math.min(REACH, selling ? (1 + (size * keep) / xcp) ** 2 : size < xcp ? (xcp / (xcp - size)) ** 2 : REACH))
+      // One that lands next to an order would only say the same thing twice.
+      .filter((m) => !orders.some((o) => Math.abs(o - m) < (m - 1) * 0.25))
+    const stops = [...new Set([...orders, ...marks])].sort((a, b) => a - b).slice(0, MOST_RUNGS)
     let before = 0
-    return !offer ? [] : STEPS.flatMap((step, i) => {
-      const moved = 1 + sign * step
+    const rungs = stops.flatMap((m, i) => {
       // The product of the two sides stays put, so the price fixes how much of each is left.
-      const total = Math.abs(held - held / Math.sqrt(moved)) / (sign < 0 ? keep : 1)
+      const total = selling ? held - held / Math.sqrt(m) : (held * Math.sqrt(m) - held) / keep
       const upTo = divisible ? total : Math.floor(total)
       const amount = upTo - before
       before = upTo
-      const price = (xcp / held) * moved * (sign > 0 ? 1 / keep : keep)
+      const price = selling ? start * m : start / m
       return amount > 0 ? [{ ...offer, key: `${offer.key}:${i}`, amount, paid: { amount: price * amount, asset: 'XCP' } }] : []
     })
-  }
-  return [...rungs(ask, 1).reverse(), ...rungs(bid, -1)]
+    // Too shallow for one whole unit within reach: then a single unit, at what it would really cost.
+    const shown = rungs.length ? rungs : [offer]
+    return selling ? shown.reverse() : shown
+  })
 }

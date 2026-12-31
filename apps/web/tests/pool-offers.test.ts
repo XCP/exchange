@@ -32,7 +32,7 @@ describe('poolOffers', () => {
 describe('poolLadder', () => {
   const pool = { asset_reserve: 1_000_000, counter_reserve: 1000 }
   it('runs from dearest to cheapest, each rung worth its price or better', () => {
-    const rows = poolLadder('CARD', 'CARD', pool, true)
+    const rows = poolLadder('CARD', 'CARD', pool, true, [])
     expect(rows.map((r) => r.tone)).toEqual(['sell', 'sell', 'buy', 'buy'])
     const prices = rows.map(each)
     expect([...prices].sort((a, b) => b - a)).toEqual(prices)
@@ -41,9 +41,30 @@ describe('poolLadder', () => {
     const bought = far.amount! + near.amount!
     const cost = (1000 * bought) / ((1_000_000 - bought) * 0.995)
     expect(cost).toBeLessThan(far.paid!.amount + near.paid!.amount)
-    expect(cost).toBeGreaterThan((far.paid!.amount + near.paid!.amount) * 0.97)
+    // The rungs are drawn at trades of 10 and 50 XCP, so that is what taking them comes to.
+    expect(cost).toBeCloseTo(50, 6)
+    expect((1000 * near.amount!) / ((1_000_000 - near.amount!) * 0.995)).toBeCloseTo(10, 6)
   })
-  it('leaves out rungs too small for a whole unit', () => {
-    expect(poolLadder('CARD', 'CARD', { asset_reserve: 30, counter_reserve: 1000 }, false)).toEqual([])
+  it('spaces its rungs by how deep the pool is', () => {
+    const span = (xcp: number) => { const r = poolLadder('CARD', 'CARD', { asset_reserve: 1_000_000, counter_reserve: xcp }, true, []); return each(r[0]) / each(r[1]) }
+    expect(span(10_000)).toBeLessThan(span(1000))
+  })
+  it('ends a rung at an order within reach, and sorts before it', () => {
+    const spot = 1000 / 1_000_000
+    const order = { ...poolOffers('CARD', 'CARD', pool, true)[0], key: 'order', amount: 5, paid: { amount: 5 * spot * 1.05, asset: 'XCP' } }
+    const rows = poolLadder('CARD', 'CARD', pool, true, [order])
+    const rung = rows.find((r) => Math.abs(each(r) / each(order) - 1) < 1e-6)
+    expect(rung?.tone).toBe('sell')
+    expect(each(rung!)).toBeLessThan(each(order))
+  })
+  it('ignores orders far away or priced in something else', () => {
+    const base = poolOffers('CARD', 'CARD', pool, true)[0]
+    const far = { ...base, key: 'far', amount: 1, paid: { amount: 0.005, asset: 'XCP' } }
+    const other = { ...base, key: 'other', amount: 1, paid: { amount: 0.00105, asset: 'BTC' } }
+    expect(poolLadder('CARD', 'CARD', pool, true, [far, other])).toEqual(poolLadder('CARD', 'CARD', pool, true, []))
+  })
+  it('falls back to one unit when a whole one is out of reach', () => {
+    const rows = poolLadder('CARD', 'CARD', { asset_reserve: 5, counter_reserve: 1000 }, false, [])
+    expect(rows.map((r) => [r.tone, r.amount])).toEqual([['sell', 1], ['buy', 1]])
   })
 })
