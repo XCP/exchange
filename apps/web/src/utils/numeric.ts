@@ -227,17 +227,17 @@ export function totalToBase(
 export function rawErrorMessage(error: RawError, asset: string): string {
   switch (error) {
     case 'unknown-divisibility':
-      return `Still loading ${asset}'s details — one moment.`
+      return `Loading ${asset}…`
     case 'fractional-indivisible':
-      return `${asset} is indivisible: whole units only, no decimals.`
+      return 'Whole ones only'
     case 'too-many-decimals':
-      return `${asset} supports at most ${DIVISIBLE_DECIMALS} decimal places.`
+      return `${DIVISIBLE_DECIMALS} decimals at most`
     case 'above-max-int':
-      return `That amount is larger than Counterparty can represent — the ceiling is 2^63-1 base units.`
+      return 'Too large'
     case 'negative':
-      return 'Enter a positive amount.'
+      return 'Must be above zero'
     case 'not-a-number':
-      return 'Enter a complete amount using digits and a period. Do not use commas, spaces, signs, or exponent notation.'
+      return 'Digits and a dot only'
   }
 }
 

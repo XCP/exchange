@@ -16,10 +16,12 @@ export function SearchPalette() {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const { price } = useDisplayPreferences()
-  const { data, isLoading } = useSearch(query.trim())
+  // No asset has a space in its name, though people type them.
+  const wanted = query.replace(/\s+/g, '')
+  const { data, isLoading } = useSearch(wanted)
   // With an empty box, offer what is trading rather than a blank panel.
   const { markets } = useMarkets({ timeframe: '24h', limit: 8 })
-  const browsing = query.trim().length < 2
+  const browsing = wanted.length < 2
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -40,12 +42,12 @@ export function SearchPalette() {
   }, [])
 
   const rows = useMemo<FoundAsset[]>(() => {
-    if (!browsing) return data ? searchRows(data, query) : []
+    if (!browsing) return data ? searchRows(data, wanted) : []
     const seen = new Set<string>()
     return markets.filter((m) => !seen.has(m.base_asset) && seen.add(m.base_asset)).map((m) => ({
       asset: m.base_asset, name: m.base_asset_longname ?? m.base_asset, note: '', last: m.last_price == null ? null : { price: m.last_price, unit: m.quote_asset },
     }))
-  }, [browsing, data, markets, query])
+  }, [browsing, data, markets, wanted])
 
   const change = (o: boolean) => {
     setOpen(o)
@@ -63,6 +65,10 @@ export function SearchPalette() {
     } else if (e.key === 'Enter' && rows[cursor]) {
       e.preventDefault()
       go(rows[cursor])
+    } else if (e.key === 'Enter' && !isLoading && /\.|^A\d+$/i.test(wanted)) {
+      // Not everything with a page can be searched for, so a full name goes straight to it.
+      e.preventDefault()
+      go({ asset: wanted, name: wanted, note: '', last: null })
     }
   }
 

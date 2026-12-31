@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { AssetArt, Digits, LiveDot } from '@/components/home/live-table'
@@ -39,7 +39,7 @@ export function Viewer({ asset, label, pick, page }: ViewerProps) {
   const { offers, loading, deal } = useOffers(asset, label, pick)
   return (
     <div className="grid min-w-0 grid-cols-1 self-start lg:min-h-[37.75rem] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
-      <Stage key={asset} asset={asset} label={label} className="h-80 sm:h-auto sm:min-h-[30rem]" />
+      <Stage key={asset} asset={asset} label={label} className="h-64 sm:h-auto sm:min-h-[30rem]" />
       <div className="min-w-0 px-5 pb-6 pt-1 sm:py-5 sm:pl-2 sm:pr-6">
         <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
           <Back page={page} />
@@ -81,7 +81,7 @@ function Origin({ asset }: { asset: string }) {
           <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className={`-ml-1 ${link}`}>{formatAddress(info.issuer)}</a></>
         )}
       </p>}
-      {about && <p title={about} className="mt-2.5 line-clamp-2 text-pretty text-[15px] leading-snug text-zinc-300">“{about}”</p>}
+      {about && <p className="mt-2.5 text-pretty text-[15px] leading-snug text-zinc-300"><Clamped lines={2} long={about.length > 80}>“{about}”</Clamped></p>}
     </>
   )
 }
@@ -145,11 +145,18 @@ function Nothing({ children }: { children: React.ReactNode }) {
   return <span className="block min-h-7 text-xl font-semibold tracking-[-0.01em] text-zinc-500">{children}</span>
 }
 
+/** Text that may run long: cut to a few lines, and all of it on a click. */
+function Clamped({ lines, long, children }: { lines: 2 | 3; long: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  if (!long) return children
+  return <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`w-full text-left [overflow-wrap:anywhere] ${open ? '' : lines === 3 ? 'line-clamp-3' : 'line-clamp-2'}`}>{children}</button>
+}
+
 function Name({ label, page }: { label: string; page?: boolean }) {
   const As = page ? 'h1' : 'h2'
-  return <As className={`break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 17 ? 'text-[1.6rem] sm:text-3xl' : label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>
-    {/* A long subasset breaks after a dot, not in the middle of a word. */}
-    {label.split('.').map((part, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{part}</Fragment>)}
+  return <As className={`break-words font-semibold leading-[1.05] tracking-[-0.035em] text-zinc-50 ${label.length > 40 ? 'text-xl leading-tight' : label.length > 17 ? 'text-[1.6rem] sm:text-3xl' : label.length > 12 ? 'text-3xl' : 'text-4xl sm:text-[2.75rem]'}`}>
+    {/* A long subasset breaks after a dot or an underscore, not in the middle of a word. They run to 250 characters. */}
+    <Clamped lines={3} long={label.length > 80}>{label.split(/(?<=[._])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</Clamped>
   </As>
 }
 
@@ -239,11 +246,21 @@ function Price({ number, unit, money }: { number: string; unit: string; money?: 
 /** The way out: to the front page, or back to it from a row picked there. */
 function Back({ page }: { page?: boolean }) {
   const trade = useHomeTrade()
+  const out = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    // Escape belongs to whatever is open on top, or to the field being typed in.
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.target instanceof HTMLInputElement || document.querySelector('[role=dialog], dialog[open]')) return
+      out.current?.click()
+    }
+    window.addEventListener('keydown', leave)
+    return () => window.removeEventListener('keydown', leave)
+  }, [])
   const look = '-ml-1 inline-flex h-11 items-center gap-1.5 pr-3 font-medium text-zinc-300 transition-colors hover:text-zinc-50'
   const arrow = <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M13 8H3m4.5-4.5L3 8l4.5 4.5" /></svg>
   return page
     ? <Link href="/" className={look}>{arrow}Home</Link>
-    : <button type="button" onClick={() => {
+    : <button ref={out} type="button" onClick={() => {
       trade?.close()
       // The step the viewer added comes off with it.
       if (window.location.pathname !== '/') window.history.back()
@@ -301,25 +318,35 @@ function Stage({ asset, label, className }: { asset: string; label: string; clas
   const [broken, setBroken] = useState(false)
   /** Many early assets only ever had a 48-pixel icon, which turns to mush stretched across the stage. */
   const [tiny, setTiny] = useState(false)
+  /** Some cards are films, which a picture cannot show. Theirs is a still, and the film plays when it is opened. */
+  const [film, setFilm] = useState(false)
+  const [playing, setPlaying] = useState(false)
   const large = useRef<HTMLDialogElement>(null)
-  const src = `${XCP_IMG_BASE}/full/${asset}`
+  const whole = `${XCP_IMG_BASE}/full/${asset}`
+  const src = film ? `${whole}?image=1` : whole
   const frame = `relative flex items-center justify-center ${className}`
   if (asset === 'BTC') return <div className={frame}><AssetArt asset={asset} className="size-32 rounded-3xl sm:size-48" size={192} /></div>
   if (broken) return <div className={frame}><span aria-hidden className="flex size-32 items-center justify-center rounded-3xl bg-zinc-800 text-5xl font-semibold tracking-[-0.03em] text-zinc-500 sm:size-48 sm:text-7xl">{label.slice(0, 2)}</span></div>
   return (
     <>
-      <button type="button" aria-label={`Enlarge ${label}`} onClick={() => large.current?.showModal()} className={`${frame} cursor-zoom-in`}>
+      <button type="button" aria-label={`${film ? 'Play' : 'Enlarge'} ${label}`} onClick={() => { large.current?.showModal(); setPlaying(film) }} className={`group ${frame} ${film ? 'cursor-pointer' : 'cursor-zoom-in'}`}>
         <span className={`absolute transition duration-300 starting:scale-95 starting:opacity-0 motion-reduce:transition-none ${tiny ? 'size-40' : 'inset-x-3 inset-y-4 sm:inset-6'}`}>
           <Image
-            src={src} alt={label} fill unoptimized sizes="400px"
-            onError={() => setBroken(true)}
+            key={src} src={src} alt={label} fill unoptimized sizes="400px"
+            onError={() => (film ? setBroken : setFilm)(true)}
             onLoad={(e) => setTiny(e.currentTarget.naturalWidth < 128)}
             className={`object-contain drop-shadow-2xl ${tiny ? '[image-rendering:pixelated]' : ''}`}
           />
         </span>
+        {film && (
+          <span aria-hidden className="absolute flex size-14 items-center justify-center rounded-full bg-zinc-950/80 text-zinc-50 transition-transform group-hover:scale-105">
+            <svg viewBox="0 0 24 24" className="ml-1 size-6" fill="currentColor"><path d="M7 4.5v15l12-7.5z" /></svg>
+          </span>
+        )}
       </button>
-      <dialog ref={large} aria-label={label} onClick={() => large.current?.close()} className="m-auto h-[92dvh] w-[92vw] cursor-zoom-out bg-transparent outline-none backdrop:bg-black/85">
-        <Image src={src} alt={label} fill unoptimized sizes="92vw" loading="lazy" className="object-contain" />
+      <dialog ref={large} aria-label={label} onClick={() => large.current?.close()} onClose={() => setPlaying(false)} className="m-auto h-[92dvh] w-[92vw] cursor-zoom-out bg-transparent outline-none backdrop:bg-black/85">
+        {film ? playing && <video src={whole} poster={src} controls autoPlay loop playsInline onClick={(e) => e.stopPropagation()} className="size-full object-contain" />
+          : <Image src={src} alt={label} fill unoptimized sizes="92vw" loading="lazy" className="object-contain" />}
       </dialog>
     </>
   )

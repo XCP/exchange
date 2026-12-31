@@ -16,6 +16,8 @@ import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAssetPoolVenue } from '@/lib/hooks/useAssetPoolVenue'
 import { useFeeRate, useLatestBlock } from '@/lib/hooks/useNetworkInfo'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
+import { lotsLeft } from '@/lib/dispenser-route'
+import { openingAmount } from '@/lib/opening-amount'
 import { poolOffers } from '@/lib/pool-offers'
 import type { TradePlan } from '@/lib/trade-plan'
 import type { Dispenser } from '@/types/trading'
@@ -31,9 +33,10 @@ const BTC: Leg = { name: 'BTC', label: 'BTC' }
 /** Smallest payment the network will carry, which a cheap token's single unit can fall short of. */
 const DUST_SATS = 546
 
-/** The least worth buying from a dispenser: one lot, or as many as make a payment. */
-function smallestBuy(d: Dispenser): string {
-  const lots = BigNumber.max(1, new BigNumber(DUST_SATS).dividedBy(d.satoshirate).integerValue(BigNumber.ROUND_CEIL))
+/** What to open a dispenser on: this many, or as many as make a payment, in whole lots and no more than it holds. */
+function opensOn(d: Dispenser, amount: string): string {
+  const least = BigNumber.max(1, new BigNumber(DUST_SATS).dividedBy(d.satoshirate).integerValue(BigNumber.ROUND_CEIL))
+  const lots = BigNumber.max(least, BigNumber.min(new BigNumber(amount).dividedBy(d.give_quantity_normalized).integerValue(BigNumber.ROUND_CEIL), lotsLeft(d)))
   return lots.times(d.give_quantity_normalized).toFixed()
 }
 
@@ -90,8 +93,10 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
   const xcpPool = venues.find((p) => p.counter_asset === 'XCP')
   /** The least anyone wants for one in XCP, from an order or the pool, and whether it beats every dispenser. */
   const inXcp = Math.min(...asks, xcpPool && xcpPool.asset_reserve > 0 ? xcpPool.counter_reserve / xcpPool.asset_reserve : Infinity)
+  const inBtc = Math.min(...inStock.map((d) => Number(d.price_normalized)))
+  const opening = openingAmount(Math.min(usdPer.XCP != null ? inXcp * usdPer.XCP : Infinity, usdPer.BTC != null ? inBtc * usdPer.BTC : Infinity))
   const xcpWins = inXcp < Infinity && (inStock.length === 0 || usdPer.XCP == null || usdPer.BTC == null
-    || inXcp * usdPer.XCP <= Math.min(...inStock.map((d) => Number(d.price_normalized))) * usdPer.BTC)
+    || inXcp * usdPer.XCP <= inBtc * usdPer.BTC)
   /** Wherever it is cheapest to buy. Selling is for XCP, now if there is a pool to sell to. */
   const usual = (): { money: Leg; limit: boolean } | null => {
     if (plain) return { money: BTC, limit: side === 'sell' }
@@ -223,7 +228,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           onSelect={(leg, name, longname) => ((leg === 'give') === (side === 'buy') ? pickMoney : pickToken)(name, longname)}
           onFlip={() => change({ side: side === 'buy' ? 'sell' : 'buy' })}
           onNamePrice={() => go('limit')}
-          seedAmount="1"
+          seedAmount={opening}
           slippage={settings.slippage}
           slippageAuto={settings.slippageAuto}
           onAutoSlippage={settings.setAutoSlippage}
@@ -243,7 +248,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           dispensersLoading={isLoading}
           pinnedAddress={pinned ? seller : null}
           pickGone={!!seller && !pinned && !isLoading}
-          seedAmount={side === 'sell' ? '1' : pinned ? smallestBuy(pinned) : offered[0] && smallestBuy(offered[0])}
+          seedAmount={side === 'sell' ? opening : pinned ? opensOn(pinned, opening) : offered[0] && opensOn(offered[0], opening)}
           mode={side}
           feeRate={settings.feeRate}
           lotOnly={units.length === 0 && inStock.length > 0}
@@ -265,7 +270,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
           expiration={settings.expiration}
           poolPrice={poolPrice}
           seedPrice={picked?.price}
-          seedAmount={picked?.amount ?? '1'}
+          seedAmount={picked?.amount || opening}
         />
       )}
       <AssetSelect open={choosingMoney} onOpenChange={setChoosingMoney} onSelect={pickMoney} source="money" />

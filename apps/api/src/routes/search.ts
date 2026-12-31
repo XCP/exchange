@@ -60,7 +60,8 @@ export async function handleSearch(
    * Someone hunting a specific numeric asset types digits, and this lets
    * that through.
    */
-  const numericQuery = /^a?\d/i.test(q);
+  // A subasset is numeric underneath, so a name with a dot in it is let through too.
+  const numericQuery = /^a?\d/i.test(q) || q.includes(".");
   const noNumeric = (col: string) =>
     numericQuery ? "" : `AND ${col} NOT GLOB 'A[0-9]*' `;
 

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { assetExists, fetchAssetFacts, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetchPool } from '@/lib/api/server'
 import { buildPoolMetadata } from '@/lib/metadata'
@@ -7,9 +7,11 @@ import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
 import { AssetFacts } from '@/components/asset-facts'
 import { AssetHome } from '@/components/home/asset-home'
+import { properName } from '@/lib/proper-name'
 
 interface Props {
   params: Promise<{ asset: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 // Metadata and the page use the same pool snapshot. Production service-binding
@@ -58,7 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   })
 }
 
-export default async function Page({ params }: Props) {
+export default async function Page({ params, searchParams }: Props) {
   const { asset } = await params
   /**
    * A name nobody has ever issued is not a page. It used to render the full
@@ -79,5 +81,11 @@ export default async function Page({ params }: Props) {
   const key = name.includes('.') ? name : upper
   const [exists, facts] = await Promise.all([assetExists(asset), fetchAssetFacts(key)])
   if (exists === 'no') notFound()
+  // Typed in other capitals, it goes to the address with its real name, which is what the forms look things up by.
+  const real = properName(name, facts.info)
+  if (real !== name) {
+    const query = new URLSearchParams(Object.entries(await searchParams).flatMap(([k, v]) => [v ?? []].flat().map((one) => [k, one])))
+    redirect(`/${encodeURIComponent(real)}${query.size ? `?${query}` : ''}`)
+  }
   return <AssetFacts asset={key} {...facts}><AssetHome asset={name} /></AssetFacts>
 }

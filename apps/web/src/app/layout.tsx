@@ -6,7 +6,7 @@ import { SatsProvider } from "@/lib/sats-context";
 import { DisplayPreferencesProvider } from "@/lib/display-preferences";
 import { TopBar } from "@/components/top-bar";
 import { Footer } from "@/components/footer";
-import { SitePresenceBadge } from "@/components/site-presence";
+import { StatusBar } from '@/components/status-bar'
 import { FathomAnalytics } from "./fathom";
 import "./globals.css";
 
@@ -64,7 +64,7 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://api.xcp.fun" />
       </head>
       <body
-        className="antialiased bg-zinc-950 text-zinc-100"
+        className="bg-zinc-950 pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-zinc-100 antialiased"
       >
         <FathomAnalytics />
         <SWRProvider>
@@ -74,11 +74,7 @@ export default function RootLayout({
               <TopBar />
               {children}
               <Footer />
-              {/* Outside the Footer on purpose: the footer is suppressed on the
-                  four trading surfaces, which is where someone is most likely to
-                  care whether anyone else is around. Fixed rather than in flow so
-                  it never reserves space or shifts the page when it connects. */}
-              <SitePresenceBadge />
+              <StatusBar />
             </WalletProvider>
           </DisplayPreferencesProvider>
           </SatsProvider>

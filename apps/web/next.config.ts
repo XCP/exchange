@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // Its badge sits on the bottom bar. Errors still show without it.
+  devIndicators: false,
   async headers() {
     return [
       { source: "/.well-known/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
@@ -36,11 +38,11 @@ const nextConfig: NextConfig = {
       // that case. Config redirects run before the filesystem, so this beats
       // the /pool/[lp_asset] forwarder below.
       { source: '/pool/create', destination: '/liquidity/deposit', permanent: true },
-      { source: '/explore', destination: '/explore/markets', permanent: false },
+      { source: '/explore', destination: '/explore/orders', permanent: false },
       // Pages few people opened, now part of the ones they do. Temporary, so a
       // browser does not hold on to them if one is brought back.
-      { source: '/explore/assets', destination: '/explore/markets', permanent: false },
-      { source: '/stats', destination: '/explore/markets', permanent: false },
+      { source: '/explore/assets', destination: '/', permanent: false },
+      { source: '/stats', destination: '/', permanent: false },
       { source: '/deals', destination: '/explore/dispensers', permanent: false },
       { source: '/mempool', destination: '/#mempool', permanent: false },
       { source: '/positions', destination: '/portfolio?tab=pools', permanent: false },

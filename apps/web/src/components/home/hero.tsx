@@ -25,18 +25,19 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
   const form = useRef<HTMLDivElement>(null)
   const own = asset != null
   const version = trade?.version ?? 0
+  const acting = trade?.acting ?? false
   const pick = trade?.pick
   useViewerAddress(!own)
 
   useEffect(() => {
     if (!version) return
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    // On an asset's page the picture has been seen; bring the form up only if it is out of sight.
-    const [target, block] = own ? [form.current, 'nearest' as const] : [box.current, 'start' as const]
+    // To act on something, or where the picture has been seen, bring the form up, and only if it is out of sight.
+    const [target, block] = own || acting ? [form.current, 'nearest' as const] : [box.current, 'start' as const]
     target?.scrollIntoView({ block, behavior: calm ? 'auto' : 'smooth' })
     // Stepping along the list keeps its place on the button.
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
-  }, [version, own])
+  }, [version, own, acting])
 
   return (
     <section
@@ -46,7 +47,7 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
       className="mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:min-h-[37.75rem] lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]"
     >
       {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : trade?.viewed ? <Viewer {...trade.viewed} pick={pick ?? null} /> : <Welcome />}
-      <div ref={form} className="scroll-mt-28 self-start p-3 pt-0 sm:scroll-mt-24 sm:p-5 lg:pl-0">
+      <div ref={form} className="scroll-mb-10 scroll-mt-28 self-start p-3 pt-0 sm:scroll-mt-24 sm:p-5 lg:pl-0">
         <HomeTrade asset={asset} />
       </div>
     </section>

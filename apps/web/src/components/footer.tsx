@@ -1,8 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { useBtcPrice, useFeeRate, useXcpPrice } from '@/lib/hooks/useNetworkInfo'
-import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useSatsMode } from '@/lib/sats-context'
 
 const LINKS = [
@@ -16,27 +14,18 @@ const LINKS = [
   { label: 'Docs', href: 'https://counterparty.io' },
 ]
 
-/** Everything that is not one of the header's five, and the network's three numbers. */
+/** Everything that is not one of the header's own. */
 export function Footer() {
-  const { fiat, displayText } = useDisplayPreferences()
-  const btc = useBtcPrice()
-  const { xcpUsd } = useXcpPrice()
-  const fee = useFeeRate()
   const { satsMode, toggleSatsMode } = useSatsMode()
 
   return (
-    <footer className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-6 gap-y-1 px-4 pb-16 pt-6 text-sm text-zinc-500 sm:px-6">
+    <footer className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-6 gap-y-1 px-4 pb-6 pt-6 text-sm text-zinc-500 sm:px-6">
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} className="flex h-10 items-center transition-colors hover:text-zinc-200">{l.label}</Link>
       ))}
-      <div className="flex flex-wrap items-center gap-x-6 tabular-nums lg:ml-auto">
-        <span>XCP {xcpUsd == null ? '–' : fiat(xcpUsd)}</span>
-        <span>BTC {btc == null ? '–' : fiat(btc)}</span>
-        <span>Fee {fee == null ? '–' : `${displayText(String(fee))} sat/vB`}</span>
-        <button type="button" onClick={toggleSatsMode} className="h-10 transition-colors hover:text-zinc-200">
-          Show {satsMode ? 'BTC' : 'sats'}
-        </button>
-      </div>
+      <button type="button" onClick={toggleSatsMode} className="h-10 transition-colors hover:text-zinc-200 lg:ml-auto">
+        Show {satsMode ? 'BTC' : 'sats'}
+      </button>
     </footer>
   )
 }

@@ -9,10 +9,8 @@ import { useWallet } from '@/lib/wallet/wallet-context'
  * the first page and on every asset's own, so it needs no entry here.
  */
 const NAV = [
-  { label: 'Buy XCP', href: '/XCP', match: ['/XCP'] },
   { label: 'Orders', href: '/explore/orders', match: ['/explore/orders'] },
   { label: 'Dispensers', href: '/explore/dispensers', match: ['/explore/dispensers'] },
-  { label: 'Markets', href: '/explore/markets', match: ['/explore/markets'] },
   { label: 'Pools', href: '/explore/pools', match: ['/explore/pools', '/pool', '/liquidity'] },
 ] as const
 

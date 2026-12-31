@@ -387,14 +387,14 @@ export function DispenseWidget({
 
           <PanelSection bare className="space-y-2">
             {!validFeeRate(feeRate) && <FormNotice tone="error">Check settings</FormNotice>}
-            {(shortOfStock || (shortOfBalance && btcKnown && n > 0) || rounded) && (
+            {(shortOfStock || (shortOfBalance && btcKnown && n > 0) || (rounded && selected)) && (
               <FormNotice tone="warn" action={n > 0 && { label: `Buy ${formatAmount(tokens)}`, onClick: () => setTokensInput(perLot.times(n).toFixed()) }}>{shortOfBalance ? 'Not enough BTC' : shortOfStock ? 'One dispenser per payment' : `Lots of ${formatAmount(selected?.give_quantity_normalized)}`}</FormNotice>
             )}
             {cheapest && pinnedIndex < 0 && over >= 10 && !shortOfBalance && !shortOfStock && (
               <FormNotice tone="warn" action={{ label: `Buy ${formatAmount(capacityTokens(cheapest).toFixed())}`, onClick: () => setTokensInput(capacityTokens(cheapest).toFixed()) }}>{over >= 100 ? `${formatAmount(Math.round(over / 10 + 10) / 10)}x the cheapest price` : `${over.toFixed(0)}% above the cheapest`}</FormNotice>
             )}
             {spending && !forSpend && dispensers.length > 0 && (
-              <FormNotice tone="info">Below the smallest lot</FormNotice>
+              <FormNotice tone="info">Min {fromBase(String(Math.min(...dispensers.map((d) => Number(d.satoshirate)))), true)} BTC</FormNotice>
             )}
             {/* Keyed on the LIST, not on the routed pick. Nothing is routed
                 until an amount is typed, and "no open dispensers" beside a
@@ -528,8 +528,8 @@ function CreateDispenser({
   const btcPrice = useBtcPrice()
   const [price, setPrice] = useState('')
   /** Null until it is touched, when things that come whole start at one. */
-  const [draftEscrow, setEscrow] = useState<string | null>(seedAmount ?? null)
-  const escrow = draftEscrow ?? (divisible === false ? '1' : '')
+  const [draftEscrow, setEscrow] = useState<string | null>(null)
+  const escrow = draftEscrow ?? seedAmount ?? (divisible === false ? '1' : '')
   /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
   const single = divisible === false && escrow.trim() === '1'
   const [selectorOpen, setSelectorOpen] = useState(false)

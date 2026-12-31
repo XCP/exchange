@@ -6,6 +6,9 @@ export interface Offered {
   unused: bigint
 }
 
+/** No amount on the network is bigger, so needing more than this means there is not enough. */
+const MOST = 9_223_372_036_854_775_807n
+
 /** Close enough to the amount asked for: a hundredth of a percent over. */
 const CLOSE = 10_000n
 
@@ -35,7 +38,7 @@ export async function giveFor(want: bigint, guess: bigint, quote: (give: bigint)
     let next: bigint = output > 0n && used > 0n ? (used * want + output - 1n) / output : give * 100n
     if (next <= short) next = enough === null ? short + short / 1000n + 1n : (short + enough) / 2n
     if (enough !== null && next >= enough) next = (short + enough) / 2n
-    if (next === give || next <= short) break
+    if (next === give || next <= short || next > MOST) break
     give = next
   }
   return enough

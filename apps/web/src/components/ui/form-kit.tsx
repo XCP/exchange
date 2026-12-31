@@ -28,6 +28,9 @@ export function PanelSection({ children, className = '', bare }: { children: Rea
   return <div className={`${bare ? 'pt-1.5' : 'rounded-2xl bg-zinc-800/50 px-5 py-4'} ${className}`}>{children}</div>
 }
 
+/** Digits and a dot with nothing after it. */
+const HALF_TYPED = /^\d*\.$/
+
 /**
  * A labelled amount: the label row, the numeral, and the asset on the
  * right. `value` being a node rather than a string lets the read-only
@@ -44,7 +47,7 @@ export function AmountField({
   sub,
   placeholder = '0',
   dim,
-  error,
+  error: problem,
   shown,
 }: {
   label: string
@@ -72,6 +75,8 @@ export function AmountField({
 }) {
   const id = useId()
   const [focused, setFocused] = useState(false)
+  // On the way to a decimal, not a mistake yet.
+  const error = focused && HALF_TYPED.test(value) ? null : problem
   const text = !focused && shown && value ? shown : value
   // An eight-decimal amount is wider than a phone at full size, and a cut-off price is worse than a smaller one.
   const long = (text || placeholder || '').length
@@ -322,7 +327,7 @@ export function PriceLine({ children, aside, details }: { children: ReactNode; a
  * takes no more room than one you take. Trading a single one it would only say
  * the amount again, so then it holds the shortcuts alone, at the same height.
  */
-export function PriceRow({ value, onChange, unit, placeholder = '0', error, single, chips, hint }: {
+export function PriceRow({ value, onChange, unit, placeholder = '0', error: problem, single, chips, hint }: {
   value: string
   onChange: (v: string) => void
   /** What it is priced in. */
@@ -336,6 +341,7 @@ export function PriceRow({ value, onChange, unit, placeholder = '0', error, sing
   hint?: ReactNode
 }) {
   const id = useId()
+  const error = HALF_TYPED.test(value) ? null : problem
   return (
     <div>
       <div className={`flex h-12 items-center gap-2 rounded-2xl pl-5 pr-3 ${single && !hint && !chips ? '' : 'bg-zinc-800/50'} ${error ? 'ring-1 ring-inset ring-amber-400/60' : ''}`}>

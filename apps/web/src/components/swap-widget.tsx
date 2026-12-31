@@ -162,9 +162,10 @@ export function SwapWidget({
   const { xcpUsd } = useXcpPrice()
   const btcUsdPrice = useBtcPrice()
   const medianFeeRate = useFeeRate()
-  const [typed, setTyped] = useState(side === 'sell' ? seedAmount : '')
+  /** Null until it is touched: what to open on can wait for a price. */
+  const [draft, setDraft] = useState<{ typed: string; want: string | null } | null>(null)
   /** What was asked for, when the amount was typed on the other side. Null while the amount to give is the one typed. */
-  const [want, setWant] = useState<string | null>(side === 'buy' && seedAmount ? seedAmount : null)
+  const { typed, want } = draft ?? (side === 'buy' && seedAmount ? { typed: '', want: seedAmount } : { typed: seedAmount, want: null })
   const [priceMoved, setPriceMoved] = useState(false)
   const [selectorLeg, setSelectorLeg] = useState<'give' | 'get' | null>(null)
   /** Which way round the rate line reads: one of what is being traded, until it is tapped. Purely a display preference. */
@@ -229,7 +230,7 @@ export function SwapWidget({
   const tooMuch = !solving && wantBase !== null && solved === null
   const amount = want === null ? typed : !solving && solved ? fromBase(solved, giveDivisible) : ''
   /** Types an amount to give, which takes over from any amount wanted. */
-  const setAmount = (v: string) => { setTyped(v); setWant(null); setPriceMoved(false) }
+  const setAmount = (v: string) => { setDraft({ typed: v, want: null }); setPriceMoved(false) }
   const amountNum = num(amount)
   // Each leg converts with its own flag — a div/indiv pair uses both scales.
   const giveResult = toBase(amount, giveDivisible)
@@ -583,7 +584,7 @@ export function SwapWidget({
             label="You get"
             value={want ?? (outRaw > 0 ? trimZeros(fromBase(outRaw, getDivisible)) : '')}
             shown={want === null && out >= 1 ? formatAmount(out) : undefined}
-            onChange={(v) => { setWant(sanitizeAmountInput(v)); setPriceMoved(false) }}
+            onChange={(v) => { setDraft({ typed, want: sanitizeAmountInput(v) }); setPriceMoved(false) }}
             dim={want === null && staleQuote && out > 0}
             error={wantError ? rawErrorMessage(wantError, getAsset) : null}
             chip={getChip}

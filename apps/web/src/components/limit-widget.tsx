@@ -74,7 +74,7 @@ export function LimitWidget({
   /** Null until it is touched, and until then the price goes where the amount needs it to. */
   const [typedPrice, setPrice] = useState<string | null>(null)
   /** Null until it is touched, when things that come whole start at one. */
-  const [draftAmount, setTypedAmount] = useState<string | null>(() => seedAmount == null && seedPrice == null ? null : sanitizeAmountInput(seedAmount ?? ''))
+  const [draftAmount, setTypedAmount] = useState<string | null>(null)
   /** The other side of the trade, when that is the one that was typed. Null while the amount is. */
   const [typedTotal, setTypedTotal] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
@@ -105,7 +105,7 @@ export function LimitWidget({
   const quoteDivisible: boolean | undefined =
     quoteAsset === 'XCP' ? true : quoteInfo?.divisible
 
-  const typedAmount = draftAmount ?? (baseDivisible === false ? '1' : '')
+  const typedAmount = draftAmount ?? (seedAmount != null || seedPrice != null ? sanitizeAmountInput(seedAmount ?? '') : baseDivisible === false ? '1' : '')
   /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
   const single = baseDivisible === false && typedTotal === null && typedAmount.trim() === '1'
 
@@ -132,6 +132,8 @@ export function LimitWidget({
   const seeded = sanitizeAmountInput(seedPrice ?? '')
   const openPrice = (() => {
     const taking = nearest && nearest === pooled ? pooled : priceToTake(book, side, isPositive(typedTotal) ? { total: big(typedTotal) } : { amount: isPositive(typedAmount) ? big(typedAmount) : 1 })
+    // Paying less than one costs is an offer for one, not for none.
+    if (side === 'buy' && baseDivisible === false && isPositive(typedTotal) && taking?.gt(big(typedTotal))) return big(typedTotal).toFixed()
     if (!isPositive(seeded)) return seeded || (taking?.toFixed() ?? '')
     // A row that was picked keeps its price, unless the amount has grown past what that reaches.
     return taking ? further(big(seeded), taking).toFixed() : seeded

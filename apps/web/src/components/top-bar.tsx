@@ -6,7 +6,7 @@ import { TopNav } from '@/components/top-nav'
 import { SearchPalette } from '@/components/search-palette'
 import { WalletButton } from '@/components/wallet-button'
 
-/** Where you are, where you can go, find something, connect. Prices and fees live in the footer. */
+/** Where you are, where you can go, find something, connect. Prices and fees live in the bar along the bottom. */
 export function TopBar() {
   return (
     <header className="sticky top-0 z-50 bg-zinc-950/90 backdrop-blur-md">

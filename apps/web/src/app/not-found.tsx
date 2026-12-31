@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 }
 
-const PLACES = [['Home', '/'], ['Orders', '/explore/orders'], ['Dispensers', '/explore/dispensers'], ['Markets', '/explore/markets'], ['Pools', '/explore/pools']] as const
+const PLACES = [['Home', '/'], ['Orders', '/explore/orders'], ['Dispensers', '/explore/dispensers'], ['Pools', '/explore/pools']] as const
 
 /** Reached mostly by a mistyped asset name, so it leads with a search rather than an apology. */
 export default function NotFound() {
