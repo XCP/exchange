@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { tradeHref } from '@/lib/trade-link'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AssetChip, MiniChip } from '@/components/ui/form-kit'
 import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
@@ -785,7 +786,7 @@ function CreateDispenser({
               <FormNotice tone="warn">
                 Below Bitcoin&apos;s dust limit, so buyers can&apos;t take one at a time — the
                 smallest purchase will be {minPurchase} {assetLabel}. Raise the price, or sell on
-                the <Link href={`/limit/${encodeURIComponent(assetLabel)}`} className="underline">order book</Link> instead.
+                the <Link href={tradeHref(assetLabel, { side: 'sell', way: 'limit' })} className="underline">order book</Link> instead.
               </FormNotice>
             )}
             {escrowBelowOneLot && !overBalance && (

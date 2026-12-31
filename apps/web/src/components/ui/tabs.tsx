@@ -72,7 +72,7 @@ export function SegmentedTrigger({
       title={title}
       className={
         variant === 'pill'
-          ? `${grow ? 'flex-1 ' : ''}rounded-full px-4 py-1.5 text-sm font-medium capitalize text-zinc-500 transition-colors hover:text-zinc-300 data-[state=active]:bg-zinc-800 data-[state=active]:text-zinc-100 disabled:cursor-not-allowed disabled:text-zinc-700 disabled:hover:text-zinc-700`
+          ? `${grow ? 'flex-1 ' : ''}h-9 rounded-full px-4 font-medium capitalize text-zinc-400 transition-colors hover:text-zinc-100 data-[state=active]:bg-zinc-800 data-[state=active]:text-zinc-100 disabled:cursor-not-allowed disabled:text-zinc-700 disabled:hover:text-zinc-700`
           : `${grow ? 'flex-1 ' : ''}border-b-2 border-transparent py-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 transition-colors hover:text-zinc-300 data-[state=active]:border-green-500 data-[state=active]:text-zinc-100`
       }
     >

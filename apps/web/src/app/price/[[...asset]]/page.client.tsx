@@ -1,25 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import {
-  AreaSeries,
-  ColorType,
-  createChart,
-  createSeriesMarkers,
-  type IChartApi,
-  type ISeriesApi,
-  type ISeriesMarkersPluginApi,
-  type MouseEventParams,
-  type SeriesMarker,
   type Time,
 } from 'lightweight-charts'
-import { Tabs, SegmentedList, SegmentedTrigger } from '@/components/ui/tabs'
+import { Choices, MAIN_BUTTON, PageShell } from '@/components/browse/page-shell'
+import { Change, PANEL } from '@/components/home/live-table'
 import { usePriceHistory, bitcoinSupply } from '@/lib/hooks/usePriceHistory'
 import { useBlockHeight } from '@/lib/hooks/useNetworkInfo'
-import { formatBig, formatPct, pctColor } from '@/utils/format-analytics'
-import { XCP_IMG_BASE } from '@/utils/constants'
+import { formatBig } from '@/utils/format-analytics'
 import { replacePairPath } from '@/lib/trade-routes'
 import { PRICE_EVENTS, type PriceEvent } from '@/lib/price-events'
 import { PriceChart, MARKER_COLOR, type Coin } from '@/components/price-chart'
@@ -87,13 +77,13 @@ interface Venue {
 const ACTIONS: Record<'BTC' | 'XCP', Venue[]> = {
   BTC: [
     { label: 'ChangeNow', href: 'https://changenow.io', hint: 'Card or crypto, no account', external: true },
-    { label: 'SimpleSwap', href: 'https://simpleswap.io', hint: 'Crypto swap, no signup', external: true },
-    { label: 'SideShift', href: 'https://sideshift.ai', hint: 'Crypto swap, no signup', external: true },
+    { label: 'SimpleSwap', href: 'https://simpleswap.io', hint: 'Swap other coins, no account', external: true },
+    { label: 'SideShift', href: 'https://sideshift.ai', hint: 'Swap other coins, no account', external: true },
   ],
   XCP: [
-    { label: 'Dispensers', href: '/buy/XCP', hint: 'On-chain here, paid in BTC' },
-    { label: 'Dex-Trade', href: 'https://dex-trade.com/spot/trading/XCPBTC', hint: 'Centralized, XCP/BTC', external: true },
-    { label: 'Zaif.jp', href: 'https://zaif.jp/token_chart/xcp_jpy', hint: 'Japanese exchange, JPY', external: true },
+    { label: 'Dispensers', href: '/XCP', hint: 'Here, straight from other people' },
+    { label: 'Dex-Trade', href: 'https://dex-trade.com/spot/trading/XCPBTC', hint: 'An exchange, paid in bitcoin', external: true },
+    { label: 'Zaif.jp', href: 'https://zaif.jp/token_chart/xcp_jpy', hint: 'A Japanese exchange, paid in yen', external: true },
   ],
 }
 
@@ -216,189 +206,72 @@ export default function PriceClient({ initial }: { initial: Coin }) {
     replacePairPath(next === 'RATIO' ? '/price' : `/price/${next}`)
   }
 
+  const [supplyLabel, supplyText] = coin === 'RATIO'
+    ? ['One BTC buys', xcpPerBtc != null ? `${formatBig(xcpPerBtc)} XCP` : '–']
+    : ['Supply', supply != null ? `${formatBig(supply)} ${coin}` : '–']
+
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-24 pt-8">
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <Tabs value={coin} onValueChange={(v) => select(v as Coin)}>
-          <SegmentedList className="w-64">
-            <SegmentedTrigger value="BTC">BTC</SegmentedTrigger>
-            <SegmentedTrigger value="XCP">XCP</SegmentedTrigger>
-            <SegmentedTrigger value="RATIO">Ratio</SegmentedTrigger>
-          </SegmentedList>
-        </Tabs>
-        <div className="flex items-center gap-1">
-          {WINDOWS.map((w) => (
-            <button
-              key={w.label}
-              type="button"
-              onClick={() => setWindow(w.label)}
-              className={`rounded-sm px-2 py-1 text-[11px] transition-colors ${
-                window_ === w.label
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {w.label}
-            </button>
-          ))}
+    <PageShell
+      title={coin === 'RATIO' ? 'XCP in bitcoin' : `${coin} price`}
+      lead={coin === 'RATIO' ? 'How many satoshis one XCP has cost, day by day.' : `What one ${coin} has cost in dollars, day by day.`}
+      action={coin !== 'BTC' && <Link href="/XCP" className={MAIN_BUTTON}>Buy XCP</Link>}
+    >
+      <section aria-label="Price" className={PANEL}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Choices label="Price of" options={COINS} value={coin} onChange={select} />
+          <Choices label="Time shown" options={WINDOWS.map((w) => [w.label, w.label] as const)} value={window_} onChange={setWindow} />
         </div>
-      </div>
-
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          {coin === 'RATIO' ? (
-            <span className="flex items-center -space-x-2">
-              <Image src={`${XCP_IMG_BASE}/icon/XCP`} alt="" width={28} height={28} className="rounded-full ring-2 ring-zinc-900" unoptimized />
-              <Image src={`${XCP_IMG_BASE}/icon/BTC`} alt="" width={28} height={28} className="rounded-full ring-2 ring-zinc-900" unoptimized />
-            </span>
-          ) : (
-            <Image src={`${XCP_IMG_BASE}/icon/${coin}`} alt="" width={28} height={28} className="rounded-full" unoptimized />
-          )}
-          <span className="font-mono text-3xl tabular-nums text-zinc-100">
-            {price != null ? show(price, coin) : '—'}
-          </span>
-          {change != null && (
-            <span className={`font-mono text-sm ${pctColor(change)}`}>
-              {formatPct(change)} <span className="text-zinc-600">{spec.label}</span>
-            </span>
-          )}
-          </div>
-          {chartEvents.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setAnnotations((v) => !v)}
-              aria-pressed={annotations}
-              className={`hidden shrink-0 rounded-sm border px-2 py-1 text-[11px] transition-colors md:inline-flex ${
-                annotations
-                  ? 'border-green-500/40 bg-green-500/10 text-green-400'
-                  : 'border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              {/* A sample of the thing being switched on, so the control
-                  shows its own effect rather than naming it. */}
-              <span
-                aria-hidden
-                className="mr-1.5 inline-flex size-1.5 shrink-0 self-center rounded-full transition-colors"
-                style={{ backgroundColor: annotations ? MARKER_COLOR : '#a1a1aa' }}
-              />
-              Annotations
-            </button>
-          )}
-        </div>
-        {change != null && first != null && price != null && (
-          <p className="mt-1 font-mono text-[11px] text-zinc-500">
-            {show(first, coin)} <span className="text-zinc-600">{series[0] && dayOf(rows, series.length)}</span>
-            {' → '}
-            {show(price, coin)} <span className="text-zinc-600">{rows.at(-1)?.day}</span>
+        <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 px-2">
+          <p className="flex flex-wrap items-baseline gap-x-3 tabular-nums">
+            <span className="text-4xl font-semibold tracking-[-0.03em] text-zinc-50">{price != null ? show(price, coin) : '–'}</span>
+            <span className="text-lg"><Change value={change} quiet /></span>
+            {first != null && series[0] && <span className="text-zinc-500">from {show(first, coin)} on {dayOf(rows, series.length)}</span>}
           </p>
-        )}
-
-        <div className="mt-4">
-          {/* Counterparty milestones belong to XCP, not to bitcoin — the
-              ratio counts because it is XCP measured in BTC. */}
-          <PriceChart data={series} coin={coin} events={annotations ? chartEvents : []} />
-          {isLoading && series.length === 0 && (
-            <p className="py-16 text-center text-xs text-zinc-500">Loading price history…</p>
+          {chartEvents.length > 0 && (
+            <button type="button" onClick={() => setAnnotations((v) => !v)} aria-pressed={annotations} className="hidden h-9 items-center gap-2 font-medium text-zinc-400 transition-colors hover:text-zinc-100 md:flex">
+              {/* A sample of the thing being switched on, so the control shows its own effect. */}
+              <span aria-hidden className="size-2 rounded-full transition-colors" style={{ backgroundColor: annotations ? MARKER_COLOR : '#a1a1aa' }} />
+              {annotations ? 'Hide milestones' : 'Show milestones'}
+            </button>
           )}
         </div>
-
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-zinc-800 pt-4 text-xs sm:grid-cols-3">
-          {coin === 'RATIO' ? (
-            <>
-              <Stat label="Market cap ratio">
-                {capRatio != null ? `${(capRatio * 100).toFixed(5)}% of BTC` : '—'}
-              </Stat>
-              <Stat label="1 BTC buys">
-                {xcpPerBtc != null ? `${formatBig(xcpPerBtc)} XCP` : '—'}
-              </Stat>
-            </>
-          ) : (
-            <>
-              <Stat label="Market cap">
-                {marketCap != null ? `$${formatBig(marketCap)}` : '—'}
-              </Stat>
-              <Stat label="Circulating supply">
-                {supply != null ? `${formatBig(supply)} ${coin}` : '—'}
-              </Stat>
-            </>
-          )}
-          {ath && (
-            <Stat label="All-time high">
-              {show(ath.value, coin)} <span className="text-zinc-600">{ath.day}</span>
-            </Stat>
-          )}
+        <div className="mt-4 min-h-80">
+          {isLoading && series.length === 0 ? <p className="px-2 py-16 text-zinc-500">Loading…</p> : <PriceChart data={series} coin={coin} events={annotations ? chartEvents : []} />}
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 px-2 sm:grid-cols-3">
+          <Stat label="Market cap">{coin === 'RATIO' ? (capRatio != null ? `${(capRatio * 100).toFixed(5)}% of bitcoin's` : '–') : marketCap != null ? `$${formatBig(marketCap)}` : '–'}</Stat>
+          <Stat label={supplyLabel}>{supplyText}</Stat>
+          {ath && <Stat label="Highest ever">{show(ath.value, coin)} <span className="font-normal text-zinc-500">{ath.day}</span></Stat>}
         </dl>
-      </div>
+      </section>
 
       {/* The ratio is about both coins, so it offers both ways in. */}
       {(coin === 'RATIO' ? (['BTC', 'XCP'] as const) : ([coin] as const)).map((c) => (
-      <section key={c}>
-      <h2 className="mt-6 text-sm uppercase tracking-wider text-zinc-400">Buy {c}</h2>
-      <div className="mt-2 grid gap-2 sm:grid-cols-3">
-        {ACTIONS[c].map((a) => {
-          const body = (
-            <>
-              <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-200">
-                {a.label}
-                {a.external && (
-                  <svg viewBox="0 0 24 24" aria-hidden className="size-3 text-zinc-600" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M7 17 17 7M9 7h8v8" />
-                  </svg>
-                )}
-              </span>
-              <span className="mt-0.5 block text-[11px] text-zinc-500">{a.hint}</span>
-            </>
-          )
-          const className =
-            'rounded-xl border border-zinc-800 bg-zinc-900/50 px-4 py-3 transition-colors hover:border-zinc-700'
-          return a.external ? (
-            <a key={a.href} href={a.href} target="_blank" rel="noopener noreferrer nofollow" className={className}>
-              {body}
-            </a>
-          ) : (
-            <Link key={a.href} href={a.href} className={className}>
-              {body}
-            </Link>
-          )
-        })}
-      </div>
-      </section>
+        <section key={c} className="mt-8">
+          <h2 className="px-2 text-xl font-semibold text-zinc-100">Where to buy {c}</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            {ACTIONS[c].map((a) => {
+              const body = <><span className="font-semibold text-zinc-100">{a.label}</span><span className="block text-zinc-400">{a.hint}</span></>
+              const className = 'rounded-3xl bg-zinc-900/60 p-5 transition-colors hover:bg-zinc-900'
+              return a.external
+                ? <a key={a.href} href={a.href} target="_blank" rel="noopener noreferrer nofollow" className={className}>{body}</a>
+                : <Link key={a.href} href={a.href} className={className}>{body}</Link>
+            })}
+          </div>
+        </section>
       ))}
 
-      {/*
-        Where every dot came from, revealed with the dots themselves.
-
-        A marked-up chart makes a claim about history, and a claim without a
-        provenance is just an assertion. Kept behind the same toggle because it
-        is the annotations' own footnote — showing it while the chart is bare
-        would be a citation list for nothing.
-      */}
+      {/* Where every milestone came from, shown along with them. */}
       {annotations && chartEvents.length > 0 && (
-        <section className="mt-6">
-          <h2 className="text-sm uppercase tracking-wider text-zinc-400">Sources</h2>
-          <dl className="mt-2 divide-y divide-zinc-800/60 rounded-xl border border-zinc-800 bg-zinc-900/50">
+        <section className="mt-8">
+          <h2 className="px-2 text-xl font-semibold text-zinc-100">Milestones</h2>
+          <dl className={`mt-3 ${PANEL}`}>
             {[...chartEvents].sort((a, b) => a.day.localeCompare(b.day)).map((e) => (
-              <div key={e.day} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2">
-                <dt className="w-24 shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
-                  {e.day}
-                </dt>
-                <dd className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-xs">
-                  <span className="text-zinc-200">{e.label}</span>
-                  {e.url ? (
-                    <a
-                      href={e.url}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      className="min-w-0 truncate text-[11px] text-zinc-400 transition-colors hover:text-zinc-100"
-                    >
-                      {e.note}
-                    </a>
-                  ) : (
-                    // No published source for this one — the note still says
-                    // how the date was established, it just cannot be clicked.
-                    <span className="min-w-0 truncate text-[11px] text-zinc-500">{e.note}</span>
-                  )}
+              <div key={e.day} className="flex flex-wrap items-baseline gap-x-4 px-2 py-2">
+                <dt className="w-28 shrink-0 tabular-nums text-zinc-500">{e.day}</dt>
+                <dd className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                  <span className="text-zinc-100">{e.label}</span>
+                  {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 truncate text-zinc-400 underline-offset-4 hover:text-zinc-100 hover:underline">{e.note}</a> : <span className="min-w-0 truncate text-zinc-500">{e.note}</span>}
                 </dd>
               </div>
             ))}
@@ -406,15 +279,14 @@ export default function PriceClient({ initial }: { initial: Coin }) {
         </section>
       )}
 
-      <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-        Completed days use the XCP.io daily price calendar; today&apos;s XCP endpoint uses the current
-        dispenser ask. Bitcoin supply is derived from the emission schedule at the current block
-        height and counts issued coins, including those provably lost. Third-party venues are listed
-        for convenience — no affiliation or endorsement.
+      <p className="mt-6 max-w-3xl text-pretty px-2 text-sm text-zinc-500">
+        Past days come from XCP.io&apos;s daily prices, and today&apos;s XCP price is the cheapest dispenser. Bitcoin supply counts every coin issued, lost ones included. The other places to buy are listed for convenience; we have no tie to them.
       </p>
-    </div>
+    </PageShell>
   )
 }
+
+const COINS = [['BTC', 'BTC'], ['XCP', 'XCP'], ['RATIO', 'XCP in BTC']] as const
 
 /** The plotted value for a row: dollars for a coin, satoshis for the ratio. */
 function valueOf(r: { xcp: number; btc: number }, coin: Coin): number {
@@ -442,7 +314,7 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div>
       <dt className="text-zinc-500">{label}</dt>
-      <dd className="mt-0.5 font-mono tabular-nums text-zinc-200">{children}</dd>
+      <dd className="text-lg font-semibold tabular-nums text-zinc-100">{children}</dd>
     </div>
   )
 }

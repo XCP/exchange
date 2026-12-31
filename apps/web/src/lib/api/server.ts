@@ -35,6 +35,8 @@ interface InternalApiEnv extends CloudflareEnv {
  * so callers must not rely on `next: { revalidate }` here — freshness is
  * governed by the upstream Worker's own edge `caches.default` TTL. */
 async function internalFetch(url: string, init: RequestInit): Promise<Response> {
+  // The binding exists while developing too, but nothing is listening behind it.
+  if (process.env.NODE_ENV === 'development') return fetch(url, init)
   try {
     const { env, cf } = await getCloudflareContext({ async: true })
     if (cf) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -20,7 +20,7 @@ import { useHistory } from '@/lib/hooks/useHistory'
 import { useRateThen, type RateThen } from '@/lib/hooks/useRateThen'
 import { useHistoryPage, useHistoryTotal } from '@/lib/hooks/useHistoryPage'
 import { useLatestOrders, type LatestOrder } from '@/lib/hooks/useLatestOrders'
-import { useDispensersLatest, useDispensesLatest, type LatestDispense } from '@/lib/hooks/useDispensersLatest'
+import { useDispensersLatest, useDispensesLatest, type LatestDispense, type LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import { useLatestBlock } from '@/lib/hooks/useNetworkInfo'
 import { useExpected } from '@/lib/hooks/useExpected'
 import { useNow } from '@/lib/hooks/useNow'
@@ -61,10 +61,10 @@ const FOOT = 'inline-flex h-11 items-center font-medium text-zinc-400 transition
 /** Where each feed carries on, in every currency. */
 const MORE: Record<Tab, { label: string; href: string }> = {
   Orders: { label: 'All orders', href: '/explore/orders' },
-  Matches: { label: 'All markets', href: '/explore/markets' },
+  Matches: { label: 'All matches', href: '/explore/orders?tab=matches' },
   Dispensers: { label: 'All dispensers', href: '/explore/dispensers' },
   Pool: { label: 'All pools', href: '/explore/pools' },
-  Mempool: { label: 'All activity', href: '/mempool' },
+  Mempool: { label: 'All orders', href: '/explore/orders' },
 }
 
 /** Rows asked for on the homepage beyond the first screenful. */
@@ -86,6 +86,14 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
   const count = asset ? mempoolRows(entries).filter((r) => r.asset === asset).length : entries.length
   const own: readonly Tab[] = asset === 'XCP' ? XCP_TABS : TABS
   const [picked, setTab] = useState<Tab | null>(null)
+  const asked = useHash()
+  const [heard, setHeard] = useState('')
+  // A link can ask for one of the lists by name, as in /#mempool.
+  if (asked !== heard) {
+    setHeard(asked)
+    const named = own.find((t) => `#${t.toLowerCase()}` === asked)
+    if (named) setTab(named)
+  }
   const start = useFirstTab(asset, own[0])
   // Settled once, so an order arriving later does not pull the list out from under someone reading it.
   if (picked == null && start) setTab(start)
@@ -105,7 +113,8 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
     <>
     <div className="min-w-0 space-y-4">
     {above}
-    <section id="activity" aria-label="Live activity" className={`min-w-0 scroll-mt-24 ${PANEL}`}>
+    <section id="activity" aria-label="Live activity" className={`relative min-w-0 scroll-mt-24 ${PANEL}`}>
+      <span id="mempool" className="absolute -top-24" />
       <TabRow
         label="Activity"
         value={tab}
@@ -136,6 +145,9 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
     </>
   )
 }
+
+const onHash = (heard: () => void) => { window.addEventListener('hashchange', heard); return () => window.removeEventListener('hashchange', heard) }
+const useHash = () => useSyncExternalStore(onHash, () => window.location.hash, () => '')
 
 /** An asset's page opens on whichever list has something to take; null while that is not known. */
 function useFirstTab(asset: string | undefined, usual: Tab): Tab | null {
@@ -168,10 +180,14 @@ function useWithPending(kind: MempoolEntry['kind'], settled: FeedRow[], limit = 
  */
 const inMainCurrency = (row: FeedRow) => row.paid == null || row.paid.asset === 'XCP' || row.paid.asset === 'BTC'
 
+/** Set on the pages that list everything there is, or everything of one address, which it then names. */
+const Whole = createContext<boolean | string>(false)
+
 /** On an asset's page, everything about it, whatever it is priced in. */
 function useWanted(): (row: FeedRow) => boolean {
   const only = useContext(Only)
-  return useMemo(() => (only ? (r: FeedRow) => r.asset === only : inMainCurrency), [only])
+  const whole = useContext(Whole)
+  return useMemo(() => (only ? (r: FeedRow) => r.asset === only : typeof whole === 'string' ? (r: FeedRow) => r.source === whole : whole ? () => true : inMainCurrency), [only, whole])
 }
 
 function useOrderRows() {
@@ -248,6 +264,12 @@ function Pool({ asset, venue }: { asset: string; venue: PoolVenue }) {
       <div className="mt-2"><Growing first={TAPE_ROWS - 2} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="Nothing has gone through this pool yet." /></div>
     </>
   )
+}
+
+/** Everything that has gone through one pool, for the page about it. */
+export function PoolTape({ asset, lpAsset, against }: { asset: string; lpAsset: string; against: string }) {
+  const { rows, isLoading } = usePoolRows(asset, { lp_asset: lpAsset, counter_asset: against })
+  return <Only value={asset}><Growing first={TAPE_ROWS} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="Nothing has gone through this pool yet." /></Only>
 }
 
 function useMatchRows() {
@@ -375,6 +397,48 @@ function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows
   )
 }
 
+/**
+ * A whole list of offers, a numbered page at a time. Unlike the histories this
+ * is open to everyone: it is what there is to trade.
+ */
+export function AllOffers<T>({ total, ...list }: Omit<Parameters<typeof Paged<T>>[0], 'total'> & { total: number | null }) {
+  return <Whole value><Paged<T> {...list} total={total ?? 0} /></Whole>
+}
+
+/** What one address has on offer. Its own, so there is nothing to take: a row leads to the asset. */
+export function OwnOffers({ kind, address }: { kind: 'order' | 'dispenser'; address: string }) {
+  const height = useLatestBlock()?.height ?? null
+  const path = `/${kind}s/latest?${new URLSearchParams({ status: 'open', source: address, include_hidden: '1' })}`
+  const total = useHistoryTotal(path)
+  const own = (rows: FeedRow[]) => rows.map((r) => ({ ...r, href: `/${encodeURIComponent(r.label)}`, trade: undefined }))
+  const list = { path, total: total ?? 0, kind, amount: 'Left' }
+  return (
+    <Whole value={address}>
+      {kind === 'order'
+        ? <Paged<LatestOrder> {...list} what="open orders" field="orders" toRows={(o) => own(openOrders(o, height))} empty="No open orders." />
+        : <Paged<LatestDispenser> {...list} what="dispensers" field="dispensers" worth="each" toRows={(d) => own(openDispensers(d))} empty="No open dispensers." />}
+    </Whole>
+  )
+}
+
+/** A whole history, for as long as someone keeps asking, and by the page for holders of the pass. */
+export function AllPast<T>({ path, field, toRows, ...list }: Omit<PastProps<T>, 'rows' | 'past' | 'total' | 'first'>) {
+  const past = useHistory<T>(`${path}${path.includes('?') ? '&' : '?'}count=0`, field)
+  const rows = useMemo(() => toRows(past.items), [toRows, past.items])
+  const total = useHistoryTotal(path)
+  return <Whole value><Past<T> {...list} path={path} field={field} toRows={toRows} rows={rows} past={past} total={total} first={PER_PAGE[0]} /></Whole>
+}
+
+/** The latest hundred trades between orders and pools, which is as far back as the node lists them together. */
+export function AllMatches() {
+  return <Extra value={MORE_ROWS}><Whole value><LatestMatches /></Whole></Extra>
+}
+
+function LatestMatches() {
+  const { rows, isLoading } = useMatchRows()
+  return <Growing first={PER_PAGE[0]} rows={useWithPending('match', rows, Infinity)} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No matches to show right now." />
+}
+
 function Paged<T>({ what, path, field, total, toRows, kind, ...feed }: Pick<PastProps<T>, 'what' | 'path' | 'field' | 'toRows' | 'kind'> & Omit<FeedProps, 'loading' | 'rows'> & { total: number }) {
   const [per, setPer] = useState<number>(PER_PAGE[0])
   const [page, setPage] = useState(1)
@@ -393,11 +457,11 @@ function Paged<T>({ what, path, field, total, toRows, kind, ...feed }: Pick<Past
         <Feed {...feed} rows={page === 1 && kind ? live : settled} loading={loading} />
       </div>
       {failed && !loading && <p className="px-2 py-3 text-amber-300">Could not load this page. <button type="button" onClick={retry} className="font-medium underline underline-offset-4">Try again</button></p>}
-      <Pager
+      {total > 0 && <Pager
         page={page} per={per} total={total} what={what} onPage={go}
         // Stay with the rows being read, whatever page they are on now.
         onPer={(next) => { setPage(Math.floor(((page - 1) * per) / next) + 1); setPer(next) }}
-      />
+      />}
     </div>
   )
 }
@@ -465,9 +529,9 @@ function Mempool() {
   )
 }
 
-interface TabSpec { id: string; label: string; icon?: string; count?: number; /** Set apart, at the far end of the row. */ end?: boolean }
+export interface TabSpec { id: string; label: string; icon?: string; count?: number; /** Set apart, at the far end of the row. */ end?: boolean }
 
-function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void }) {
+export function TabRow({ label, tabs, value, onChange }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void }) {
   return (
     <div role="tablist" aria-label={label} className="-mx-3 flex min-w-0 max-w-[calc(100%+1.5rem)] items-center gap-3 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:max-w-full sm:gap-6 sm:px-2">
       {tabs.map((t) => (
@@ -608,7 +672,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
   const wide = shared || rows.some(isWide)
   const unitWidth = wide ? 'w-22' : 'w-9'
   // Names need the room on a list of many assets; addresses, on one asset's own page, are all one short length.
-  const priceWidth = only ? (wide ? 'w-54' : 'w-48') : wide ? 'w-50' : 'w-38'
+  const priceWidth = only ? (wide ? 'w-54' : 'w-48') : wide ? 'w-54' : 'w-42'
   const amountWidth = only ? 'w-26' : 'w-22'
   const heading = title && <h3 className="text-base font-semibold text-zinc-200">{title}</h3>
   if (rows.length === 0) return loading ? <Skeleton /> : <>{heading ? <div className="px-2 pt-2">{heading}<p className="py-3 text-zinc-400">{empty}</p></div> : <Empty>{empty}</Empty>}</>
@@ -664,7 +728,7 @@ function Feed({ title, rows, loading, empty, amount = 'Amount', worth = 'total',
                   {pool ? 'Liquidity Pool' : only ? <span className={`font-normal ${void_ ? '' : 'text-zinc-300'}`}>{formatAddress(r.source)}</span> : r.label}
                 </Link>
                 <span className="block truncate text-sm text-zinc-400 lg:hidden">
-                  <span className={`font-medium ${void_ ? '' : TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)}${price ? ' at' : ''}`}{price ? <> {price}</> : r.bundle && `, bundle of ${r.bundle}`}
+                  <span className={`font-medium ${void_ ? '' : TONE[r.tone]}`}>{r.verb}</span>{only && r.amount != null && ` ${quantity(r.amount)}${price ? ' at' : ''}`}{price ? <span className="[&_[data-zeros]]:hidden"> {price}</span> : r.bundle && `, bundle of ${r.bundle}`}
                 </span>
               </div>
               <span className={`hidden ${priceWidth} shrink-0 justify-end gap-1.5 whitespace-nowrap lg:flex ${ink}`} title={each == null || !r.paid ? undefined : `${new BigNumber(each).decimalPlaces(12).toFormat()} ${r.paid.asset}`}>{shown && <><span><Digits>{shown.number}</Digits></span><span className={`truncate text-zinc-500 ${unitWidth}`}>{shown.unit}</span></>}{r.bundle && <span className="pr-10.5 text-sm text-zinc-500" title={`One payment bought ${r.bundle} different tokens, so none has a price of its own`}>Bundle of {r.bundle}</span>}</span>
@@ -706,7 +770,7 @@ function Status({ row, now, expected }: { row: FeedRow; now: number; expected?: 
 /** A price with its placeholder zeros stepped back, so the eye lands on the digits that differ. */
 export function Digits({ children }: { children: string }) {
   const [before, digits, after] = splitZeros(children)
-  return <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}</>
+  return <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span data-zeros className="text-zinc-500">{after}</span>}</>
 }
 
 /** A currency's name beside its number, quiet enough that the numbers line up as a column. */

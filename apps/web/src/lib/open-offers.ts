@@ -1,6 +1,7 @@
 import type { LatestDispense, LatestDispenser } from '@/lib/hooks/useDispensersLatest'
 import type { LatestOrder } from '@/lib/hooks/useLatestOrders'
 import type { FeedRow } from '@/lib/live-feed'
+import { planHref, tradeHref } from '@/lib/trade-link'
 import { repeatTrade, takeOrder } from '@/lib/trade-plan'
 import { marketPath } from '@/utils/pairs'
 
@@ -19,17 +20,17 @@ export function openOrders(orders: LatestOrder[], height: number | null): FeedRo
     .filter((o) => o.status === 'open' && (height == null || o.expire_index > height) && o.remaining > o.amount * CRUMB)
     .map((o) => {
       const buying = /^(buy|bid)$/i.test(o.side)
+      const trade = takeOrder({
+        side: buying ? 'buy' : 'sell', asset: o.base_asset, label: o.base_asset_longname ?? undefined,
+        quote: o.quote_asset, quoteLabel: o.quote_asset_longname ?? undefined,
+        amount: buying ? o.get_quantity : o.give_quantity, total: buying ? o.give_quantity : o.get_quantity,
+      }, o.remaining)
       return {
         key: o.tx_hash, kind: 'order', txHash: o.tx_hash, pending: false, offer: true, source: o.source, timestamp: o.block_time,
         verb: buying ? 'Buy' : 'Sell', tone: buying ? 'buy' : 'sell',
         asset: o.base_asset, label: o.base_asset_longname ?? o.base_asset, amount: o.remaining,
         paid: { amount: o.price * o.remaining, asset: o.quote_asset_longname ?? o.quote_asset },
-        state: progress(o.remaining, o.amount, 'filled'), href: marketPath(o.pair),
-        trade: takeOrder({
-          side: buying ? 'buy' : 'sell', asset: o.base_asset, label: o.base_asset_longname ?? undefined,
-          quote: o.quote_asset, quoteLabel: o.quote_asset_longname ?? undefined,
-          amount: buying ? o.get_quantity : o.give_quantity, total: buying ? o.give_quantity : o.get_quantity,
-        }, o.remaining),
+        state: progress(o.remaining, o.amount, 'filled'), href: trade ? planHref(trade) : marketPath(o.pair), trade,
       }
     })
 }
@@ -45,7 +46,7 @@ export function pastOrders(orders: LatestOrder[]): FeedRow[] {
       key: `past:${o.tx_hash}`, kind: 'order', txHash: o.tx_hash, pending: false, offer: false, source: o.source, timestamp: o.block_time,
       verb: side === 'buy' ? 'Buy' : 'Sell', tone: side, asset: o.base_asset, label, amount: o.amount,
       paid: { amount: o.price * o.amount, asset: o.quote_asset_longname ?? o.quote_asset },
-      state: ENDED[o.status], href: `https://www.xcp.io/tx/${o.tx_hash}`,
+      state: ENDED[o.status], href: `/${encodeURIComponent(label)}`,
       trade: o.status === 'filled' ? repeatTrade({ side, asset: o.base_asset, label, quote: o.quote_asset, quoteLabel: o.quote_asset_longname ?? undefined }) : undefined,
     }
   })
@@ -68,7 +69,7 @@ export function openDispensers(dispensers: LatestDispenser[]): FeedRow[] {
       verb: 'Sell', tone: 'sell', asset: d.asset, label, amount: d.give_remaining,
       paid: { amount: d.price * d.give_remaining, asset: 'BTC' },
       state: progress(d.give_remaining, d.escrow_quantity, 'sold'),
-      href: `/buy/${encodeURIComponent(label)}?address=${d.source}`,
+      href: tradeHref(label, { side: 'buy', way: 'btc', seller: d.source }),
       trade: { kind: 'dispenser', asset: d.asset, label, address: d.source },
     }
   })

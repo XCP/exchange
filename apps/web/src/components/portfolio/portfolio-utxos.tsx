@@ -16,7 +16,7 @@ export function PortfolioUtxos({ address }: { address: string }) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <span className="text-xs text-zinc-500">Loading UTXO balances...</span>
+        <span className="text-base text-zinc-500">Loading UTXO balances...</span>
       </div>
     )
   }
@@ -24,28 +24,28 @@ export function PortfolioUtxos({ address }: { address: string }) {
   return (
     <div>
       {/* Header with Attach button */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800">
-        <span className="text-xs text-zinc-500">
-          {balances.length} UTXO-attached asset{balances.length !== 1 ? 's' : ''}
+      <div className="flex items-center justify-between px-2 py-2">
+        <span className="text-base text-zinc-500">
+          {balances.length > 0 && `${balances.length} attached`}
         </span>
         <button
           onClick={() => setShowAttachModal(true)}
-          className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-medium rounded-sm transition-colors"
+          className="h-11 px-5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold rounded-full transition-colors"
         >
-          Attach Asset
+          Attach an asset
         </button>
       </div>
 
       {balances.length === 0 ? (
-        <div className="flex items-center justify-center py-12">
-          <span className="text-xs text-zinc-500">
-            No UTXO-attached assets found
+        <div className="px-2 py-12">
+          <span className="text-base text-zinc-500">
+            Nothing is attached to a UTXO.
           </span>
         </div>
       ) : (
         <>
           {/* Table header */}
-          <div className="grid grid-cols-5 gap-0 px-3 py-1.5 text-xs text-zinc-500 border-b border-zinc-800 max-sm:grid-cols-3">
+          <div className="grid grid-cols-5 gap-0 px-3 py-1.5 text-base text-zinc-500 max-sm:grid-cols-3">
             <span>Asset</span>
             <span className="text-right">Quantity</span>
             <span className="text-right max-sm:hidden">UTXO</span>
@@ -60,25 +60,25 @@ export function PortfolioUtxos({ address }: { address: string }) {
               return (
                 <div
                   key={bal.utxo + bal.asset}
-                  className="grid grid-cols-5 gap-0 px-2 py-1.5 text-xs hover:bg-zinc-800/50 transition-colors items-center max-sm:grid-cols-3"
+                  className="grid grid-cols-5 gap-0 rounded-xl px-2 h-15 tabular-nums text-base hover:bg-zinc-800/60 transition-colors items-center max-sm:grid-cols-3"
                 >
                   <div className="flex items-center gap-2">
                     <Image
                       src={`${XCP_IMG_BASE}/icon/${bal.asset}`}
                       alt=""
-                      width={16}
-                      height={16}
-                      className="rounded-sm"
+                      width={28}
+                      height={28}
+                      className="rounded-full"
                       unoptimized
                     />
                     <span className="text-zinc-100 font-medium">
                       {bal.asset_longname ?? bal.asset}
                     </span>
                   </div>
-                  <span className="text-right text-zinc-300 font-mono">
+                  <span className="text-right text-zinc-300">
                     {formatAmount(bal.quantity)}
                   </span>
-                  <span className="text-right text-zinc-500 font-mono text-[10px] max-sm:hidden">
+                  <span className="text-right text-zinc-500 text-sm max-sm:hidden">
                     {txid.slice(0, 8)}...:{voutStr}
                   </span>
                   <span className="max-sm:hidden"></span>
@@ -117,12 +117,12 @@ function DetachButton({ utxo, onDone }: { utxo: string; onDone: () => void }) {
   }, [status, reset, onDone])
 
   if (status === 'confirmed') {
-    return <span className="text-green-400 text-[10px]">Detached!</span>
+    return <span className="text-green-400 text-sm">Detached!</span>
   }
 
   if (status !== 'idle' && status !== 'error') {
     return (
-      <span className="text-zinc-500 text-[10px]">
+      <span className="text-zinc-500 text-sm">
         {COMPOSE_STATUS_LABELS[status] ?? status}
       </span>
     )
@@ -132,11 +132,11 @@ function DetachButton({ utxo, onDone }: { utxo: string; onDone: () => void }) {
     <>
       <button
         onClick={() => composeDetach(utxo)}
-        className="px-2 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-[10px] font-medium rounded-sm transition-colors"
+        className="h-9 px-4 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-sm font-medium rounded-full transition-colors"
       >
         Detach
       </button>
-      {error && <span className="text-red-400 text-[10px]">{error}</span>}
+      {error && <span className="text-red-400 text-sm">{error}</span>}
     </>
   )
 }
@@ -180,28 +180,28 @@ function AttachModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-zinc-950 border border-zinc-800 rounded-sm w-full max-w-sm mx-4 shadow-xl"
+        className="bg-zinc-950 border border-zinc-800 rounded-full w-full max-w-sm mx-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+        <div className="flex items-center justify-between px-4 py-3">
           <h3 className="text-sm font-medium text-zinc-200">Attach Asset to UTXO</h3>
           <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 text-lg leading-none">&times;</button>
         </div>
 
         <div className="px-4 py-3 space-y-3">
           <div>
-            <label className="text-[10px] text-zinc-500 mb-1 block">Asset Name</label>
+            <label className="text-sm text-zinc-500 mb-1 block">Asset Name</label>
             <input
               type="text"
               value={asset}
               onChange={(e) => setAsset(e.target.value.trim())}
               placeholder="e.g. PEPECASH"
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-sm px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-700 focus:outline-none focus:border-zinc-600"
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-full px-2.5 py-1.5 text-base text-zinc-200 placeholder-zinc-700 focus:outline-none focus:border-zinc-600"
             />
           </div>
 
           <div>
-            <label className="text-[10px] text-zinc-500 mb-1 block">Quantity</label>
+            <label className="text-sm text-zinc-500 mb-1 block">Quantity</label>
             <input
               id="attach-quantity"
               aria-label="Quantity to attach"
@@ -217,10 +217,10 @@ function AttachModal({
               aria-invalid={!!quantityError}
               aria-describedby={quantityError ? 'attach-quantity-error' : undefined}
               placeholder={divisible === false ? 'Whole units' : 'Amount to attach'}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-sm px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-700 font-mono focus:outline-none focus:border-zinc-600"
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-full px-2.5 py-1.5 text-base text-zinc-200 placeholder-zinc-700 focus:outline-none focus:border-zinc-600"
             />
             {quantityError && (
-              <p id="attach-quantity-error" role="alert" className="mt-1 text-[10px] text-amber-400">
+              <p id="attach-quantity-error" role="alert" className="mt-1 text-sm text-amber-400">
                 {quantityError === 'unknown-divisibility' && infoNotFound
                   ? `${asset} was not found.`
                   : quantityError === 'unknown-divisibility' && infoError
@@ -230,7 +230,7 @@ function AttachModal({
             )}
           </div>
 
-          <p className="text-[10px] text-zinc-500">
+          <p className="text-sm text-zinc-500">
             The Counterparty node will select a UTXO and attach your asset balance to it.
           </p>
 
@@ -238,22 +238,22 @@ function AttachModal({
             <button
               onClick={handleAttach}
               disabled={status !== 'idle' || !asset || !quantityResult.ok || quantityResult.raw <= 0}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-bold rounded-sm transition-colors"
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-base font-bold rounded-full transition-colors"
             >
               {buttonLabel}
             </button>
             <button
               onClick={onClose}
               disabled={status !== 'idle' && status !== 'error' && status !== 'confirmed'}
-              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-xs font-medium rounded-sm transition-colors disabled:opacity-50"
+              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-base font-medium rounded-full transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
           </div>
 
-          {error && <p className="text-red-400 text-[10px]">{error}</p>}
+          {error && <p className="text-red-400 text-sm">{error}</p>}
           {txid && (
-            <p className="text-green-400 text-[10px]">
+            <p className="text-green-400 text-sm">
               Attached!{' '}
               <a
                 href={`https://mempool.space/tx/${txid}`}

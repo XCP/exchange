@@ -108,7 +108,7 @@ export function PoolManagePanel({
   /** Makes the leg chips clickable. Without it they are labels, as before. */
   onSelectAsset?: (which: 'a' | 'b') => void
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, money } = useDisplayPreferences()
   const wallet = useConnectFlow()
   const [ownTab, setOwnTab] = useState<PoolManageTab>('deposit')
   const askedTab = controlledTab ?? ownTab
@@ -286,7 +286,7 @@ export function PoolManagePanel({
   const usdText = (forSide: 'a' | 'b') => {
     if (legUsd == null) return ''
     if (isFirstDeposit && xcpSide !== forSide) return ''
-    return `≈ ${fiat(legUsd)}`
+    return money(legUsd)
   }
 
   /**
@@ -410,8 +410,8 @@ export function PoolManagePanel({
       return (
         <>
           {wallet.connectError && <FormNotice tone="error">{wallet.connectError}</FormNotice>}
-          <CTA onClick={wallet.start} disabled={wallet.connecting}>
-            {wallet.connecting ? 'Connecting…' : 'Connect Wallet'}
+          <CTA tone="plain" onClick={wallet.start} disabled={wallet.connecting}>
+            {wallet.connecting ? 'Connecting…' : 'Connect wallet'}
           </CTA>
           {wallet.walletModal}
         </>
@@ -455,7 +455,7 @@ export function PoolManagePanel({
         <span>Balance: {loading ? 'loading…' : 'unavailable'}</span>
       ) : asset !== null && address && balance !== null ? (
         onMax ? (
-          <button onClick={onMax} className="transition-colors hover:text-zinc-300">
+          <button onClick={onMax} className="transition-colors hover:text-zinc-100">
             Balance: {formatAmount(balance)}
           </button>
         ) : (
@@ -503,7 +503,7 @@ export function PoolManagePanel({
           <>
             <PanelSection>
               <AmountField
-                label="Deposit"
+                label="You put in"
                 value={depositA}
                 onChange={(v) => setDepositA(sanitizeAmountInput(v))}
                 error={depositA && !validationA.ok ? rawErrorMessage(validationA.error, assetA) : null}
@@ -523,7 +523,7 @@ export function PoolManagePanel({
                 // The ratio qualifier is only true once a pool exists to
                 // have one. Before that it describes a rule nothing is
                 // enforcing yet.
-                label={pool && !isFirstDeposit ? 'Paired deposit · at pool ratio' : 'Paired deposit'}
+                label={pool && !isFirstDeposit ? 'And the same worth of' : 'And'}
                 value={depositBValue}
                 error={depositBValue && !validationB.ok ? rawErrorMessage(validationB.error, assetB ?? 'asset') : null}
                 onChange={
@@ -560,33 +560,33 @@ export function PoolManagePanel({
             </PanelSection>
 
             {(depositQuote || depositQuoteLoading) && (
-              <PanelSection className="space-y-1 text-xs">
+              <PanelSection className="space-y-1.5 text-sm">
                 {depositQuoteLoading ? (
                   <PoolRow label="Pool ratio">fetching…</PoolRow>
                 ) : depositQuote?.first_deposit ? (
-                  <PoolRow label="First deposit">sets the initial price</PoolRow>
+                  <PoolRow label="Opening price">Set by the two amounts</PoolRow>
                 ) : (
                   <>
                     {/* "Pairs with" lived here when the second leg was an
                         empty field. It now fills itself, so the row was the
                         same number printed twice. */}
-                    <PoolRow label="LP minted (est.)">
+                    <PoolRow label="Pool tokens">
                       {formatAmount(fromRawAmount(depositQuote?.quantity_minted_estimate, true) || 0)}
                     </PoolRow>
-                    <PoolRow label={`Min LP · slippage ${slippagePercent}%`}>
+                    <PoolRow label={`At least, with ${slippagePercent}% slippage`}>
                       {fromRawAmount(minLpQuantity, true) || '—'}
                     </PoolRow>
                     {/* What the pool charges swappers, which is what an LP
                         earns. Shown instead of an APR: with this few pool
                         matches a yield figure would be noise dressed as a
                         rate, while the fee is a fact about the pool. */}
-                    <PoolRow label="Pool fee">{poolFeeLabel(assetA, assetB ?? '')}</PoolRow>
+                    <PoolRow label="Traders pay">{poolFeeLabel(assetA, assetB ?? '')}</PoolRow>
                   </>
                 )}
               </PanelSection>
             )}
 
-            <PanelSection className="space-y-2">
+            <PanelSection bare className="space-y-2">
               {!validSettings && <FormNotice tone="error">Correct the fee rate or slippage in Settings before submitting.</FormNotice>}
               {quoteChanged && <FormNotice tone="warn">The quote changed or could not be reconfirmed. Review it and submit again.</FormNotice>}
               {detailsUnavailableAsset && (
@@ -620,7 +620,7 @@ export function PoolManagePanel({
           <>
             <PanelSection>
               <AmountField
-                label="Withdraw"
+                label="Share to take out"
                 value={`${withdrawPct}%`}
                 readOnly
                 // Reachable only with a pool, so the LP token always exists.
@@ -649,25 +649,25 @@ export function PoolManagePanel({
                         ? `${fromRawAmount(withdrawBase, true)} LP`
                         : ''}
                     </span>
-                    <span>Your LP: {formatAmount(lpBalance)}</span>
+                    {address && <span>Your share: {formatAmount(lpBalance)} LP</span>}
                   </div>
                 }
               />
             </PanelSection>
 
             {(withdrawQuote || withdrawQuoteLoading) && (
-              <PanelSection className="space-y-1 text-xs">
+              <PanelSection className="space-y-1.5 text-sm">
                 {withdrawQuoteLoading ? (
                   <PoolRow label="Underlying">fetching…</PoolRow>
                 ) : withdrawQuote?.pool_exists && withdrawQuote.quantity_a_estimate != null ? (
                   <>
-                    <PoolRow label="You receive (est.)">
+                    <PoolRow label="You get">
                       {formatAmount(fromRawAmount(withdrawEstA, assetADivisible) || 0)}{' '}
                       {assetA} +{' '}
                       {formatAmount(fromRawAmount(withdrawEstB, assetBDivisible) || 0)}{' '}
                       {assetB}
                     </PoolRow>
-                    <PoolRow label={`Min received · slippage ${slippagePercent}%`}>
+                    <PoolRow label={`At least, with ${slippagePercent}% slippage`}>
                       {fromRawAmount(minQuantityA, assetADivisible) || '—'} {assetA} +{' '}
                       {fromRawAmount(minQuantityB, assetBDivisible) || '—'} {assetB}
                     </PoolRow>
@@ -678,10 +678,10 @@ export function PoolManagePanel({
               </PanelSection>
             )}
 
-            <PanelSection className="space-y-2">
+            <PanelSection bare className="space-y-2">
               {!validSettings && <FormNotice tone="error">Correct the fee rate or slippage in Settings before submitting.</FormNotice>}
               {quoteChanged && <FormNotice tone="warn">The quote changed or could not be reconfirmed. Review it and submit again.</FormNotice>}
-              {!hasLpPosition && (
+              {address && !hasLpPosition && (
                 <FormNotice tone="error">You hold no LP tokens for this pool.</FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
@@ -699,8 +699,8 @@ export function PoolManagePanel({
 function PoolRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-2">
-      <span className="text-zinc-500">{label}</span>
-      <span className="text-right text-zinc-300">{children}</span>
+      <span className="text-zinc-400">{label}</span>
+      <span className="text-right tabular-nums text-zinc-100">{children}</span>
     </div>
   )
 }

@@ -69,7 +69,7 @@ export function buildDispenseMetadata(
   return {
     title,
     description: desc,
-    ...ogFields(title, desc, `/buy/${asset}`),
+    ...ogFields(title, desc, `/${asset}`),
   }
 }
 
@@ -145,7 +145,7 @@ export function buildPoolMetadata(
     .filter(Boolean)
     .join(' · ')
   // The base asset's own artwork — the same image its /ASSET page shares.
-  return { title, description: desc, ...ogFields(title, desc, `/pool/${lpAsset}`, `https://cdn.xcp.io/img/full/${assetA}`) }
+  return { title, description: desc, ...ogFields(title, desc, `/${lpAsset}`, `https://cdn.xcp.io/img/full/${assetA}`) }
 }
 
 export function buildStaticMetadata(pageTitle: string, description?: string, path?: string): Metadata {

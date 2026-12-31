@@ -77,49 +77,9 @@ export function splitPair(pair: string): { base: string; quote: string } | null 
   return { base: pair.slice(0, cut), quote: pair.slice(cut + 1) }
 }
 
-/**
- * Where a market link goes.
- *
- * There is no market ANALYTICS page any more — `/trade/BASE_QUOTE` tried to
- * be one and was four half-copies of pages that already existed. A market is
- * now a thing you act on (`/swap/BASE/QUOTE`, which carries the chart) and an
- * asset is the thing you read about (`/BASE`). This is the single place that
- * decides, so the answer can change once rather than in a dozen tables.
- *
- * Falls back to the asset page when the pair is unsplittable — a link to
- * something real beats a link to a 404.
- *
- * CHANGED 2026-08-16: this used to return `/swap/BASE/QUOTE`, which meant
- * every market name in every browse table, search result and portfolio row
- * dropped you straight into a trade form. Two things were wrong with it.
- *
- * It skipped the reading step. `/BASE` already carries the chart, the market
- * list, the dispensers, the holders AND the trade rail, so it is strictly more
- * than the form was — landing on the form is the abrupt version of arriving
- * somewhere you can decide.
- *
- * And it was increasingly a dead end: only 4 pools exist, so for almost every
- * market `/swap/BASE/QUOTE` now renders "No pool for this pair". Clicking a
- * market you can see trading and being told there is nothing to trade against
- * is the worst possible answer to that click.
- *
- * Acting on a market is still one click away, and callers that mean an ACTION
- * — meeting a resting order at its price — ask for it explicitly via
- * `formPath('/limit', …)`. Reading is now the default; acting is opt-in.
- */
+/** Where a market link goes: the page of the asset being priced. Its form is on that page. */
 export function marketPath(pair: string): string {
   const parts = splitPair(pair)
   if (!parts) return `/${encodeURIComponent(pair)}`
   return `/${encodeURIComponent(parts.base)}`
-}
-
-/**
- * The same market on a chosen form. Meeting a specific resting order is a
- * limit action — swap has nowhere to put the price that was clicked — so
- * that caller asks for `/limit` explicitly rather than rewriting a swap URL.
- */
-export function formPath(form: '/swap' | '/limit' | '/buy' | '/sell', pair: string): string {
-  const parts = splitPair(pair)
-  if (!parts) return `/${encodeURIComponent(pair)}`
-  return `${form}/${encodeURIComponent(parts.base)}/${encodeURIComponent(parts.quote)}`
 }

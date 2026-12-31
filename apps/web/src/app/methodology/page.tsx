@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { PageShell } from '@/components/browse/page-shell'
 
 export const metadata: Metadata = {
   title: 'Market Data Methodology | XCP DEX',
@@ -10,37 +11,33 @@ export const metadata: Metadata = {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold text-zinc-100">{title}</h2>
+      <h2 className="text-xl font-semibold text-zinc-100">{title}</h2>
       {children}
     </section>
   )
 }
 
 function P({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm leading-relaxed text-zinc-400">{children}</p>
+  return <p className="leading-relaxed text-zinc-400">{children}</p>
 }
 
 function Code({ children }: { children: React.ReactNode }) {
-  return <code className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[13px] text-zinc-300">{children}</code>
+  return <code className="rounded-md bg-zinc-900 px-1.5 py-0.5 font-mono text-[0.9em] text-zinc-300">{children}</code>
 }
 
 export default function MethodologyPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-10 px-4 py-10">
-      <header className="space-y-3">
-        <h1 className="text-2xl font-bold text-zinc-100">Market Data Methodology</h1>
-        <P>
+    <PageShell title="Our data" lead={<>
           XCP DEX is the modern trading interface and market-data service for the Counterparty DEX, a
           protocol-native spot venue on Bitcoin. XCP.io provides the underlying explorer and indexing
           infrastructure; both properties are operated by the same team and read the same indexed
           Counterparty and Bitcoin settlement data. This page defines exactly what the numbers at{' '}
           <Code>api.xcpdex.com</Code> mean.
-        </P>
-      </header>
-
+        </>}>
+      <div className="max-w-3xl space-y-10 px-2">
       <Section title="Venue definition">
         <P>The feed reports completed spot executions from three protocol-native mechanisms:</P>
-        <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-400">
+        <ol className="list-decimal space-y-2 pl-5 leading-relaxed text-zinc-400">
           <li>
             <span className="text-zinc-200">Order-book settlements</span> — Counterparty order matches that
             reached <Code>completed</Code> status. Order matches involving BTC remain <Code>pending</Code>{' '}
@@ -68,7 +65,7 @@ export default function MethodologyPage() {
       </Section>
 
       <Section title="Dispenser accounting">
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4">
+        <div className="rounded-3xl bg-zinc-900/60 p-5">
           <P>
             <span className="text-zinc-200">
               A Bitcoin payment can release several assets at once. We allocate that payment across
@@ -98,7 +95,7 @@ export default function MethodologyPage() {
       </Section>
 
       <Section title="Prices, quantities, and staleness">
-        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-zinc-400">
+        <ul className="list-disc space-y-2 pl-5 leading-relaxed text-zinc-400">
           <li>
             Unit prices are arbitrary-precision, non-scientific decimal strings. Sub-satoshi unit prices are
             real on this venue (1 satoshi for 1,000 units = <Code>0.00000000001</Code>), so prices are not
@@ -149,7 +146,7 @@ export default function MethodologyPage() {
 
       <Section title="Trade identity">
         <P>Every published fill carries a permanent unique integer:</P>
-        <pre className="overflow-x-auto rounded border border-zinc-800 bg-zinc-900/50 p-4 font-mono text-[13px] text-zinc-300">
+        <pre className="overflow-x-auto rounded-3xl bg-zinc-900/60 p-5 font-mono text-[13px] text-zinc-300">
           {`trade_id = source_id × 8 + source_code
 
 0 = order-book settlement
@@ -179,7 +176,7 @@ export default function MethodologyPage() {
           reproducing a real observed pathology: one Bitcoin output triggering twenty dispensers, where the
           venue must cap combined allocations at the one payment. The 151-asset Pokémon bundle on September 16, 2026 is also covered: 0.02 BTC total, not 3.02 BTC.
         </P>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-zinc-400">
+        <ul className="list-disc space-y-1 pl-5 text-zinc-400">
           <li>
             API reference:{' '}
             <a href="https://api.xcpdex.com/openapi.json" className="text-green-400 hover:text-green-300">
@@ -200,6 +197,7 @@ export default function MethodologyPage() {
           </li>
         </ul>
       </Section>
-    </div>
+      </div>
+    </PageShell>
   )
 }

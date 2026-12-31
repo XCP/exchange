@@ -2,20 +2,18 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useWallet } from '@/lib/wallet/wallet-context'
 
 /**
- * The header's navigation: the five things people come here to do.
- * Mempool, launches, stats and settings live in the footer.
- *
- * `match` lists every route that lights an entry up, so /limit still reads as
- * part of Swap and /positions as part of nothing.
+ * The header's navigation: the lists people come back for. Trading itself is on
+ * the first page and on every asset's own, so it needs no entry here.
  */
 const NAV = [
-  { label: 'Swap', href: '/swap', match: ['/swap', '/limit', '/liquidity'] },
-  { label: 'Buy', href: '/buy', match: ['/buy'] },
-  { label: 'Sell', href: '/sell', match: ['/sell'] },
-  { label: 'Pools', href: '/explore/pools', match: ['/explore/pools', '/pool'] },
-  { label: 'Explore', href: '/explore/markets', match: ['/explore/markets', '/explore/assets', '/explore/orders', '/explore/dispensers'] },
+  { label: 'Buy XCP', href: '/XCP', match: ['/XCP'] },
+  { label: 'Orders', href: '/explore/orders', match: ['/explore/orders'] },
+  { label: 'Dispensers', href: '/explore/dispensers', match: ['/explore/dispensers'] },
+  { label: 'Markets', href: '/explore/markets', match: ['/explore/markets'] },
+  { label: 'Pools', href: '/explore/pools', match: ['/explore/pools', '/pool', '/liquidity'] },
 ] as const
 
 /** Exact match, or a child route — never a bare prefix, so /dispense would
@@ -26,9 +24,10 @@ function isActive(pathname: string, href: string): boolean {
 
 export function TopNav() {
   const pathname = usePathname()
+  const { status } = useWallet()
 
   const link = (active: boolean) =>
-    `flex h-11 items-center gap-1.5 text-[15px] font-medium transition-colors hover:text-zinc-100 ${active ? 'text-zinc-100' : 'text-zinc-400'}`
+    `flex h-11 shrink-0 items-center gap-1.5 text-[15px] font-medium transition-colors hover:text-zinc-100 ${active ? 'text-zinc-100' : 'text-zinc-400'}`
 
   return (
     <nav className="flex items-center gap-5 sm:gap-7">
@@ -37,6 +36,7 @@ export function TopNav() {
           {entry.label}
         </Link>
       ))}
+      {status === 'connected' && <Link href="/portfolio" className={link(isActive(pathname, '/portfolio'))}>Portfolio</Link>}
     </nav>
   )
 }

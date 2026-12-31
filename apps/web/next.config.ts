@@ -36,17 +36,17 @@ const nextConfig: NextConfig = {
       // that case. Config redirects run before the filesystem, so this beats
       // the /pool/[lp_asset] forwarder below.
       { source: '/pool/create', destination: '/liquidity/deposit', permanent: true },
-      // An LP token is an asset, so its page lives in the asset namespace.
-      // Scoped to numeric A-names so /pool/create keeps working — Counterparty
-      // requires an LP asset to be a numeric asset, so the pattern is exact.
-      { source: '/pool/:lp(A\d+)', destination: '/:lp', permanent: true },
-      // Explore is a tab set, not a page. A bare /explore lands on its first
-      // tab rather than bouncing out of the section it just asked for.
-      { source: '/explore', destination: '/explore/assets', permanent: true },
-      // Fairminters was replaced by Launches, which sits at the top level
-      // rather than under /explore.
-      { source: '/explore/fairminters', destination: '/launches', permanent: true },
-      { source: '/explore/launches', destination: '/launches', permanent: true },
+      { source: '/explore', destination: '/explore/markets', permanent: false },
+      // Pages few people opened, now part of the ones they do. Temporary, so a
+      // browser does not hold on to them if one is brought back.
+      { source: '/explore/assets', destination: '/explore/markets', permanent: false },
+      { source: '/stats', destination: '/explore/markets', permanent: false },
+      { source: '/deals', destination: '/explore/dispensers', permanent: false },
+      { source: '/mempool', destination: '/#mempool', permanent: false },
+      { source: '/positions', destination: '/portfolio?tab=pools', permanent: false },
+      { source: '/launches', destination: '/explore/pools?tab=launches', permanent: false },
+      { source: '/explore/fairminters', destination: '/explore/pools?tab=launches', permanent: false },
+      { source: '/explore/launches', destination: '/explore/pools?tab=launches', permanent: false },
       // Nothing is called "dispense" any more: the two sides of it are /buy
       // and /sell, and the inventory is a browse surface. Bare goes to the
       // inventory; naming an asset is an intent to buy from one.

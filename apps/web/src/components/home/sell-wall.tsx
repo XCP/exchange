@@ -8,6 +8,7 @@ import { useAssetDispensers } from '@/lib/hooks/useAssetDispensers'
 import { useMempoolDispenses } from '@/lib/hooks/useMempool'
 import { useBtcPrice } from '@/lib/hooks/useNetworkInfo'
 import { useDisplayPreferences } from '@/lib/display-preferences'
+import { tradeHref } from '@/lib/trade-link'
 import { REACH, sellWall, type WallLevel } from '@/lib/sell-wall'
 
 const ASSETS = ['XCP', 'PEPECASH']
@@ -83,7 +84,7 @@ export function SellWall({ assets = ASSETS }: { assets?: string[] }) {
               return (
                 <li key={l.price}>
                   <Link
-                    href={`/buy/${asset}?address=${l.seller}`}
+                    href={tradeHref(asset, { side: 'buy', way: 'btc', seller: l.seller })}
                     onClick={(e) => {
                       if (!trade || !plainClick(e)) return
                       e.preventDefault()

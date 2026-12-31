@@ -11,7 +11,7 @@ import { repeatTrade } from '@/lib/trade-plan'
 import { poolFeeLabel } from '@/utils/pool-fee'
 
 /** Trades through a pool, and what people have put in and taken out, newest first. */
-export function usePoolRows(asset: string, venue: PoolVenue): { rows: FeedRow[]; isLoading: boolean } {
+export function usePoolRows(asset: string, venue: Pick<PoolVenue, 'lp_asset' | 'counter_asset'>): { rows: FeedRow[]; isLoading: boolean } {
   const { matches, deposits, withdrawals, isLoading } = usePool(venue.lp_asset, 100)
   const other = venue.counter_asset
   const rows = useMemo(() => {
@@ -62,7 +62,7 @@ export function PoolFacts({ asset, venue }: { asset: string; venue: PoolVenue })
           <dd className="text-lg font-semibold text-zinc-50">{pool && worth(inOther(pool.fees_30d_a ?? 0, pool.fees_30d_b ?? 0))}</dd>
         </div>
       </dl>
-      <Link href={`/pool/${venue.lp_asset}`} className="flex h-11 items-center rounded-full bg-zinc-700 px-5 font-semibold text-zinc-50 transition-colors hover:bg-zinc-600">Add liquidity</Link>
+      <Link href={`/liquidity/deposit/${encodeURIComponent(asset)}/${encodeURIComponent(other)}`} className="flex h-11 items-center rounded-full bg-zinc-700 px-5 font-semibold text-zinc-50 transition-colors hover:bg-zinc-600">Add liquidity</Link>
     </div>
   )
 }

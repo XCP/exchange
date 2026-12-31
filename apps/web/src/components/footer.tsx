@@ -7,10 +7,10 @@ import { useSatsMode } from '@/lib/sats-context'
 
 const LINKS = [
   { label: 'Portfolio', href: '/portfolio' },
-  { label: 'Mempool', href: '/mempool' },
-  { label: 'Launches', href: '/launches' },
-  { label: 'Stats', href: '/stats' },
+  { label: 'XCP price', href: '/price/XCP' },
   { label: 'Settings', href: '/settings' },
+  { label: 'Our data', href: '/methodology' },
+  { label: 'Status', href: '/status' },
   { label: 'XCP.io', href: 'https://www.xcp.io' },
   { label: 'GitHub', href: 'https://github.com/CounterpartyXCP' },
   { label: 'Docs', href: 'https://counterparty.io' },

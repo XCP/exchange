@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { PoolManagePanel, type PoolManageTab } from '@/components/pool/pool-manage-panel'
+import { PageShell } from '@/components/browse/page-shell'
+import { PANEL } from '@/components/home/live-table'
 import { AssetSelect } from '@/components/asset-select'
 import { FormSettings, PoolSlippageSetting, FeeRateSetting } from '@/components/form-settings'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
@@ -90,7 +92,8 @@ export default function LiquidityPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-lg px-4 pb-24 pt-6">
+    <PageShell title="Liquidity" lead="Put both sides of a pair in a pool and earn a share of the fee on every trade through it. Take it out whenever you like.">
+      <div className={`max-w-[32rem] ${PANEL}`}>
       {/* The gear alone, where the other forms put it. It used to share this
           row with a pair of chips that duplicated the form's own legs. */}
       <div className="mb-3 flex items-center justify-end">
@@ -118,9 +121,8 @@ export default function LiquidityPage() {
           that has no pool IS how one gets made, and this form composes that
           same call. So this says what will happen rather than linking away. */}
       {b && !pool && (
-        <p className="mt-3 text-center text-xs text-zinc-500">
-          No {a.canonical} / {b.canonical} pool yet — the first deposit creates it and sets its
-          opening price.
+        <p className="mt-3 text-pretty px-2 text-zinc-400">
+          There is no {a.canonical} / {b.canonical} pool yet. The first one in opens it, and the two amounts set its price.
         </p>
       )}
 
@@ -129,6 +131,7 @@ export default function LiquidityPage() {
         onOpenChange={(open) => !open && setPicking(null)}
         onSelect={(asset, longname) => picking && select(picking, asset, longname)}
       />
-    </div>
+      </div>
+    </PageShell>
   )
 }
