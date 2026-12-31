@@ -84,6 +84,7 @@ export function dispensePayments(dispenses: LatestDispense[]): FeedRow[] {
       amount: others > 0 ? null : parts.reduce((sum, d) => sum + d.dispense_quantity, 0),
       // Asked about one asset, the server leaves out the rest of a mixed payment but still says there was more.
       paid: others === 0 && first.payment_asset_count > 1 ? null : { amount: parts.reduce((sum, d) => sum + d.quote_volume, 0), asset: 'BTC' },
+      bundle: others === 0 && first.payment_asset_count > 1 ? first.payment_asset_count : undefined,
       state: 'Filled', href: `/${encodeURIComponent(label)}`,
       trade: { kind: 'buy', asset: first.asset, label },
     }

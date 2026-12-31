@@ -15,6 +15,8 @@ export interface FeedRow {
   amount: number | null
   /** What was paid or asked for it. */
   paid: { amount: number; asset: string } | null
+  /** How many assets one payment bought, when that leaves this one without a price of its own. */
+  bundle?: number
   source: string | null
   timestamp: number | null
   txHash: string

@@ -43,4 +43,10 @@ describe('dispensePayments', () => {
     expect(rows[0]).toMatchObject({ label: 'XCP + 1 more', amount: null, paid: { amount: 0.75 }, href: '/XCP' })
     expect(rows[1]).toMatchObject({ label: 'CARD', amount: 3 })
   })
+
+  it('says one asset of a shared payment was part of a bundle, rather than making up its price', () => {
+    const [row] = dispensePayments([{ ...part('a', 'XCP', 0.5), payment_asset_count: 3 }])
+    expect(row).toMatchObject({ amount: 3, paid: null, bundle: 3 })
+    expect(dispensePayments([{ ...part('b', 'XCP', 0.5), payment_asset_count: 1 }])[0].bundle).toBeUndefined()
+  })
 })
