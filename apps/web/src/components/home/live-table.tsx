@@ -42,6 +42,13 @@ export const PANEL = 'rounded-3xl bg-zinc-900/60 p-3 sm:p-5'
 const TABS = ['Orders', 'Matches', 'Dispensers', 'Pool', 'Mempool'] as const
 export type Tab = (typeof TABS)[number]
 
+/**
+ * XCP itself sells through dispensers: 2,577 sales in the year to the end of
+ * 2026, against two through orders. Its orders are mostly wishes, and its
+ * matches are every other asset's told backwards, so its page has neither.
+ */
+const XCP_TABS: readonly Tab[] = ['Dispensers', 'Mempool']
+
 const FOOT = 'inline-flex h-11 items-center font-medium text-zinc-400 transition-colors hover:text-zinc-100'
 
 /** Where each feed carries on, in every currency. */
@@ -70,7 +77,8 @@ const Only = createContext<string | null>(null)
 export function LiveActivity({ asset, beside, above }: { asset?: string; beside?: (tab: Tab) => React.ReactNode; above?: React.ReactNode }) {
   const { entries } = useTradingMempool()
   const count = asset ? mempoolRows(entries).filter((r) => r.asset === asset).length : entries.length
-  const [tab, setTab] = useState<Tab>('Orders')
+  const own: readonly Tab[] = asset === 'XCP' ? XCP_TABS : TABS
+  const [tab, setTab] = useState<Tab>(own[0])
   const [extra, setExtra] = useState(0)
   const open = (t: Tab) => { setTab(t); setExtra(0) }
   const venue = usePoolOf(asset ?? null)
@@ -80,7 +88,7 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
   // Follow each pick once, so the tabs stay free to be changed afterwards.
   if (version !== followed) {
     setFollowed(version)
-    if (trade?.pick?.tab) setTab(trade.pick.tab)
+    if (trade?.pick?.tab && own.includes(trade.pick.tab)) setTab(trade.pick.tab)
   }
   return (
     <>
@@ -91,7 +99,7 @@ export function LiveActivity({ asset, beside, above }: { asset?: string; beside?
         label="Activity"
         value={tab}
         onChange={(t) => open(t as Tab)}
-        tabs={TABS.filter((t) => t !== 'Pool' || venue).map((t) => (t === 'Mempool' ? { id: t, label: t, count, end: true } : { id: t, label: t }))}
+        tabs={own.filter((t) => t !== 'Pool' || venue).map((t) => (t === 'Mempool' ? { id: t, label: t, count, end: true } : { id: t, label: t }))}
       />
       <div className="mt-2">
         <Extra value={extra}><Only value={asset ?? null}>
