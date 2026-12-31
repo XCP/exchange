@@ -23,6 +23,10 @@ export interface FeedRow {
   txHash: string
   count: number
   pending: boolean
+  /** Where an order stands, in a word. */
+  state?: string
+  /** Where the row leads, when that is not the asset's own page. */
+  href?: string
 }
 
 const VERB: Record<string, string> = {
