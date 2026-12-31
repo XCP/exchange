@@ -608,13 +608,6 @@ export function BlockClock() {
 
 export function AssetArt({ asset, className, size }: { asset: string; className: string; size: number }) {
   const [broken, setBroken] = useState(false)
-  if (asset === 'BTC') {
-    return (
-      <span aria-hidden className={`flex shrink-0 items-center justify-center bg-[#f7931a] font-bold text-white ${className}`} style={{ fontSize: size * 0.6 }}>
-        ₿
-      </span>
-    )
-  }
   if (broken || !asset) {
     return (
       <span aria-hidden className={`flex shrink-0 items-center justify-center bg-zinc-800 text-[10px] font-semibold text-zinc-400 ${className}`}>
@@ -630,7 +623,8 @@ export function AssetArt({ asset, className, size }: { asset: string; className:
       height={size}
       unoptimized
       onError={() => setBroken(true)}
-      className={`shrink-0 bg-zinc-900 object-cover ${className}`}
+      // These two are logos with see-through corners, not pictures to frame.
+      className={`shrink-0 object-cover ${asset === 'XCP' || asset === 'BTC' ? '' : 'bg-zinc-900'} ${className}`}
     />
   )
 }

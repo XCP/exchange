@@ -95,6 +95,8 @@ export function PriceChart({
       chart.remove()
       chartRef.current = null
       seriesRef.current = null
+      // The dots belong to this series; kept, they would be drawn on a chart that is gone.
+      markersRef.current = null
     }
   }, [])
 
@@ -251,7 +253,7 @@ export function PriceChart({
       )}
       {hover && (
         <div
-          className="pointer-events-none absolute z-20 max-w-[16rem] rounded-md border border-zinc-700 bg-zinc-900/95 px-2.5 py-1.5 shadow-lg"
+          className="pointer-events-none absolute z-20 max-w-[16rem] rounded-xl bg-zinc-800 px-3 py-2 shadow-lg"
           // Nudged up and clamped to the left edge so a dot near the right
           // side does not push the box out of the plot.
           style={{
@@ -260,9 +262,9 @@ export function PriceChart({
           }}
         >
           {hover.cluster.events.map((e) => (
-            <div key={e.day} className="text-[11px] leading-snug text-zinc-200">
+            <div key={e.day} className="text-sm leading-snug text-zinc-100">
               {e.label}
-              <span className="ml-1.5 text-zinc-500">{e.day}</span>
+              <span className="ml-1.5 text-zinc-400">{e.day}</span>
             </div>
           ))}
         </div>

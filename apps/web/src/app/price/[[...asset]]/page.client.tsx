@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   type Time,
@@ -10,6 +10,7 @@ import { AssetArt, Change, PANEL } from '@/components/home/live-table'
 import { usePriceHistory, bitcoinSupply } from '@/lib/hooks/usePriceHistory'
 import { useBlockHeight } from '@/lib/hooks/useNetworkInfo'
 import { formatBig } from '@/utils/format-analytics'
+import { priceHeading, priceTitle } from '@/lib/price-title'
 import { replacePairPath } from '@/lib/trade-routes'
 import { PRICE_EVENTS, type PriceEvent } from '@/lib/price-events'
 import { PriceChart, MARKER_COLOR, type Coin } from '@/components/price-chart'
@@ -66,10 +67,6 @@ export default function PriceClient({ initial }: { initial: Coin }) {
    * "what are these?" rather than "what happened here?". Behind a button they
    * arrive already answered, which also means their styling has to carry much
    * less: a dot you switched on does not need to justify itself.
-   *
-   * Desktop only. The tooltip is a hover affordance with no touch equivalent,
-   * and at phone width twelve years of history is too few pixels per year for
-   * the dots to separate at all.
    */
   const [annotations, setAnnotations] = useState(false)
   const height = useBlockHeight()
@@ -162,6 +159,18 @@ export default function PriceClient({ initial }: { initial: Coin }) {
     return coin === 'BTC' ? peak : [...PRICE_EVENTS, ...peak]
   }, [ath, coin])
 
+  // Switching coins stays on the page, so the browser tab has to be told; it follows the live price too.
+  useEffect(() => {
+    if (price != null) document.title = priceTitle(coin, price)
+  }, [coin, price])
+
+  const toggleMilestones = () => {
+    // Most are years old. Turning them on over a window that holds none would look broken.
+    const from = rows[Math.max(0, rows.length - series.length)]?.day ?? ''
+    if (!annotations && !chartEvents.some((e) => e.day >= from)) setWindow('All')
+    setAnnotations(!annotations)
+  }
+
   const select = (next: Coin) => {
     setCoin(next)
     /**
@@ -181,7 +190,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
 
   return (
     <PageShell
-      title={coin === 'RATIO' ? 'XCP in bitcoin' : `${coin} price`}
+      title={priceHeading(coin)}
       lead={coin === 'RATIO' ? 'How many satoshis one XCP has cost, day by day.' : `What one ${coin} has cost in dollars, day by day.`}
       action={coin === 'BTC'
         ? <a href={BUY_BTC} target="_blank" rel="noopener noreferrer nofollow" className={`${MAIN_BUTTON} gap-2`}><AssetArt asset="BTC" className="-ml-2 size-7 rounded-full" size={28} />Buy BTC</a>
@@ -199,7 +208,7 @@ export default function PriceClient({ initial }: { initial: Coin }) {
             {first != null && series[0] && <span className="text-zinc-500">from {show(first, coin)} on {dayOf(rows, series.length)}</span>}
           </p>
           {chartEvents.length > 0 && (
-            <button type="button" onClick={() => setAnnotations((v) => !v)} aria-pressed={annotations} className="hidden h-9 items-center gap-2 font-medium text-zinc-400 transition-colors hover:text-zinc-100 md:flex">
+            <button type="button" onClick={toggleMilestones} aria-pressed={annotations} className="flex h-9 items-center gap-2 font-medium text-zinc-400 transition-colors hover:text-zinc-100">
               {/* A sample of the thing being switched on, so the control shows its own effect. */}
               <span aria-hidden className="size-2 rounded-full transition-colors" style={{ backgroundColor: annotations ? MARKER_COLOR : '#a1a1aa' }} />
               {annotations ? 'Hide milestones' : 'Show milestones'}

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { permanentRedirect } from 'next/navigation'
 import { buildStaticMetadata } from '@/lib/metadata'
 import { fetchCoinPrices } from '@/lib/api/server'
+import { priceTitle } from '@/lib/price-title'
 import PriceClient from './page.client'
 
 /**
@@ -37,14 +38,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         : [prices?.xcp != null ? `XCP ${usd(prices.xcp)}` : null, prices?.btc != null ? `BTC ${usd(prices.btc)}` : null]
   const line = facts.filter(Boolean).join(' · ')
 
-  const meta = buildStaticMetadata(
-    coin ? `${coin} Price and Market Cap` : 'BTC and XCP Price History',
-    line || undefined,
-    '/price',
-  )
-  // The segment picks a tab and adds no content of its own, so both spellings
-  // consolidate onto /price rather than competing with it.
-  return { ...meta, alternates: { canonical: '/price' } }
+  const now = coin === 'BTC' ? prices?.btc : coin === 'XCP' ? prices?.xcp : prices?.xcp && prices.btc ? (prices.xcp / prices.btc) * 1e8 : null
+  // Each is its own answer to its own search, so each is its own address.
+  return buildStaticMetadata(priceTitle(coin ?? 'RATIO', now), line || undefined, coin ? `/price/${coin}` : '/price')
 }
 
 function readCoin(segments: string[] | undefined): Coin | null {
