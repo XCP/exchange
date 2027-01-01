@@ -696,6 +696,7 @@ function Feed({ title, rows, loading, room = 6, empty, action, amount = 'Amount'
               {!only && <AssetArt asset={r.asset} className="size-9 rounded-lg" size={36} />}
               <div className="min-w-0 flex-1">
                 <Link
+                  prefetch={false}
                   href={r.href ?? `/${encodeURIComponent(r.label)}`}
                   onClick={(e) => {
                     if (!trade || !plainClick(e)) return
