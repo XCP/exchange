@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { AddressLink } from '@/components/address-link'
 import { Choices, PageShell } from '@/components/browse/page-shell'
 import { AssetArt, Change, Digits, PANEL, TabRow } from '@/components/home/live-table'
@@ -9,11 +9,14 @@ import { Empty, useStretch, Waiting } from '@/components/list-parts'
 import { VolumeChart } from '@/components/stats/volume-chart'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useAnalyticsCharts, useAnalyticsSummary, useAnalyticsTraders } from '@/lib/hooks/useAnalytics'
+import { useNow } from '@/lib/hooks/useNow'
+import { useRateThen } from '@/lib/hooks/useRateThen'
 import { useTags } from '@/lib/hooks/useTags'
 import { usePageState } from '@/lib/page-state'
+import type { DayVolume } from '@/lib/volume-bars'
 import { formatAddress } from '@/utils/format-address'
 
-const PLACES = [{ id: 'dex', label: 'DEX' }, { id: 'dispensers', label: 'Dispensers' }]
+const PLACES = [['dex', 'DEX'], ['dispensers', 'Dispensers']] as const
 const SPANS = [['30d', '30D'], ['1y', '1Y'], ['all', 'All']] as const
 const TABS = [{ id: 'assets', label: 'Top assets' }, { id: 'collections', label: 'Top collections' }]
 const ROWS = 10
@@ -32,14 +35,32 @@ export function Stats() {
   const dex = place === 'dex'
   const unit = dex ? 'XCP' : 'BTC'
   const summary = useAnalyticsSummary(span, everything)
-  const charts = useAnalyticsCharts(span, everything)
+  // All of it whichever period is shown: the one before is what it is measured against.
+  const charts = useAnalyticsCharts('all', everything)
+  const rate = useRateThen()
+  const now = useNow()
   const icons = new Map(useTags().map((t) => [t.slug, t.icon_asset ?? '']))
   const { tradeSummary: t, dispenseSummary: d } = summary
-  const days = dex ? charts.dailyTradeVolume.map((v) => ({ ...v, count: v.trades })) : charts.dailyDispenseVolume.map((v) => ({ ...v, count: v.dispenses }))
+  /** Every day in dollars at the rate of its own day, so that years apart can be told side by side. */
+  const days = useMemo(() => {
+    const byDay = new Map<number, DayVolume & { dispensed: number }>()
+    if (rate(0, 'XCP') === undefined) return []
+    const add = (at: number, usd: number, count: number, dispensed: boolean) => {
+      const d = byDay.get(at) ?? { timestamp: at, volume: 0, count: 0, dispensed: 0 }
+      byDay.set(at, { timestamp: at, volume: d.volume + usd, count: d.count + count, dispensed: d.dispensed + (dispensed ? usd : 0) })
+    }
+    for (const v of charts.dailyTradeVolume) add(v.timestamp, v.volume * (rate(v.timestamp, 'XCP') ?? 0), v.trades, false)
+    for (const v of charts.dailyBtcTradeVolume) add(v.timestamp, v.volume * (rate(v.timestamp, 'BTC') ?? 0), v.trades, false)
+    for (const v of charts.dailyDispenseVolume) add(v.timestamp, v.volume * (rate(v.timestamp, 'BTC') ?? 0), v.dispenses, true)
+    return [...byDay.values()].sort((a, b) => a.timestamp - b.timestamp)
+  }, [charts.dailyTradeVolume, charts.dailyBtcTradeVolume, charts.dailyDispenseVolume, rate])
+  const since = span === 'all' ? 0 : now - (span === '1y' ? 365 : 30) * 86_400
+  const sold = charts.dailyDispenseVolume.reduce((n, v) => n + (v.timestamp >= since ? v.dispenses : 0), 0)
   const whole = (n: number | undefined) => (n == null ? '–' : n.toLocaleString('en-US'))
-  const about = dex
-    ? `${whole(t?.tf_trades)} trades by ${whole(t?.tf_unique_traders)} traders in ${whole(t?.active_pairs)} markets`
-    : `${whole(d?.tf_dispenses)} sales to ${whole(d?.tf_unique_buyers)} buyers of ${whole(d?.active_assets)} assets`
+  const facts: [string, string][] = [
+    // The summary leaves out dispensers of some assets; the days do not.
+    ['Trades', whole(t && days.length ? t.tf_trades + sold : undefined)], ['DEX traders', whole(t?.tf_unique_traders)], ['Dispenser buyers', whole(d?.tf_unique_buyers)], ['New listings', whole(t && d ? t.tf_orders + d.tf_dispensers_created : undefined)],
+  ]
   const over = span === 'all' ? 'all time' : span === '1y' ? '1 year' : '30 days'
   const change = (c: number) => (span === 'all' || c === 0 ? null : c)
   const assets: Row[] = dex
@@ -60,16 +81,20 @@ export function Stats() {
       aside={<People place={place} span={span} everything={everything} unit={unit} over={over} />}
     >
       <section aria-label="Volume" className={PANEL}>
-        <div className="flex items-center justify-between gap-2">
-          <TabRow label="Where" tabs={PLACES} value={place} onChange={(id) => set({ place: id === 'dex' ? null : id })} />
-          <Choices label="Period" options={SPANS} value={span} onChange={(v) => set({ span: v === '1y' ? null : v })} />
-        </div>
-        <div className="mt-3">
-          {charts.error && !days.length ? <Empty>Could not load volume</Empty> : <VolumeChart key={place} days={days} span={span} unit={unit} noun={dex ? 'trades' : 'sales'} total={(dex ? t?.tf_volume : d?.tf_volume) ?? null} about={about} loading={charts.isLoading} />}
-        </div>
+        {charts.error && !days.length ? <Empty>Could not load volume</Empty> : (
+          <VolumeChart days={days} span={span} loading={charts.isLoading || !days.length}>
+            <Choices label="Period" options={SPANS} value={span} onChange={(v) => set({ span: v === '1y' ? null : v })} />
+          </VolumeChart>
+        )}
+        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-zinc-800 px-2 pt-4 tabular-nums sm:grid-cols-4">
+          {facts.map(([name, value]) => <div key={name}><dt className="text-sm text-zinc-400">{name}</dt><dd className="mt-0.5 text-xl font-semibold tracking-[-0.02em] text-zinc-50">{value}</dd></div>)}
+        </dl>
       </section>
       <section aria-label="Top lists" className={PANEL}>
-        <TabRow label="Top lists" tabs={TABS} value={tab} onChange={(id) => set({ tab: id === 'assets' ? null : id })} />
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <TabRow label="Top lists" tabs={TABS} value={tab} onChange={(id) => set({ tab: id === 'assets' ? null : id })} />
+          <Choices label="Where" options={PLACES} value={place} onChange={(id) => set({ place: id === 'dex' ? null : id })} />
+        </div>
         <TopRows key={`${place}:${tab}`} rows={tab === 'assets' ? assets : sets} unit={unit} plain={tab === 'collections'} many={dex ? 'Trades' : 'Sales'} over={over} loading={summary.isLoading} failed={summary.error != null} />
       </section>
     </PageShell>

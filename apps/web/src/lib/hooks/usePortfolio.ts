@@ -119,3 +119,21 @@ export function usePortfolioBids(address: string | null) {
   )
   return { bids: data?.bids ?? [], error, isLoading }
 }
+
+/** What something last went for in each place, and the least it is for sale at now. */
+export interface PortfolioValue {
+  asset: string
+  xcp_price: number | null
+  xcp_time: number | null
+  btc_price: number | null
+  btc_time: number | null
+  dispense_price: number | null
+  dispense_time: number | null
+  dispenser_floor: number | null
+  order_floor: number | null
+}
+
+export function usePortfolioValues(address: string | null) {
+  const { data, error, isLoading } = useDexSWR<{ values: PortfolioValue[] }>(address ? dexUrl(`/portfolio/${address}/values`) : null)
+  return { values: data?.values ?? [], error, isLoading }
+}

@@ -28,7 +28,7 @@ import { handleAssets } from "./routes/assets";
 import { handleAssetActivity } from "./routes/asset-activity";
 import { handleAssetTrades } from "./routes/asset-trades";
 import { handleAssetRankings } from "./routes/asset-rankings";
-import { handlePortfolioBids, handlePortfolioDispensers, handlePortfolioOrders } from "./routes/portfolio";
+import { handlePortfolioBids, handlePortfolioValues, handlePortfolioDispensers, handlePortfolioOrders } from "./routes/portfolio";
 import { handleDispenserStats, handleDispenserStatsList } from "./routes/dispenser-stats";
 import { handleTradeSummary } from "./routes/trade-summary";
 import { handleAnalytics } from "./routes/analytics";
@@ -242,6 +242,7 @@ app.get('/asset/:name/trades', (c) => handleAssetTrades(c.req.raw, c.env.DB, c.r
 app.get('/asset/:name/activity', (c) => handleAssetActivity(c.req.raw, c.env.DB, c.req.param('name')));
 app.get('/asset/:name/rankings', (c) => handleAssetRankings(c.req.raw, c.env.DB, c.req.param('name')));
 app.get('/portfolio/:address/bids', (c) => handlePortfolioBids(c.req.raw, c.env.DB, c.env.CP_API_BASE, c.req.param('address')));
+app.get('/portfolio/:address/values', (c) => handlePortfolioValues(c.req.raw, c.env.DB, c.env.CP_API_BASE, c.req.param('address')));
 app.get('/portfolio/:address/orders', (c) => handlePortfolioOrders(c.req.raw, c.env.DB, c.req.param('address')));
 app.get('/portfolio/:address/dispensers', (c) => handlePortfolioDispensers(c.req.raw, c.env.DB, c.req.param('address')));
 app.get('/dispenser-stats', (c) => handleDispenserStatsList(c.req.raw, c.env.DB));

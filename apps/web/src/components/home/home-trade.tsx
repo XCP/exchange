@@ -205,7 +205,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
         </FormSettings>
       </div>
       {/* XCP itself only trades at dispensers. It says so, which also keeps the form in one place from asset to asset. */}
-      <div role="group" aria-label="Where" className="mb-2 flex min-h-10 items-center gap-1">
+      <div role="group" aria-label="Where" className="mb-2 flex min-h-10 items-center rounded-2xl bg-zinc-950/60 p-1">
         {((plain ? ['btc'] : [...(swapPool ? ['swap'] : []), 'limit', 'btc']) as Way[]).map((to) => (
           <button
             key={to}
@@ -214,7 +214,7 @@ function TradeCard({ asset, pick, onChange }: { /** The page's own asset, for th
             // Nobody is selling one for bitcoin.
             disabled={to === 'btc' && way !== 'btc' && side === 'buy' && !isLoading && inStock.length === 0}
             onClick={() => go(to)}
-            className={`h-10 rounded-full px-4 font-medium transition-colors ${way === to ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 enabled:hover:text-zinc-100 disabled:text-zinc-600'}`}
+            className={`h-9 flex-1 rounded-xl px-3 font-medium transition-colors ${way === to ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 enabled:hover:text-zinc-100 disabled:text-zinc-600'}`}
           >
             {WAY[to]}
           </button>

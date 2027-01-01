@@ -8,6 +8,7 @@ import { FindAddress } from '@/components/portfolio/find-address'
 import { PortfolioActivity } from '@/components/portfolio/portfolio-activity'
 import { PortfolioAttached } from '@/components/portfolio/portfolio-attached'
 import { PortfolioBalances } from '@/components/portfolio/portfolio-balances'
+import { PortfolioSummary } from '@/components/portfolio/portfolio-summary'
 import { isAddress } from '@/lib/address'
 import { usePageState } from '@/lib/page-state'
 import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
@@ -45,6 +46,8 @@ export function Portfolio({ of }: { of?: string }) {
       lead={<>{mine ? <>{formatAddress(address)} · </> : ''}<a href={`https://www.xcp.io/address/${address}`} target="_blank" rel="noopener noreferrer" title={address} className="underline-offset-4 hover:text-zinc-100 hover:underline">View on XCP.io</a></>}
       action={<div className="flex w-full flex-wrap items-start gap-3 sm:w-auto"><FindAddress />{own && !mine && <Link href="/portfolio" className={`${QUIET_BUTTON} h-12`}>Yours</Link>}</div>}
     >
+      <div className="space-y-4">
+      <PortfolioSummary key={address} address={address} />
       <section aria-label="Portfolio" className={`min-h-96 ${PANEL}`}>
         <TabRow label="Portfolio" tabs={TABS} value={tab} onChange={(id) => set({ tab: id === TABS[0].id ? null : id })} />
         <div className="mt-3" key={address}>
@@ -56,6 +59,7 @@ export function Portfolio({ of }: { of?: string }) {
           {tab === 'activity' && <PortfolioActivity address={address} />}
         </div>
       </section>
+      </div>
     </PageShell>
   )
 }

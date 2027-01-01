@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { handleAssetTrades } from "../src/routes/asset-trades";
 import { handleDispensersLatest, handleDispensesLatest } from "../src/routes/dispensers-latest";
 import { handleOrdersLatest } from "../src/routes/orders-latest";
+import { handlePortfolioValues } from "../src/routes/portfolio";
 import { handleTags } from "../src/routes/tags";
 import { handleTradesLatest } from "../src/routes/trades-latest";
 
@@ -153,5 +154,33 @@ describe("lists that page", () => {
     assert.ok((await plan(() => handleOrdersLatest(ask("/orders/latest?status=expired&sort=expire_index:desc&count=0"), watched))).includes("idx_orders_status_expire"));
     const feed = await plan(() => handleAssetTrades(ask("/asset/RAREPEPE/trades"), watched, "RAREPEPE"));
     for (const index of ["idx_trades_base_asset", "idx_trades_quote_asset", "idx_dispenses_asset_time"]) assert.ok(feed.includes(index), feed);
+  });
+});
+
+describe("what a wallet's tokens are worth", () => {
+  it("answers for each thing held from its own markets, and says nothing of the rest", async () => {
+    const { raw, db } = database();
+    insert(raw, "pair_stats", { pair: "CARD_XCP", base_asset: "CARD", quote_asset: "XCP", last_price: 5, last_trade_time: 100 });
+    insert(raw, "pair_stats", { pair: "OTHER_XCP", base_asset: "OTHER", quote_asset: "XCP", last_price: 9, last_trade_time: 100 });
+    insert(raw, "dispenser_stats", { asset: "COIN", last_dispense_price: 0.01, last_dispense_time: 90, active_dispensers: 1, cheapest_price: 0.02 });
+    insert(raw, "dispenser_stats", { asset: "CARD", last_dispense_price: null, active_dispensers: 0, cheapest_price: 0.5 });
+    for (const [tx, price, status, side] of [["a", 7, "open", "ask"], ["b", 6, "open", "ask"], ["c", 1, "filled", "ask"], ["d", 2, "open", "bid"]] as const) {
+      insert(raw, "orders", { tx_hash: tx, pair: "CARD_XCP", base_asset: "CARD", quote_asset: "XCP", price, status, side });
+    }
+    const real = { fetch: globalThis.fetch, caches: (globalThis as { caches?: unknown }).caches };
+    globalThis.fetch = (async () => Response.json({ result: ["CARD", "COIN", "UNSOLD"].map((asset) => ({ asset, quantity_normalized: "1" })), next_cursor: null })) as typeof fetch;
+    (globalThis as { caches?: unknown }).caches = { default: { match: async () => undefined, put: async () => undefined } };
+    try {
+      const res = await handlePortfolioValues(new Request("https://api.test/"), db, "https://node.test", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT");
+      const { asset_count, values } = (await res.json()) as { asset_count: number; values: Record<string, unknown>[] };
+      assert.equal(asset_count, 3);
+      assert.deepEqual(values.map((v) => v.asset).sort(), ["CARD", "COIN"]);
+      const [card, coin] = ["CARD", "COIN"].map((a) => values.find((v) => v.asset === a)!);
+      assert.deepEqual([card.xcp_price, card.order_floor, card.dispenser_floor], [5, 6, null], "the cheapest open ask, and no closed dispenser");
+      assert.deepEqual([coin.dispense_price, coin.dispenser_floor, coin.order_floor], [0.01, 0.02, null]);
+    } finally {
+      globalThis.fetch = real.fetch;
+      (globalThis as { caches?: unknown }).caches = real.caches;
+    }
   });
 });
