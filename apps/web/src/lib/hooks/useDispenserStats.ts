@@ -27,6 +27,8 @@ export interface DispenserStats {
   total_btc_spent: number | null
   total_dispensed: number | null
   total_dispense_count: number | null
+  /** Left out of lists for trading mostly with itself. */
+  hidden?: number
   unique_buyers: number | null
   unique_sellers: number | null
   total_dispensers_created: number | null

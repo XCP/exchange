@@ -15,6 +15,8 @@ export interface AssetTrade {
   price: number
   quote_asset: string
   counterparty: string | null
+  /** Assets the same payment bought. Above one, the price is only a share of it. */
+  payment_asset_count?: number
   /** Source-table rowid — unique within a kind, so (kind, id) identifies a
    *  row where tx_hash cannot: one tx can carry several fills. */
   id: number

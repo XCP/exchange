@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // Its badge sits on the bottom bar. Errors still show without it.
+  devIndicators: false,
   async headers() {
     return [
       { source: "/.well-known/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
@@ -15,6 +17,8 @@ const nextConfig: NextConfig = {
   // were shared and indexed, so these have to keep resolving.
   async redirects() {
     return [
+      // One address for the site. A wallet is connected to one of them, not to both.
+      { source: '/:path((?!api/).*)', has: [{ type: 'host', value: 'www.xcpdex.com' }], destination: 'https://xcpdex.com/:path', permanent: false },
       // These two keep working because they are literal paths, matched ahead
       // of the deep-link catch-all below them.
       { source: '/swap/sell', destination: '/atomic/sell', permanent: true },
@@ -28,6 +32,15 @@ const nextConfig: NextConfig = {
       // URL so a share carries the side. Buying is the common case.
       // The browse surfaces live under one Explore tab set. Exact paths only
       // — /pool/:lp_asset is a detail page and stays where it is.
+      // A collection used to be a query on the list; it has a page of its own now.
+      { source: '/explore/:list(orders|dispensers)', has: [{ type: 'query', key: 'v', value: '(?<collection>[\\w-]+)' }], destination: '/explore/:list/:collection', permanent: false },
+      // Addresses from earlier versions of the site, still followed from elsewhere.
+      { source: '/asset/:asset', destination: '/:asset', permanent: false },
+      { source: '/market/:base([^_/]+)_:quote', destination: '/:base', permanent: false },
+      { source: '/markets/:asset', destination: '/:asset', permanent: false },
+      // Bitcoin is not an asset of its own here, only what others are paid for with.
+      { source: '/BTC', destination: '/price/BTC', permanent: false },
+      { source: '/address/:address', destination: '/portfolio/:address', permanent: false },
       { source: '/trade', destination: '/explore/orders', permanent: true },
       { source: '/dispensers', destination: '/explore/dispensers', permanent: true },
       { source: '/pool', destination: '/explore/pools', permanent: true },
@@ -36,17 +49,17 @@ const nextConfig: NextConfig = {
       // that case. Config redirects run before the filesystem, so this beats
       // the /pool/[lp_asset] forwarder below.
       { source: '/pool/create', destination: '/liquidity/deposit', permanent: true },
-      // An LP token is an asset, so its page lives in the asset namespace.
-      // Scoped to numeric A-names so /pool/create keeps working — Counterparty
-      // requires an LP asset to be a numeric asset, so the pattern is exact.
-      { source: '/pool/:lp(A\d+)', destination: '/:lp', permanent: true },
-      // Explore is a tab set, not a page. A bare /explore lands on its first
-      // tab rather than bouncing out of the section it just asked for.
-      { source: '/explore', destination: '/explore/assets', permanent: true },
-      // Fairminters was replaced by Launches, which sits at the top level
-      // rather than under /explore.
-      { source: '/explore/fairminters', destination: '/launches', permanent: true },
-      { source: '/explore/launches', destination: '/launches', permanent: true },
+      { source: '/explore', destination: '/explore/orders', permanent: false },
+      // Pages few people opened, now part of the ones they do. Temporary, so a
+      // browser does not hold on to them if one is brought back.
+      { source: '/explore/assets', destination: '/', permanent: false },
+      { source: '/explore/markets', destination: '/', permanent: false },
+      { source: '/deals', destination: '/explore/dispensers', permanent: false },
+      { source: '/mempool', destination: '/#mempool', permanent: false },
+      { source: '/positions', destination: '/portfolio#pools', permanent: false },
+      { source: '/launches', destination: '/explore/pools#launches', permanent: false },
+      { source: '/explore/fairminters', destination: '/explore/pools#launches', permanent: false },
+      { source: '/explore/launches', destination: '/explore/pools#launches', permanent: false },
       // Nothing is called "dispense" any more: the two sides of it are /buy
       // and /sell, and the inventory is a browse surface. Bare goes to the
       // inventory; naming an asset is an intent to buy from one.

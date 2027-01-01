@@ -23,6 +23,8 @@
 export interface PriceEvent {
   /** YYYY-MM-DD, UTC. */
   day: string
+  /** What to print when the exact day is not known, such as a month. `day` still places the dot. */
+  when?: string
   /** Shortest comprehensible label — this sits in a tooltip, not a paragraph. */
   label: string
   /** How the date was established, for anyone auditing the list. */
@@ -213,5 +215,20 @@ export const PRICE_EVENTS: PriceEvent[] = [
     label: 'First pool',
     note: 'First liquidity deposit, BITCORN / XCP',
     url: 'https://www.xcp.io/tx/a5648507864ea0d63272d57235c7419480bf9e07c0f2a612b603950c86251e05',
+  },
+  {
+    // No notice from the exchange could be found, only that it happened in
+    // October. The dot sits on the day withdrawals from its wallet jumped.
+    day: '2026-10-22',
+    when: 'October 2026',
+    label: 'Dex-Trade delists XCP',
+    note: 'Its known address, where withdrawals jumped on 22 October',
+    url: 'https://www.xcp.io/address/19fNvdGbD3dP5zqAsQhDqGyENnR5bHvZB1',
+  },
+  {
+    day: '2026-12-25',
+    label: 'Zaif delists XCP',
+    note: 'Announced that day; trading there ends on 22 January 2027',
+    url: 'https://corp.zaif.jp/info/20261225-1',
   },
 ]

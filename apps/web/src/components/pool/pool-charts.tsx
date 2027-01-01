@@ -1,5 +1,6 @@
 'use client'
 
+import { Choices } from '@/components/browse/page-shell'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   createChart,
@@ -181,10 +182,10 @@ export function PoolCharts({
     if (isDepth) {
       return (
         <>
-          <span className="text-xl font-light text-zinc-100">
+          <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-zinc-50">
             1 {baseAsset} = {formatPrice(spot)} {quoteAsset}
           </span>
-          <span className="ml-2 text-xs text-zinc-500">pool price</span>
+          <span className="ml-2 text-zinc-500">pool price</span>
         </>
       )
     }
@@ -192,8 +193,8 @@ export function PoolCharts({
       const tvl = hover ? hover.value : series.length ? series[series.length - 1].value : 0
       return (
         <>
-          <span className="text-xl font-light text-zinc-100">{formatAmount(tvl)} {quoteAsset}</span>
-          <span className="ml-2 text-xs text-zinc-500">{hoverDate ?? 'total value locked'}</span>
+          <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-zinc-50">{formatAmount(tvl)} {quoteAsset}</span>
+          <span className="ml-2 text-zinc-500">{hoverDate ?? 'total value locked'}</span>
         </>
       )
     }
@@ -202,10 +203,10 @@ export function PoolCharts({
       const total = series.reduce((sum, p) => sum + p.value, 0)
       return (
         <>
-          <span className="text-xl font-light text-zinc-100">
+          <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-zinc-50">
             {formatAmount(hover ? hover.value : total)} {baseAsset}
           </span>
-          <span className="ml-2 text-xs text-zinc-500">
+          <span className="ml-2 text-zinc-500">
             {hoverDate ? `traded · ${hoverDate}` : `traded · ${timeframe}`}
           </span>
         </>
@@ -215,15 +216,15 @@ export function PoolCharts({
     const shown = hover ? hover.value : last
     return (
       <>
-        <span className="text-xl font-light text-zinc-100">
+        <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-zinc-50">
           1 {baseAsset} = {shown != null ? formatPrice(shown) : '—'} {quoteAsset}
         </span>
         {hoverDate ? (
-          <span className="ml-2 text-xs text-zinc-500">{hoverDate}</span>
+          <span className="ml-2 text-zinc-500">{hoverDate}</span>
         ) : (
           change != null &&
           realCount > 0 && (
-            <span className={`ml-2 text-xs tabular-nums ${up ? 'text-green-400' : 'text-red-400'}`}>
+            <span className={`ml-2 tabular-nums ${up ? 'text-green-400' : 'text-red-400'}`}>
               {up ? '▲' : '▼'} {Math.abs(change).toFixed(2)}%
             </span>
           )
@@ -233,8 +234,9 @@ export function PoolCharts({
   }
 
   return (
-    <section className="rounded-sm border border-zinc-800 bg-zinc-900/40">
-      <div className="flex items-center gap-4 border-b border-zinc-800 px-4">
+    <section className="rounded-3xl bg-zinc-900/60 p-3 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6">
+        <div className="flex items-center gap-4 px-2 sm:gap-6">
         {TABS.map((t) => (
           <button
             key={t}
@@ -244,7 +246,7 @@ export function PoolCharts({
               // A readout from the previous tab would be a stale number.
               setHover(null)
             }}
-            className={`border-b-2 py-3 text-xs font-semibold uppercase tracking-wider transition-colors ${
+            className={`h-11 font-semibold tracking-tight sm:text-xl transition-colors ${
               t === tab
                 ? 'border-green-500 text-zinc-100'
                 : 'border-transparent text-zinc-500 hover:text-zinc-300'
@@ -253,9 +255,14 @@ export function PoolCharts({
             {t}
           </button>
         ))}
+        </div>
+        {/* Out of sight on Depth, which has no time to choose, but keeping its room. */}
+        <div className={isDepth ? 'invisible' : ''}>
+          <Choices label="Period" options={CHART_TIMEFRAMES.map((t) => [t, t] as const)} value={timeframe} onChange={(t) => { setTimeframe(t); setHover(null) }} />
+        </div>
       </div>
 
-      <div className="px-4 pt-4">{headline()}</div>
+      <div className="px-2 pt-2">{headline()}</div>
 
       <div className="px-2 pb-2 pt-3">
         {isDepth ? (
@@ -264,27 +271,6 @@ export function PoolCharts({
           <div ref={containerRef} />
         )}
       </div>
-
-      {/* Hidden on Depth: it has no time axis for them to act on. */}
-      {!isDepth && (
-        <div className="flex justify-end gap-1 border-t border-zinc-800 px-4 py-2">
-          {CHART_TIMEFRAMES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setTimeframe(t)
-                setHover(null)
-              }}
-              className={`rounded-sm px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                t === timeframe ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
     </section>
   )
 }
@@ -311,7 +297,7 @@ function DepthChart({
   const [at, setAt] = useState<{ price: number; size: number; side: 'buy' | 'sell' } | null>(null)
 
   if (points.length === 0) {
-    return <div className="flex h-[260px] items-center justify-center text-xs text-zinc-600">No liquidity in this pool.</div>
+    return <div className="flex h-[260px] items-center justify-center text-zinc-500">No liquidity in this pool.</div>
   }
 
   const W = 100
@@ -367,7 +353,7 @@ function DepthChart({
           />
         )}
       </svg>
-      <div className="mt-2 flex justify-between px-1 font-mono text-[10px] text-zinc-600">
+      <div className="mt-2 flex justify-between px-1 text-sm tabular-nums text-zinc-500">
         <span>{formatPrice(minPrice)}</span>
         <span className="text-zinc-500">
           {at ? (

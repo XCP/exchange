@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { AssetSelect } from '@/components/asset-select'
-import { Panel, PanelSection, AmountField, AssetChip, SelectAssetChip, MiniChip, BalancePresets } from '@/components/ui/form-kit'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, SelectAssetChip, FlipButton, MiniChip, BalancePresets, PriceRow } from '@/components/ui/form-kit'
+import { FormNotice } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useCompose } from '@/lib/wallet/useCompose'
@@ -11,20 +11,19 @@ import { useBalance } from '@/lib/hooks/useBalance'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { usePairStats } from '@/lib/hooks/usePairStats'
 import { useOrderBook } from '@/lib/hooks/useOrderBook'
-import { OrderBookLadder } from '@/components/order-book-ladder'
 import { useXcpPrice } from '@/lib/hooks/useNetworkInfo'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { toBase, totalToBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN } from '@/utils/numeric'
+import { toBase, totalToBase, fromBase, sanitizeAmountInput, fieldError, big, num, isPositive, DIVISIBLE_DECIMALS, ROUND_DOWN, ROUND_UP } from '@/utils/numeric'
 import { validExpiration } from '@/utils/form-settings'
+import { levels, onOffer, priceToTake } from '@/lib/take-price'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 
 /**
  * A resting order at a price you pick.
  *
- * Price first, because it is the decision — the presets under it are
- * shortcuts to the prices that already exist (the book's best bid/ask), so
- * setting a limit "just inside the spread" doesn't mean reading the book on
- * another page and copying a number across.
+ * The same two amounts as a trade at the market price, with the price each
+ * under them, so changing between the two moves nothing. The shortcuts beside
+ * it are the prices that already exist, so nobody has to copy one across.
  */
 
 export function LimitWidget({
@@ -33,13 +32,14 @@ export function LimitWidget({
   onAssetChange,
   quoteAsset,
   quoteLabel,
-  onQuoteChange,
+  onMoney,
+  onFlip,
   side,
   expiration,
-  compact = false,
-  showLadder = false,
+  poolPrice = null,
   seedPrice,
   seedAmount,
+  unconfirmed,
 }: {
   asset: string
   /** Route-resolved name — a subasset's longname where it has one. */
@@ -47,22 +47,14 @@ export function LimitWidget({
   onAssetChange: (asset: string, longname: string | null) => void
   quoteAsset: string
   quoteLabel: string
-  onQuoteChange: (asset: string, longname: string | null) => void
+  /** Opens the choice of what to price it in. */
+  onMoney?: () => void
+  /** Turns the trade round. */
+  onFlip?: () => void
   side: 'buy' | 'sell'
   expiration: number
-  /**
-   * Tighter layout for the rail beside an asset chart. Total stops being a
-   * full-size field: it is derived from price × amount and never typed into,
-   * so at this width it was a large input competing with the two that are
-   * actually editable. As a receipt row it reads the way the swap form's
-   * rate and minimum-received lines do.
-   */
-  compact?: boolean
-  /**
-   * The resting book beside the form. Off by default: the asset-page rail is
-   * already a narrow column beside a chart and has no room for a second one.
-   */
-  showLadder?: boolean
+  /** What the pair's pool would trade one at right now, fee included. Orders fill from it too. */
+  poolPrice?: number | null
   /**
    * Opening values, from a link that already named the trade — clicking a
    * resting order in Explore, or an old /trade/PAIR?price=…&amount=… link.
@@ -72,18 +64,25 @@ export function LimitWidget({
    */
   seedPrice?: string
   seedAmount?: string
+  /** The offer this answers is still waiting for its block. */
+  unconfirmed?: boolean
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
-  const { status: txStatus, txid, error: txError, composeOrder, reset } = useCompose()
+  const { status: txStatus, error: txError, composeOrder, describe } = useCompose()
   const { xcpUsd } = useXcpPrice()
   /**
    * URL seeds remain visible drafts and pass the same validation as typing.
    */
-  const [price, setPrice] = useState(() => sanitizeAmountInput(seedPrice ?? ''))
-  const [amount, setAmount] = useState(() => sanitizeAmountInput(seedAmount ?? ''))
-  /** Which leg the asset picker is choosing for. */
-  const [selectorLeg, setSelectorLeg] = useState<'base' | 'quote' | null>(null)
+  /** Null until it is touched, and until then the price goes where the amount needs it to. */
+  const [typedPrice, setPrice] = useState<string | null>(null)
+  /** Null until it is touched, when things that come whole start at one. */
+  const [draftAmount, setTypedAmount] = useState<string | null>(null)
+  /** The other side of the trade, when that is the one that was typed. Null while the amount is. */
+  const [typedTotal, setTypedTotal] = useState<string | null>(null)
+  /** Which was typed last, the price or the amount. It holds, and typing a total moves the other. */
+  const [holds, setHeld] = useState<'price' | 'amount'>('price')
+  const [picking, setPicking] = useState(false)
 
   // A missing pair is a normal state here: this order may create it. Read the
   // optional last price without the combined market hook's asset/holder calls,
@@ -106,10 +105,14 @@ export function LimitWidget({
   } = useAssetInfo(quoteAsset && quoteAsset !== 'XCP' ? quoteAsset : null)
   // useOrderBook takes the display market ("BASE/QUOTE") and reverses it
   // itself for core — the underscore slug is the site's own URL format.
-  const { bids, asks, spread, spreadPct, isLoading: bookLoading } = useOrderBook(asset ? `${asset}/${quoteAsset}` : '')
+  const { bids, asks, rawBids, rawAsks } = useOrderBook(asset ? `${asset}/${quoteAsset}` : '')
   const baseDivisible: boolean | undefined = baseInfo?.divisible
   const quoteDivisible: boolean | undefined =
     quoteAsset === 'XCP' ? true : quoteInfo?.divisible
+
+  const typedAmount = draftAmount ?? (seedAmount != null || seedPrice != null ? sanitizeAmountInput(seedAmount ?? '') : baseDivisible === false ? '1' : '')
+  /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
+  const single = baseDivisible !== true && typedTotal === null && typedAmount.trim() === '1'
 
   /**
    * An asset can't be its own market. Reachable straight from the URL —
@@ -124,6 +127,39 @@ export function LimitWidget({
   const bestAsk = bookPrice(asks?.[0]?.pricePlain ?? asks?.[0]?.price)
   const lastPrice = pairData?.last_price ?? null
 
+  /** Everyone on the other side, by the price that reaches them. */
+  const book = samePair ? [] : levels(side === 'buy' ? rawAsks : rawBids, side)
+  /** The dearer of two prices when buying, the lower when selling: the one that reaches further. */
+  const further = (a: ReturnType<typeof big>, b: ReturnType<typeof big>) => (side === 'buy' ? a.gt(b) : a.lt(b)) ? a : b
+  const pooled = poolPrice == null || !(poolPrice > 0) ? null : big(big(poolPrice).toFixed(DIVISIBLE_DECIMALS, side === 'buy' ? 0 : 1))
+  /** What takes the best there is: an order's price, or the pool's where that is better. */
+  const nearest = pooled && (!book[0] || !further(pooled, book[0].price).eq(pooled)) ? pooled : book[0]?.price ?? pooled
+  const seeded = sanitizeAmountInput(seedPrice ?? '')
+  const openPrice = (() => {
+    const taking = nearest && nearest === pooled ? pooled : priceToTake(book, side, isPositive(typedTotal) ? { total: big(typedTotal) } : { amount: isPositive(typedAmount) ? big(typedAmount) : 1 })
+    // Paying less than one costs is an offer for one, not for none.
+    if (side === 'buy' && baseDivisible === false && isPositive(typedTotal) && taking?.gt(big(typedTotal))) return big(typedTotal).toFixed()
+    if (!isPositive(seeded)) return seeded || (taking?.toFixed() ?? '')
+    // A row that was picked keeps its price, until more is asked for than it has.
+    const more = isPositive(typedTotal) ? big(typedTotal).gt(big(seeded).times(big(seedAmount ?? '0'))) : big(isPositive(typedAmount) ? typedAmount : '0').gt(big(seedAmount || '0'))
+    return taking && more ? further(big(seeded), taking).toFixed() : seeded
+  })()
+  const namedPrice = typedPrice ?? openPrice
+  /** An amount that was typed is meant, so a total typed after it names the price. Rounded so it is never worse than typed. */
+  const implied = (holds === 'amount' || !isPositive(namedPrice)) && isPositive(typedTotal) && isPositive(typedAmount) && toBase(typedAmount, baseDivisible).ok
+    ? big(big(typedTotal).dividedBy(big(typedAmount)).toFixed(DIVISIBLE_DECIMALS, side === 'buy' ? ROUND_DOWN : ROUND_UP)).toFixed() : null
+  const price = implied ?? namedPrice
+
+  const typedTotalResult = toBase(typedTotal ?? '', quoteDivisible)
+  /** As many as the typed total covers at this price. */
+  const amount = typedTotal === null || implied !== null ? typedAmount
+    : typedTotalResult.ok && isPositive(typedTotal) && isPositive(price) && toBase(price, true).ok && baseDivisible !== undefined
+      ? big(big(typedTotal).dividedBy(big(price)).toFixed(baseDivisible ? DIVISIBLE_DECIMALS : 0, ROUND_DOWN)).toFixed()
+      : ''
+  /** Types an amount, which takes over from any total. */
+  const setAmount = (v: string) => { setTypedAmount(v); setTypedTotal(null) }
+  const typeAmount = (v: string) => { setHeld('amount'); setAmount(sanitizeAmountInput(v)) }
+  const typePrice = (v: string) => { setHeld('price'); setPrice(sanitizeAmountInput(v)) }
   const priceNum = num(price)
   const amountNum = num(amount)
   const total = num(big(price).times(big(amount)))
@@ -138,13 +174,12 @@ export function LimitWidget({
     refreshBalance,
   } = useBalance(address, spendAsset)
   const balanceKnown = balance !== null && balanceNormalized !== null
-  const spendAmount = side === 'buy' ? total : amountNum
 
   const amountResult = toBase(amount, baseDivisible)
   const priceResult = toBase(price, true)
   const totalResult = totalToBase(price, amount, quoteDivisible, side === 'sell' ? 'ceil' : 'floor')
   const inputError =
-    !amountResult.ok && amount.trim() !== ''
+    typedTotal === null && !amountResult.ok && amount.trim() !== ''
       ? { error: amountResult.error, asset }
       : !totalResult.ok && price.trim() !== '' && amount.trim() !== ''
         ? { error: totalResult.error, asset: quoteAsset }
@@ -174,6 +209,7 @@ export function LimitWidget({
 
   const submit = () => {
     if (!ready || !amountResult.ok || !totalResult.ok) return
+    describe({ kind: side, through: 'order', asset, label: assetLabel, amount: amountNum, money: { amount: total, label: quoteLabel } })
     // Each leg carries its own scale: the base amount in the base asset's,
     // the total in the quote asset's. Mixing them is the div/indiv bug.
     if (side === 'buy') {
@@ -195,12 +231,18 @@ export function LimitWidget({
     }
   }
 
-  // "Market" takes the price that would fill now; the offsets step away from
+  /** With nobody on the other side, the last sale, unless an offer now open has already gone past it. */
+  const going = (rival: string | null) =>
+    rival && (!lastPrice || (side === 'buy' ? big(rival).gt(lastPrice) : big(rival).lt(lastPrice))) ? rival : lastPrice
+
+  // The first shortcut is the price that would fill now; the offset steps away from
   // it in the direction that rests rather than crosses.
   // Guarded on samePair too: a self-pair has no real book, but the API still
-  // answers with a nominal price, and offering "Market" off that number would
+  // answers with a nominal price, and a shortcut to that number would
   // populate the field with something meaningless.
-  const marketPrice = samePair ? null : side === 'buy' ? bestAsk ?? lastPrice : bestBid ?? lastPrice
+  const marketPrice = samePair ? null : nearest?.toFixed() ?? going(side === 'buy' ? bestBid : bestAsk)
+  /** That price by its own name. */
+  const marketName = nearest ? side === 'buy' ? 'Floor' : 'Best offer' : marketPrice === lastPrice ? 'Last sale' : side === 'buy' ? 'Best offer' : 'Floor'
 
   /**
    * Share-of-balance quick fill for the Amount field.
@@ -240,182 +282,109 @@ export function LimitWidget({
     setPrice(adjusted.toFixed(DIVISIBLE_DECIMALS, 1).replace(/\.?0+$/, ''))
   }
 
+  /** How much this price gets now. Unknown with a pool, which sells any amount at a rising price. */
+  const waitingHere = pooled || !(priceNum > 0) ? null : onOffer(book, side, big(price))
+  const reachable = waitingHere?.gt(0) ? <span className={big(amount).gt(waitingHere) ? 'text-zinc-200' : ''}>{formatAmount(num(waitingHere))} {big(amount).gt(waitingHere) ? 'now, rest waits' : side === 'buy' ? 'available' : 'wanted'}</span> : null
+
+  /** Whether a price this good is already on offer, which is the thing a price is judged by. */
+  const crosses = nearest != null && priceNum > 0 && (side === 'buy' ? big(price).gte(nearest) : big(price).lte(nearest))
+
+  const exactTotal = totalResult.ok && totalResult.raw > 0 ? fromBase(totalResult.base, quoteDivisible) : ''
+  const held = (extra = '') => !address ? null : balanceKnown ? (
+    <span className={`${insufficient ? 'text-red-400' : ''} ${extra}`}>Balance {formatAmount(balance)}</span>
+  ) : <>Balance {balanceLoading ? 'loading…' : 'unavailable'}</>
+  const presets = canPreset ? <BalancePresets onPick={applyBalancePreset} /> : undefined
+  /** Settles both sides on what the order will really say. */
+  const settle = () => {
+    if (typedTotal === null || !isPositive(amount)) return
+    if (implied !== null) setPrice(implied)
+    setAmount(amount)
+  }
+
+  /** Under one, every decimal of a price counts. */
+  const read = (v: string) => num(v) < 1 ? big(v).toFixed() : formatAmount(v)
+  const step = <MiniChip className={single ? '' : 'max-sm:hidden'} onClick={() => applyOffset(10)}>{side === 'buy' ? '−' : '+'}10%</MiniChip>
+
+  const assetTile = (
+    <PanelSection>
+      <AmountField
+        label={side === 'buy' ? 'You get' : 'You sell'}
+        value={amount}
+        shown={typedTotal === null ? undefined : formatAmount(amountNum)}
+        error={typedTotal === null && amount && !amountResult.ok ? fieldError(amountResult.error, asset) : null}
+        onChange={typeAmount}
+        chip={asset ? <AssetChip asset={asset} label={assetLabel} onClick={() => setPicking(true)} /> : <SelectAssetChip onClick={() => setPicking(true)} />}
+        meta={side === 'sell' ? presets : undefined}
+        sub={
+          <AmountFoot
+            left={side === 'sell' ? reachable : undefined}
+            right={side === 'buy' ? reachable : balanceKnown ? <button type="button" onClick={() => setAmount(balanceNormalized)} className="underline-offset-2 transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 focus-visible:underline focus-visible:outline-none">{held()}</button> : held()}
+          />
+        }
+      />
+    </PanelSection>
+  )
+  const moneyTile = (
+    <PanelSection>
+      <AmountField
+        label={side === 'buy' ? 'You pay' : 'You get'}
+        value={single ? price : typedTotal ?? exactTotal}
+        placeholder={single && marketPrice ? big(marketPrice).toFixed() : '0'}
+        shown={!single && typedTotal === null && num(exactTotal) >= 1 ? formatAmount(exactTotal) : undefined}
+        error={single ? price && !priceResult.ok ? fieldError(priceResult.error, quoteAsset) : null : typedTotal?.trim() && !typedTotalResult.ok ? fieldError(typedTotalResult.error, quoteAsset) : null}
+        onChange={(v) => single ? typePrice(v) : setTypedTotal(sanitizeAmountInput(v))}
+        onBlur={settle}
+        chip={<AssetChip asset={quoteAsset} label={quoteLabel} onClick={onMoney} />}
+        meta={side === 'buy' && !single ? presets : undefined}
+        sub={
+          <AmountFoot
+            left={totalUsd ? money(totalUsd) : ''}
+            right={typedTotal !== null && exactTotal && !big(exactTotal).isEqualTo(big(typedTotal)) ? <span className="text-zinc-300">Total {formatAmount(exactTotal)} {quoteLabel}</span> : side === 'buy' ? held() : null}
+          />
+        }
+      />
+    </PanelSection>
+  )
+
   return (
-    <div className="contents">
-      <div className="min-w-0">
+    <>
       <Panel>
-        <PanelSection>
-          <AmountField
-            label={asset && !samePair ? `Price · ${quoteLabel} per ${assetLabel}` : 'Price'}
-            value={price}
-            error={price && !priceResult.ok ? rawErrorMessage(priceResult.error, quoteAsset) : null}
-            onChange={(v) => setPrice(sanitizeAmountInput(v))}
-            placeholder={marketPrice ? big(marketPrice).toFixed() : '0'}
-            // A chip, not plain text: this leg is as selectable as the other
-            // two, and rendering it as a label made the quote look fixed.
-            chip={
-              <AssetChip
-                asset={quoteAsset}
-                label={quoteLabel}
-                onClick={() => setSelectorLeg('quote')}
-              />
-            }
-            meta={
-              // Every one of these is an offset FROM the market price, so
-              // with no asset picked — or a market with an empty book —
-              // there is nothing to offset from and they'd be dead buttons.
-              marketPrice ? (
-                // Ordered furthest-from-market to at-market, so the most
-                // aggressive option sits on the right under the thumb —
-                // mirroring Max's position in the swap form's presets.
-                //
-                // Two chips, not four. −1% went first for being inside the
-                // spread on most books here; ±5% followed for the same
-                // reason in weaker form — these books are thin enough that
-                // 5% and 10% rarely name different sides of anything, so it
-                // was a third button asking for a distinction the market
-                // could not make. What is left is "at market" and "clearly
-                // away from it", which are the two real intentions.
-                <div className="flex items-center gap-1">
-                  <MiniChip onClick={() => applyOffset(10)}>
-                    {side === 'buy' ? '−' : '+'}10%
-                  </MiniChip>
-                  <MiniChip onClick={() => applyOffset(0)}>Market</MiniChip>
-                </div>
-              ) : undefined
-            }
-            sub={
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex gap-3">
-                  {bestBid != null && <span>Bid: {formatAmount(bestBid)}</span>}
-                  {bestAsk != null && <span>Ask: {formatAmount(bestAsk)}</span>}
-                </span>
-                {/* Buying spends the QUOTE, and the quote chip is on this
-                    field — the swap form puts a balance under the field whose
-                    asset it belongs to, not wherever there is room. */}
-                {address && side === 'buy' && (
-                  <span className="text-zinc-500">
-                    Available: {balanceKnown ? formatAmount(balance) : balanceLoading ? 'loading…' : 'unavailable'}
-                  </span>
-                )}
-              </div>
-            }
-          />
-        </PanelSection>
+        {side === 'buy' ? moneyTile : assetTile}
+        <FlipButton onClick={() => onFlip?.()} />
+        {side === 'buy' ? assetTile : moneyTile}
 
-        <PanelSection>
-          <AmountField
-            label="Amount"
-            value={amount}
-            error={amount && !amountResult.ok ? rawErrorMessage(amountResult.error, asset) : null}
-            onChange={(v) => setAmount(sanitizeAmountInput(v))}
-            chip={
-              asset ? (
-                <AssetChip asset={asset} label={assetLabel} onClick={() => setSelectorLeg('base')} />
-              ) : (
-                <SelectAssetChip onClick={() => setSelectorLeg('base')} />
-              )
-            }
-            meta={canPreset ? <BalancePresets onPick={applyBalancePreset} /> : undefined}
-            sub={
-              // Every field in the swap form carries a sub row — fiat on the
-              // left, something contextual on the right — and that rhythm is
-              // what makes the sections equal height. Without one, this field
-              // rendered visibly shorter than the rest of the card.
-              <div className="flex items-center justify-between gap-2">
-                <span>{totalUsd != null ? `≈ ${fiat(totalUsd)}` : ''}</span>
-                {address && spendAsset && side === 'sell' && balanceKnown ? (
-                  <button
-                    onClick={() => setAmount(balanceNormalized)}
-                    className="transition-colors hover:text-zinc-300"
-                  >
-                    Available: {formatAmount(balance)}
-                  </button>
-                ) : address && spendAsset && side === 'sell' ? (
-                  <span>Available: {balanceLoading ? 'loading…' : 'unavailable'}</span>
-                ) : null}
-              </div>
-            }
-          />
-        </PanelSection>
+        <PriceRow
+          value={price}
+          onChange={typePrice}
+          unit={quoteLabel}
+          placeholder={marketPrice ? big(marketPrice).toFixed() : '0'}
+          error={price && !priceResult.ok ? fieldError(priceResult.error, quoteAsset) : null}
+          single={single}
+          // Each is a step away FROM the market price, so with an empty book there is nothing to offer.
+          chips={marketPrice && !single ? <>{step}<MiniChip onClick={() => applyOffset(0)}>{marketName}</MiniChip></> : undefined}
+          hint={!marketPrice ? null : single
+            ? <span className="flex items-center gap-1.5"><MiniChip onClick={() => applyOffset(0)}>{marketName} {read(marketPrice)}</MiniChip>{step}</span>
+            : <AmountFoot left={quoteAsset === 'XCP' && xcpUsd && priceNum > 0 ? money(priceNum * xcpUsd, true) : ''} right={unconfirmed ? 'Offer not confirmed yet' : `${marketName} ${read(marketPrice)}`} />}
+        />
 
-        {compact ? (
-          <PanelSection className="text-xs">
-            {/* The swap form's price line: one row, primary reading on the
-                left and its secondary on the right, no labels stacked above
-                values. Fixed height so it doesn't jump when the fiat value
-                appears. */}
-            <div className="flex h-6 items-center justify-between gap-2">
-              <span className="text-zinc-500">
-                Total <span className="text-zinc-300">{total > 0 ? formatAmount(total) : '0'} {quoteLabel}</span>
-              </span>
-              <span className="text-zinc-500">
-                {totalUsd != null ? `≈ ${fiat(totalUsd)}` : ''}
-              </span>
-            </div>
-          </PanelSection>
-        ) : (
-          <PanelSection>
-            <AmountField
-              label="Total"
-              value={total > 0 ? formatAmount(total) : ''}
-              readOnly
-              chip={<AssetChip asset={quoteAsset} label={quoteLabel} />}
-              sub={totalUsd != null ? `≈ ${fiat(totalUsd)}` : undefined}
-              meta={
-                address && side === 'buy' ? (
-                  <span className="text-xs text-zinc-500">
-                    Available: {balanceKnown ? formatAmount(balance) : balanceLoading ? 'loading…' : 'unavailable'}
-                  </span>
-                ) : undefined
-              }
-            />
-          </PanelSection>
-        )}
-
-        <PanelSection className="space-y-2">
-          {!validExpiration(expiration) && <FormNotice tone="error">Correct the expiration in Settings before submitting.</FormNotice>}
-          {amountResult.ok && totalResult.ok && <p className="break-all text-xs text-zinc-300">
-            {side === 'buy' ? 'Spend at most' : 'Receive at least'} {fromBase(totalResult.base, quoteDivisible)} {quoteLabel} for {fromBase(amountResult.base, baseDivisible)} {assetLabel}.
-          </p>}
+        <PanelSection bare className="space-y-2">
+          {!validExpiration(expiration) && <FormNotice tone="error">Check settings</FormNotice>}
           {samePair && (
-            <FormNotice tone="error">
-              {assetLabel} is on both sides of this order. Pick a different asset to price it in.
-            </FormNotice>
+            <FormNotice tone="error">Pick two different assets</FormNotice>
           )}
-          {inputError && (
-            <FormNotice tone="error">
-              {inputDetailsUnavailable
-                ? `Couldn't load ${inputError.asset}'s details. Check the asset name or try again.`
-                : rawErrorMessage(inputError.error, inputError.asset)}
-            </FormNotice>
+          {inputError && inputDetailsUnavailable && (
+            <FormNotice tone="error">{inputError.asset} didn’t load</FormNotice>
           )}
           {/* An indivisible quote asset has no fractions to round into, so a
               small price × amount lands on zero. Blocking without saying so
               looks like the button is broken. */}
           {totalResult.ok && totalResult.raw === 0 && priceNum > 0 && amountNum > 0 && (
-            <FormNotice tone="error">
-              This works out to less than one whole {quoteLabel}, which is indivisible. Raise the
-              price or the amount.
-            </FormNotice>
+            <FormNotice tone="error">Total is under 1 {quoteLabel}</FormNotice>
           )}
           {balanceError && (
-            <FormNotice tone="error">
-              Couldn&apos;t load your spendable {spendAsset} balance.{' '}
-              <button className="underline" onClick={() => void refreshBalance()}>
-                Retry
-              </button>
-              .
-            </FormNotice>
-          )}
-          {insufficient && spendAmount > 0 && (
-            <FormNotice tone="error">
-              Not enough {spendAsset} — you have {formatAmount(balance)}.
-            </FormNotice>
+            <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
           )}
           {txError && <FormNotice tone="error">{txError}</FormNotice>}
-          {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
           <ConnectCTA
             onClick={submit}
             disabled={!ready}
@@ -427,38 +396,30 @@ export function LimitWidget({
                 ? 'Select a token'
                 : samePair
                   ? 'Pick a different pair'
-                  : address && !balanceKnown
-                    ? balanceError
-                      ? 'Balance unavailable'
-                      : 'Checking balance…'
-                  : `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`}
+                  : !(priceNum > 0)
+                    ? 'Enter a price'
+                    : !(amountNum > 0)
+                      ? 'Enter an amount'
+                      : address && !balanceKnown
+                        ? balanceError
+                          ? 'Balance unavailable'
+                          : 'Checking balance…'
+                        : insufficient
+                          ? `Not enough ${side === 'buy' ? quoteLabel : assetLabel}`
+                          : crosses
+                            ? `${side === 'buy' ? 'Buy' : 'Sell'} ${assetLabel}`
+                            : `Place ${side} order`}
           </ConnectCTA>
         </PanelSection>
       </Panel>
 
       <AssetSelect
-        open={selectorLeg !== null}
-        onOpenChange={(o) => setSelectorLeg(o ? selectorLeg : null)}
-        onSelect={(a, longname) =>
-          selectorLeg === 'quote' ? onQuoteChange(a, longname) : onAssetChange(a, longname)
-        }
+        open={picking}
+        onOpenChange={setPicking}
+        onSelect={onAssetChange}
+        source={side === 'sell' && address ? 'holdings' : 'pairs'}
+        bitcoin
       />
-      </div>
-
-      {/* Only where there is room for it: the asset-page rail is already a
-          narrow column beside a chart, and /limit drops it when its own chart
-          is open, exactly as /buy and /sell drop the dispenser ladder. */}
-      {showLadder && !samePair && (
-        <OrderBookLadder
-          bids={bids ?? []}
-          asks={asks ?? []}
-          spread={spread ?? '0'}
-          spreadPct={spreadPct ?? '0'}
-          isLoading={bookLoading}
-          quoteLabel={quoteLabel}
-          onPickPrice={(p) => setPrice(p.replace(/\.?0+$/, ''))}
-        />
-      )}
-    </div>
+    </>
   )
 }

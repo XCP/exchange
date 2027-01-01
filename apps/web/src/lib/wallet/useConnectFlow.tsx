@@ -18,7 +18,8 @@ export function useConnectFlow() {
   return {
     connected: status === 'connected',
     connecting,
-    connectError,
+    // With no wallet installed the panel says so, and offers one.
+    connectError: connectError?.startsWith('No wallet') ? null : connectError,
     /** Wire to onClick. */
     start: () => void chooser.connect(),
     /** Render somewhere in the tree; null unless a panel is open. */

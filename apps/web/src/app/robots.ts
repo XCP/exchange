@@ -8,5 +8,6 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: BLOCKED_CRAWLERS, disallow: "/" },
       { userAgent: "*", allow: "/" },
     ],
+    sitemap: "https://xcpdex.com/sitemap.xml",
   };
 }

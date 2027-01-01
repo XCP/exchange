@@ -6,7 +6,7 @@ import { SatsProvider } from "@/lib/sats-context";
 import { DisplayPreferencesProvider } from "@/lib/display-preferences";
 import { TopBar } from "@/components/top-bar";
 import { Footer } from "@/components/footer";
-import { SitePresenceBadge } from "@/components/site-presence";
+import { StatusBar } from '@/components/status-bar'
 import { FathomAnalytics } from "./fathom";
 import "./globals.css";
 
@@ -22,16 +22,16 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://xcpdex.com"),
-  title: "XCP DEX - Trade Crypto Peer-to-Peer",
-  description:
-    "Peer-to-peer trading on the Counterparty Decentralized Exchange. No counterparty risk.",
+  title: { default: "Trade XCP on Bitcoin | XCP DEX", template: "%s | XCP DEX" },
+  description: "Buy and sell XCP, Rare Pepes and every other Counterparty token.",
   openGraph: {
     siteName: "XCP DEX",
     type: "website",
     locale: "en_US",
+    images: [{ url: "/og.png", width: 1200, height: 630 }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
   },
   robots: { index: true, follow: true },
 };
@@ -42,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
       <head>
         {/* Every page's data comes from origins the document never references,
             so the browser cannot discover them until React has hydrated and a
@@ -64,24 +64,20 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://api.xcp.fun" />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-zinc-950 text-zinc-100`}
+        className="bg-zinc-950 pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-zinc-100 antialiased"
       >
         <FathomAnalytics />
         <SWRProvider>
-          <DisplayPreferencesProvider>
           <SatsProvider>
+          <DisplayPreferencesProvider>
             <WalletProvider>
               <TopBar />
               {children}
               <Footer />
-              {/* Outside the Footer on purpose: the footer is suppressed on the
-                  four trading surfaces, which is where someone is most likely to
-                  care whether anyone else is around. Fixed rather than in flow so
-                  it never reserves space or shifts the page when it connects. */}
-              <SitePresenceBadge />
+              <StatusBar />
             </WalletProvider>
-          </SatsProvider>
           </DisplayPreferencesProvider>
+          </SatsProvider>
         </SWRProvider>
       </body>
     </html>

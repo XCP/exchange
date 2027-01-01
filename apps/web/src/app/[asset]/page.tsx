@@ -1,14 +1,17 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
-import { assetExists, fetchAssetInfo, fetchDispenserStats, fetchPairStats, fetchPool } from '@/lib/api/server'
+import { assetExists, fetchAssetFacts, fetchAssetState, fetchAssetInfo, fetchPool } from '@/lib/api/server'
 import { buildPoolMetadata } from '@/lib/metadata'
 import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
-import AssetPage from './page.client'
+import { AssetFacts } from '@/components/asset-facts'
+import { AssetHome } from '@/components/home/asset-home'
+import { properName } from '@/lib/proper-name'
 
 interface Props {
   params: Promise<{ asset: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 // Metadata and the page use the same pool snapshot. Production service-binding
@@ -36,28 +39,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     )
   }
 
-  // Three cached reads in parallel. Metadata must not become the slowest thing
-  // on the page, and every one of these degrades to null rather than throwing.
-  const [info, pair, disp] = await Promise.all([
-    fetchAssetInfo(asset),
-    fetchPairStats(`${asset}_XCP`),
-    fetchDispenserStats(asset),
-  ])
-
-  // XCP priced in XCP is 1, which is true and useless. Its dollar history
-  // lives at /price/XCP; here the dispenser count is the real fact.
-  const pricedInXcp = asset.toUpperCase() !== 'XCP'
-
-  return buildAssetMetadata(asset, info?.asset_longname ?? asset, {
-    price: pricedInXcp ? pair?.last_price : null,
-    change24h: pricedInXcp ? pair?.price_change_24h : null,
-    dispensers: disp?.active_dispensers,
-    supply: info?.supply_normalized,
-    locked: info?.locked,
-  })
+  // Metadata must not become the slowest thing on the page, and each of these gives null rather than throwing.
+  const info = await fetchAssetInfo(asset)
+  const state = await fetchAssetState(info?.asset ?? asset)
+  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { ...state, supply: state.supply ?? info?.supply_normalized, issued: info?.first_issuance_block_time })
 }
 
-export default async function Page({ params }: Props) {
+export default async function Page({ params, searchParams }: Props) {
   const { asset } = await params
   /**
    * A name nobody has ever issued is not a page. It used to render the full
@@ -73,6 +61,16 @@ export default async function Page({ params }: Props) {
   // Both are pages about an asset; only one of them is useful about this one.
   const pool = await loadPool(upper)
   if (pool) return <PoolDetailPage lpAsset={upper} />
-  if ((await assetExists(asset)) === 'no') notFound()
-  return <AssetPage params={params} />
+  const name = decodeURIComponent(asset)
+  // What the page itself will ask for: a subasset's own name as typed, anything else in capitals.
+  const key = name.includes('.') ? name : upper
+  const [exists, facts] = await Promise.all([assetExists(asset), fetchAssetFacts(key)])
+  if (exists === 'no') notFound()
+  // Typed in other capitals, it goes to the address with its real name, which is what the forms look things up by.
+  const real = properName(name, facts.info)
+  if (real !== name) {
+    const query = new URLSearchParams(Object.entries(await searchParams).flatMap(([k, v]) => [v ?? []].flat().map((one) => [k, one])))
+    redirect(`/${encodeURIComponent(real)}${query.size ? `?${query}` : ''}`)
+  }
+  return <AssetFacts asset={key} {...facts}><AssetHome asset={name} /></AssetFacts>
 }

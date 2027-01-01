@@ -3,6 +3,11 @@ import { createServer } from 'node:http'
 // All numeric reads in this browser suite are fixtures. No wallet is connected.
 createServer((request, response) => {
   const path = new URL(request.url, 'http://127.0.0.1:3115').pathname
+  // No asset here is a pool's token.
+  if (/^\/dex\/pools\/[^/]+$/.test(path)) {
+    response.writeHead(404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
+    return response.end('{"error":"Pool not found"}')
+  }
   const asset = path.match(/^\/v2\/assets\/([^/]+)$/)?.[1]
   const result = asset
     ? { asset, asset_longname: null, divisible: asset !== 'WHOLE', supply: 100000000, supply_normalized: '1', description: '', locked: false }

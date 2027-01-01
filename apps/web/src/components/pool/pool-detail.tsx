@@ -1,636 +1,179 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { useState } from 'react'
-import Image from 'next/image'
 import Link from 'next/link'
+import { Fact, PageShell } from '@/components/browse/page-shell'
+import { FormSettings, PoolSlippageSetting } from '@/components/form-settings'
+import { AssetArt, PANEL, PoolTape, TabRow } from '@/components/home/live-table'
+import { Empty, useStretch } from '@/components/list-parts'
+import { useUsdPer } from '@/components/home/use-pick'
 import { PoolCharts } from '@/components/pool/pool-charts'
 import { PoolManagePanel } from '@/components/pool/pool-manage-panel'
-import { FormSettings, PoolSlippageSetting } from '@/components/form-settings'
+import { FormNotice } from '@/components/ui/form-notice'
+import { useDisplayPreferences } from '@/lib/display-preferences'
+import { age } from '@/lib/age'
+import { useNow } from '@/lib/hooks/useNow'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
-import { usePool, usePoolAddressPosition, type PoolAddressPosition, type PoolDeposit, type PoolDisplayAmounts, type PoolHolder, type PoolMatch, type PoolSummary, type PoolWithdrawal } from '@/lib/hooks/usePools'
+import { usePool, usePools, usePoolAddressPosition, type PoolAddressPosition, type PoolDeposit, type PoolHolder, type PoolWithdrawal, type PoolSummary } from '@/lib/hooks/usePools'
+import { tradeHref } from '@/lib/trade-link'
 import { useWallet } from '@/lib/wallet/wallet-context'
-import { formatAddress } from '@/utils/format-address'
-import { formatAmount } from '@/utils/format-amount'
-import { fromSats } from '@/utils/numeric'
-import { formatTimeAgo } from '@/utils/format-time-ago'
-import { XCP_IMG_BASE } from '@/utils/constants'
-import { OTHER_POOL_FEE_BPS, poolFeeBps, poolFeeLabel } from '@/utils/pool-fee'
+import { poolFeeBps, poolFeeLabel } from '@/utils/pool-fee'
 
-type PoolDataTab = 'trades' | 'holders' | 'deposits' | 'withdrawals'
-const POOL_DATA_TABS: [PoolDataTab, string][] = [
-  ['trades', 'Trades'],
-  ['holders', 'Holders'],
-  ['deposits', 'Deposits'],
-  ['withdrawals', 'Withdrawals'],
-]
+const TABS = [{ id: 'matches', label: 'Matches' }, { id: 'deposits', label: 'Deposits' }, { id: 'withdrawals', label: 'Withdrawals' }, { id: 'holders', label: 'Holders' }]
 
-/**
- * The pool view, now reached at /LP_ASSET rather than /pool/LP_ASSET.
- *
- * An LP token IS an asset — it has a supply, holders and a page like any
- * other — so it lives in the asset namespace with everything else, and
- * /pool/… redirects here.
- */
-export default function PoolDetailPage({ lpAsset: lpAssetProp }: { lpAsset: string }) {
-  const lpAsset = lpAssetProp.toUpperCase()
-  const { pool, totalLpSupplyRaw, holders, deposits, withdrawals, matches, isLoading, error: poolError } = usePool(lpAsset)
+/** One pool: its price and size over time, the form to join it, and what has happened in it. */
+export default function PoolDetailPage({ lpAsset: asked }: { lpAsset: string }) {
+  const lpAsset = asked.toUpperCase()
+  const { pool, totalLpSupplyRaw, holders, deposits, withdrawals, isLoading, error } = usePool(lpAsset, 100)
   const { status: walletStatus, address } = useWallet()
-  const { position, isLoading: positionLoading, error: positionError } = usePoolAddressPosition(lpAsset, address)
-  /** The forms stay folded away until asked for — see the rail below. */
-  const [manageOpen, setManageOpen] = useState(false)
+  const { position } = usePoolAddressPosition(lpAsset, address)
   const { poolSlippage, setPoolSlippage } = useFormSettings()
-  const displayBase = pool?.display_base_asset ?? pool?.asset_a
-  const displayQuote = pool?.display_quote_asset ?? pool?.asset_b
-  const tradePair = pool?.display_pair_slug ?? (displayBase && displayQuote ? `${displayBase}_${displayQuote}` : pool?.pair)
-  const poolNotFound = poolError instanceof Error && poolError.message.includes('404')
+  const { quantity, money } = useDisplayPreferences()
+  // What has been traded is only worked out for the list of pools, not for one asked for alone.
+  const { pools } = usePools(0, 100, 'volume_30d_value', 'desc', { status: 'active', timeframe: '30d' })
+  const usdPer = useUsdPer()
+  const [tab, setTab] = useState('matches')
 
-  if (!isLoading && poolNotFound) {
+  if (!pool) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 px-4 py-8">
-        <Link href="/explore/pools" className="text-xs text-zinc-500 hover:text-zinc-300">&larr; Pools</Link>
-        <div className="mt-8 text-sm text-zinc-400">Pool not found.</div>
-      </div>
+      <PageShell title="Pool">
+        <p className="px-2 text-zinc-400">{isLoading ? 'Loading…' : error ? 'Could not load this pool just now.' : 'There is no pool here.'} <Link href="/explore/pools" className="text-zinc-100 underline underline-offset-4">All pools</Link></p>
+      </PageShell>
     )
   }
 
-  if (!isLoading && poolError) {
-    return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 px-4 py-8">
-        <Link href="/explore/pools" className="text-xs text-zinc-500 hover:text-zinc-300">&larr; Pools</Link>
-        <div className="mt-8 text-sm text-zinc-400">Could not load pool data.</div>
-      </div>
-    )
-  }
-
-  if (!isLoading && !pool) {
-    return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 px-4 py-8">
-        <Link href="/explore/pools" className="text-xs text-zinc-500 hover:text-zinc-300">&larr; Pools</Link>
-        <div className="mt-8 text-sm text-zinc-400">Pool not found.</div>
-      </div>
-    )
-  }
-
-  const pairLabel = pool ? pool.display_pair ?? `${pool.asset_a}/${pool.asset_b}` : lpAsset
-  const baseAsset = displayBase ?? ''
-  const quoteAsset = displayQuote ?? ''
-  // Reserves in the pair's display orientation, which is what every figure
-  // in the right rail and both derived charts are denominated in.
-  const reserveBase = pool?.display_base_reserve ?? pool?.reserve_a ?? 0
-  const reserveQuote = pool?.display_quote_reserve ?? pool?.reserve_b ?? 0
-  // Counterparty charges 50bps on a pool with an XCP leg and 100bps on any
-  // other pair. It is protocol, not per-pool config, so it is derived here
-  // rather than stored — and it matches what the pool list shows.
-  const feeBps = pool ? poolFeeBps(pool.asset_a, pool.asset_b) : OTHER_POOL_FEE_BPS
-  const feeTier = pool ? poolFeeLabel(pool.asset_a, pool.asset_b) : '—'
-  // Both sides of a constant-product pool are worth the same at its own
-  // price, so total value locked is twice either side.
-  const tvlQuote = reserveQuote * 2
+  const base = pool.display_base_asset ?? pool.asset_a
+  const quote = pool.display_quote_asset ?? pool.asset_b
+  const reserveBase = pool.display_base_reserve ?? pool.reserve_a
+  const reserveQuote = pool.display_quote_reserve ?? pool.reserve_b
+  const rate = usdPer[quote]
+  // A pool holds equal worth of both, so it is all worth twice either side.
+  const worth = (amount: number) => (rate == null ? `${quantity(amount)} ${quote}` : money(amount * rate))
+  const inQuote = (inBase = 0, own = 0) => inBase * (reserveBase > 0 ? reserveQuote / reserveBase : 0) + own
+  const traded = pools.find((p) => p.lp_asset === lpAsset)?.display_volume_30d_quote
+  const slug = pool.display_pair_slug ?? `${base}_${quote}`
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="mx-auto max-w-7xl px-4 py-8">
-        <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-          <Link href="/explore/pools" className="transition-colors hover:text-zinc-300">Pools</Link>
-          <span aria-hidden>›</span>
-          <span className="text-zinc-300">{pairLabel}</span>
-        </div>
-
-        <div className="mb-6 mt-3 flex flex-wrap items-center gap-3">
-          {/* Ringed in the PAGE colour, not a border colour: the front icon
-              has to punch a clean hole out of the one behind it, or the two
-              circles just look clipped. The quote sits in front because it is
-              the denominator the pair is read against. */}
-          <div className="flex shrink-0 items-center -space-x-2.5">
-            {baseAsset && (
-              <Image src={`${XCP_IMG_BASE}/icon/${baseAsset}`} alt="" width={32} height={32} className="rounded-full ring-2 ring-zinc-950" unoptimized />
-            )}
-            {quoteAsset && (
-              <Image src={`${XCP_IMG_BASE}/icon/${quoteAsset}`} alt="" width={32} height={32} className="relative rounded-full ring-2 ring-zinc-950" unoptimized />
-            )}
+    <main className="mx-auto min-h-dvh max-w-7xl px-4 pb-24 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 px-2 pb-6 pt-8 sm:pt-12">
+        <div className="flex items-center gap-4">
+          <span className="flex">{[base, quote].map((a, i) => <AssetArt key={a} asset={a} size={56} className={`size-14 rounded-full ring-4 ring-zinc-950 ${i ? '-ml-4' : ''}`} />)}</span>
+          <div>
+            <h1 className="text-3xl font-semibold tracking-[-0.03em] text-zinc-50 sm:text-4xl">{base} / {quote}</h1>
+            <p className="mt-1 text-lg text-zinc-400">Pool, {poolFeeLabel(pool.asset_a, pool.asset_b)} fee per trade</p>
           </div>
-          <h1 className="text-xl font-semibold text-zinc-100">{pairLabel}</h1>
-          <span className="rounded-sm border border-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">{feeTier}</span>
-          <span className="font-mono text-[11px] text-zinc-600">{lpAsset}</span>
         </div>
+        <Link href={tradeHref(base, { side: 'buy', way: 'swap', against: quote })} className="flex h-12 items-center rounded-full bg-zinc-100 px-6 font-semibold text-zinc-950 transition-colors hover:bg-white">Trade {base}</Link>
+      </header>
 
-        {pool && pool.restart_count > 0 && (
-          <div className="mb-4 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            This pool has restarted after LP supply reached zero. Earlier reserves may affect position deltas.
-          </div>
-        )}
+      {pool.restart_count > 0 && <div className="mb-4"><FormNotice tone="warn">Everyone took their share out of this pool once, and it was started again. Figures from before then may not add up with those after.</FormNotice></div>}
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-          <div className="min-w-0 space-y-6">
-            {pool ? (
-              <PoolCharts
-                pairSlug={tradePair ?? null}
-                lpAsset={lpAsset}
-                baseAsset={baseAsset}
-                quoteAsset={quoteAsset}
-                reserveBase={reserveBase}
-                reserveQuote={reserveQuote}
-                feeBps={feeBps}
-              />
-            ) : (
-              <div className="flex h-[360px] items-center justify-center rounded-sm border border-zinc-800 text-xs text-zinc-500">
-                Loading pool…
-              </div>
-            )}
-
-            <div className="rounded-sm border border-zinc-800">
-              <PoolDataTabs
-                holders={holders}
-                pool={pool}
-                totalLpSupplyRaw={totalLpSupplyRaw}
-                matches={matches}
-                deposits={deposits}
-                withdrawals={withdrawals}
-                loading={isLoading}
-              />
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="min-w-0 space-y-4">
+          <PoolCharts pairSlug={slug} lpAsset={lpAsset} baseAsset={base} quoteAsset={quote} reserveBase={reserveBase} reserveQuote={reserveQuote} feeBps={poolFeeBps(pool.asset_a, pool.asset_b)} />
+          <section aria-label="Activity in this pool" className={PANEL}>
+            <TabRow label="Pool" tabs={TABS} value={tab} onChange={setTab} />
+            <div className="mt-2">
+              {tab === 'matches' && <PoolTape asset={base} lpAsset={lpAsset} against={quote} />}
+              {tab === 'deposits' && <Moves key={tab} moves={deposits} base={base} quote={quote} empty="No deposits" />}
+              {tab === 'withdrawals' && <Moves key={tab} moves={withdrawals} base={base} quote={quote} empty="No withdrawals" />}
+              {tab === 'holders' && <Holders holders={holders} pool={pool} supply={totalLpSupplyRaw} />}
             </div>
-          </div>
-
-          <aside className="space-y-4">
-            {/* Read-first: the forms are one click away rather than occupying
-                the rail before anyone has decided to act. */}
-            {/* The gear appears with the form it configures. This page has no
-                mode tabs to hang it from, so it sits beside the disclosure. */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setManageOpen((v) => !v)}
-                className={`w-full rounded-sm px-3 py-2.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  manageOpen
-                    ? 'border border-zinc-700 bg-zinc-900 text-zinc-300 hover:text-zinc-100'
-                    : 'bg-green-500 text-zinc-950 hover:bg-green-400'
-                }`}
-              >
-                {manageOpen ? 'Close' : '+ Add or remove liquidity'}
-              </button>
-              {manageOpen && (
-                <FormSettings>
-                  <PoolSlippageSetting value={poolSlippage} onChange={setPoolSlippage} />
-                </FormSettings>
-              )}
-            </div>
-
-            {manageOpen && pool && (
-              <PoolManagePanel
-                pool={pool}
-                position={position}
-                walletStatus={walletStatus}
-                address={address}
-                slippagePercent={poolSlippage}
-              />
-            )}
-
-            {pool && (
-              <div className="rounded-sm border border-zinc-800 bg-zinc-900/40 p-4">
-                <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">Stats</h2>
-
-                <p className="text-[11px] text-zinc-500">Pool balances</p>
-                <div className="mt-1 flex items-baseline justify-between gap-2 font-mono text-xs text-zinc-200">
-                  <span>{formatAmount(reserveBase)} {baseAsset}</span>
-                  <span>{formatAmount(reserveQuote)} {quoteAsset}</span>
-                </div>
-                {/* Always half and half by construction — the bar is there to
-                    show the split holds, and to read the two sides as one
-                    quantity rather than two unrelated numbers. */}
-                <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                  <span className="w-1/2 bg-green-500/70" />
-                  <span className="w-1/2 bg-zinc-600" />
-                </div>
-
-                <div className="mt-4 border-t border-zinc-800 pt-1">
-                <SidebarMetric label={`TVL (${quoteAsset})`} value={formatAmount(tvlQuote)} />
-                <SidebarMetric label="Price" value={pool.display_price != null ? `${formatAmount(pool.display_price)} ${quoteAsset}` : '—'} />
-                <SidebarMetric label={`Volume 24h (${quoteAsset})`} value={formatAmount(pool.display_volume_24h_quote ?? 0)} />
-                <SidebarMetric label={`Fees 24h (${quoteAsset})`} value={formatAmount(pool.display_fees_24h_quote ?? 0)} />
-                <SidebarMetric label="Fee APY (24h)" value={formatApy(pool.implied_fee_apy_24h)} />
-                <SidebarMetric label="Trades" value={pool.match_count.toLocaleString()} />
-                </div>
-              </div>
-            )}
-
-            {pool && <PoolKeyDetails pool={pool} totalLpSupplyRaw={totalLpSupplyRaw} />}
-
-            {/* Renders its own connect / empty / loading states, so it is not
-                gated on there being a position to show. */}
-            {pool && (
-              <YourPositionPanel
-                pool={pool}
-                position={position}
-                loading={positionLoading}
-                error={positionError}
-                walletStatus={walletStatus}
-                address={address}
-              />
-            )}
-          </aside>
+          </section>
         </div>
+        <aside className="order-first min-w-0 space-y-4 xl:order-none">
+          <section aria-label="Your liquidity" className={PANEL}>
+            <div className="mb-2 flex items-center justify-between pl-2">
+              <h2 className="text-xl font-semibold text-zinc-100">Your liquidity</h2>
+              <FormSettings><PoolSlippageSetting value={poolSlippage} onChange={setPoolSlippage} /></FormSettings>
+            </div>
+            {position && position.balance.balance_raw > 0 && <Yours position={position} worth={(b, q) => worth(inQuote(b, q))} />}
+            <PoolManagePanel pool={pool} position={position} walletStatus={walletStatus} address={address} slippagePercent={poolSlippage} />
+          </section>
+          <section aria-label="About this pool" className={PANEL}>
+            <div className="px-2">
+              <h2 className="text-xl font-semibold text-zinc-100">In the pool</h2>
+              <p className="mt-3 text-3xl font-semibold tabular-nums tracking-[-0.02em] text-zinc-50">{worth(reserveQuote * 2)}</p>
+              <p className="tabular-nums text-zinc-400">{quantity(reserveBase)} {base} and {quantity(reserveQuote)} {quote}</p>
+              <dl className="mt-3 border-t border-zinc-800 pt-3">
+                <Fact label="Traded in 30 days">{traded == null ? '–' : worth(traded)}</Fact>
+                <Fact label="Fees in 30 days">{worth(inQuote(pool.display_fees_30d_base, pool.display_fees_30d_quote))}</Fact>
+                <Fact label="Which pays, a year">{pool.implied_fee_apy_30d == null ? '–' : `${(pool.implied_fee_apy_30d * 100).toFixed(1)}%`}</Fact>
+                <Fact label="Trades so far">{pool.match_count.toLocaleString('en-US')}</Fact>
+                <Fact label="Pool token"><a href={`https://www.xcp.io/asset/${lpAsset}`} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">{lpAsset}</a></Fact>
+              </dl>
+            </div>
+          </section>
+        </aside>
       </div>
+    </main>
+  )
+}
 
+const CAVEATS: Record<string, string> = {
+  lp_balance_changed_outside_pool_deposit_withdraw: 'Some of your pool tokens were sent or received, so what you put in is a guess.',
+  pool_restarted: 'This pool was started again, so what you put in is a guess.',
+}
+
+function Yours({ position: p, worth }: { position: PoolAddressPosition; worth: (base: number, quote: number) => string }) {
+  const { quantity } = useDisplayPreferences()
+  const both = (d: { base_quantity: number; quote_quantity: number; base_asset: string; quote_asset: string }) => `${quantity(d.base_quantity)} ${d.base_asset} and ${quantity(d.quote_quantity)} ${d.quote_asset}`
+  return (
+    <div className="mb-3 px-2 tabular-nums">
+      <p className="text-3xl font-semibold tracking-[-0.02em] text-zinc-50">{worth(p.display_claim.base_quantity, p.display_claim.quote_quantity)}</p>
+      <p className="text-zinc-400">{both(p.display_claim)}, {p.ownership == null ? '–' : `${(p.ownership * 100).toFixed(2)}%`} of the pool</p>
+      <p className="text-zinc-400">You put in {both(p.display_net_deposited)}</p>
+      {p.position_basis.caveats.map((c) => <p key={c} className="mt-1 text-sm text-amber-300">{CAVEATS[c] ?? c}</p>)}
     </div>
   )
 }
 
-function PoolKeyDetails({ pool, totalLpSupplyRaw }: { pool: PoolSummary; totalLpSupplyRaw: number }) {
-  const baseAsset = pool.display_base_asset ?? pool.asset_a
-  const quoteAsset = pool.display_quote_asset ?? pool.asset_b
-  // LP tokens are always divisible.
-  const totalSupply = fromSats(totalLpSupplyRaw)
-
-  return (
-    <section className="border-b border-zinc-800">
-      <div className="px-3 py-2 border-b border-zinc-800 text-xs font-medium text-zinc-300">Pool Details</div>
-      <div className="p-3 space-y-2">
-        <SidebarMetric label="Base Liquidity" value={`${formatAmount(pool.display_base_reserve ?? pool.reserve_a)} ${baseAsset}`} />
-        <SidebarMetric label="Quote Liquidity" value={`${formatAmount(pool.display_quote_reserve ?? pool.reserve_b)} ${quoteAsset}`} />
-        <SidebarMetric label="LP Supply" value={formatAmount(totalSupply)} />
-        <SidebarMetric label="Fees" value={`${formatDisplayFees(pool)} ${baseAsset}/${quoteAsset}`} />
-        <SidebarMetric label="Fee APY (30D)" value={formatApy(pool.implied_fee_apy_30d)} />
-      </div>
-    </section>
-  )
-}
-
-function SidebarMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-xs text-zinc-500">{label}</span>
-      <span className="text-xs text-zinc-300 font-mono text-right">{value}</span>
-    </div>
-  )
-}
-
-function PoolDataTabs({
-  holders,
-  pool,
-  totalLpSupplyRaw,
-  matches,
-  deposits,
-  withdrawals,
-  loading,
-}: {
-  holders: PoolHolder[]
-  pool: PoolSummary | null
-  totalLpSupplyRaw: number
-  matches: PoolMatch[]
-  deposits: PoolDeposit[]
-  withdrawals: PoolWithdrawal[]
-  loading: boolean
-}) {
-  const [activeTab, setActiveTab] = useState<PoolDataTab>('trades')
-
+/** What people have put in, or taken out, newest first. */
+function Moves({ moves, base, quote, empty }: { moves: (PoolDeposit | PoolWithdrawal)[]; base: string; quote: string; empty: string }) {
+  const { quantity } = useDisplayPreferences()
+  const now = useNow()
+  const [shown, more] = useStretch(moves, 10)
+  if (!moves.length) return <Empty>{empty}</Empty>
   return (
     <>
-      <div className="flex border-b border-zinc-800">
-        {POOL_DATA_TABS.map(([tab, label]) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-              activeTab === tab
-                ? 'text-zinc-100 border-b-2 border-green-500'
-                : 'text-zinc-500 border-b-2 border-transparent hover:text-zinc-300'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="h-[340px] overflow-y-auto">
-        <PoolTabContent
-          activeTab={activeTab}
-          holders={holders}
-          pool={pool}
-          totalLpSupplyRaw={totalLpSupplyRaw}
-          matches={matches}
-          deposits={deposits}
-          withdrawals={withdrawals}
-          loading={loading}
-        />
-      </div>
+      <ul className="tabular-nums">
+        {shown.map((m) => {
+          const [a, b] = m.asset_a === base ? [m.quantity_a, m.quantity_b] : [m.quantity_b, m.quantity_a]
+          return (
+            <li key={m.event_index} className="flex h-12 items-center gap-4 rounded-xl px-2">
+              <AddressLink address={m.source} className="text-zinc-300 underline-offset-4 hover:underline max-sm:hidden" />
+              <span className="min-w-0 flex-1 truncate text-zinc-100 sm:text-right">{quantity(a)} {base} and {quantity(b)} {quote}</span>
+              <a href={`https://www.xcp.io/tx/${m.tx_hash}`} target="_blank" rel="noopener noreferrer" className="w-10 shrink-0 text-right text-zinc-400 underline-offset-4 hover:underline">{now ? age(m.block_time, now) : ''}</a>
+            </li>
+          )
+        })}
+      </ul>
+      {more}
     </>
   )
 }
 
-function PoolTabContent({
-  activeTab,
-  holders,
-  pool,
-  totalLpSupplyRaw,
-  matches,
-  deposits,
-  withdrawals,
-  loading,
-}: {
-  activeTab: PoolDataTab
-  holders: PoolHolder[]
-  pool: PoolSummary | null
-  totalLpSupplyRaw: number
-  matches: PoolMatch[]
-  deposits: PoolDeposit[]
-  withdrawals: PoolWithdrawal[]
-  loading: boolean
-}) {
-  if (activeTab === 'holders') {
-    return <PoolHoldersTable holders={holders} pool={pool} totalLpSupplyRaw={totalLpSupplyRaw} loading={loading} />
-  }
-  if (activeTab === 'deposits') {
-    return <DepositsTable deposits={deposits} pool={pool} loading={loading} />
-  }
-  if (activeTab === 'withdrawals') {
-    return <WithdrawalsTable withdrawals={withdrawals} pool={pool} loading={loading} />
-  }
-  return <MatchesTable matches={matches} loading={loading} />
-}
-
-function formatApy(apy: number | null | undefined) {
-  if (apy == null || !Number.isFinite(apy)) return '-'
-  return `${(apy * 100).toFixed(2)}%`
-}
-
-function formatDisplayFees(pool: PoolSummary) {
-  const baseFees = pool.display_base_asset === pool.asset_a ? pool.total_fees_a : pool.total_fees_b
-  const quoteFees = pool.display_quote_asset === pool.asset_a ? pool.total_fees_a : pool.total_fees_b
-  return `${formatAmount(baseFees)} / ${formatAmount(quoteFees)}`
-}
-
-function formatPct(value: number | null | undefined, decimals = 2) {
-  if (value == null || !Number.isFinite(value)) return '-'
-  return `${(value * 100).toFixed(decimals)}%`
-}
-
-function formatSignedAmount(value: number, asset: string) {
-  const sign = value > 0 ? '+' : ''
-  return `${sign}${formatAmount(value)} ${asset}`
-}
-
-function formatDisplayAmounts(amounts: PoolDisplayAmounts) {
-  return `${formatAmount(amounts.base_quantity)} ${amounts.base_asset} / ${formatAmount(amounts.quote_quantity)} ${amounts.quote_asset}`
-}
-
-function caveatLabel(caveat: string) {
-  if (caveat === 'lp_balance_changed_outside_pool_deposit_withdraw') {
-    return 'LP balance changed outside direct deposits or withdrawals.'
-  }
-  if (caveat === 'pool_restarted') {
-    return 'Pool restart can make deposit-basis comparisons less precise.'
-  }
-  return caveat
-}
-
-function YourPositionPanel({
-  pool,
-  position,
-  loading,
-  error,
-  walletStatus,
-  address,
-}: {
-  pool: PoolSummary
-  position: PoolAddressPosition | null
-  loading: boolean
-  error: unknown
-  walletStatus: 'not_detected' | 'disconnected' | 'connected'
-  address: string | null
-}) {
-  const baseAsset = pool.display_base_asset ?? pool.asset_a
-  const quoteAsset = pool.display_quote_asset ?? pool.asset_b
-  const feeA = position?.fees.find((fee) => fee.fee_asset === pool.asset_a)?.fee_quantity ?? 0
-  const feeB = position?.fees.find((fee) => fee.fee_asset === pool.asset_b)?.fee_quantity ?? 0
-  const baseFees = baseAsset === pool.asset_a ? feeA : feeB
-  const quoteFees = quoteAsset === pool.asset_a ? feeA : feeB
-
+function Holders({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSummary; supply: number }) {
+  const { quantity } = useDisplayPreferences()
+  const [shown, more] = useStretch(holders, 10)
+  if (!holders.length) return <Empty>No holders</Empty>
   return (
-    <section className="mb-6 bg-zinc-900/50 border border-zinc-800 rounded-sm">
-      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-zinc-800">
-        <div>
-          <div className="text-xs font-medium text-zinc-300">Your LP Position</div>
-          <div className="text-[11px] text-zinc-500 font-mono">{address ? formatAddress(address) : 'Wallet not connected'}</div>
-        </div>
-      </div>
-
-      {walletStatus !== 'connected' ? (
-        <div className="px-3 py-4 text-xs text-zinc-500">Connect from the wallet menu to see LP balance, reserve claim, and deposit-basis estimate.</div>
-      ) : error ? (
-        <div className="px-3 py-4 text-xs text-zinc-500">Could not load your pool position.</div>
-      ) : loading ? (
-        <div className="px-3 py-4 text-xs text-zinc-500">Loading position...</div>
-      ) : !position || position.balance.balance_raw <= 0 ? (
-        <div className="px-3 py-4 text-xs text-zinc-500">No LP position found for this wallet.</div>
-      ) : (
-        <div className="p-3 space-y-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            <PositionMetric label="LP Balance" value={formatAmount(position.balance.balance)} />
-            <PositionMetric label="Pool Share" value={formatPct(position.ownership)} />
-            <PositionMetric label="Current Claim" value={formatDisplayAmounts(position.display_claim)} />
-            <PositionMetric label="Implied Fee Share" value={`${formatAmount(baseFees)} ${baseAsset} / ${formatAmount(quoteFees)} ${quoteAsset}`} />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <div className="border border-zinc-800 rounded-sm p-3">
-              <div className="text-[11px] uppercase tracking-wide text-zinc-600 mb-1">Net Deposited</div>
-              <div className="text-xs text-zinc-300 font-mono">{formatDisplayAmounts(position.display_net_deposited)}</div>
-            </div>
-            <div className="border border-zinc-800 rounded-sm p-3">
-              <div className="text-[11px] uppercase tracking-wide text-zinc-600 mb-1">Claim vs Deposits</div>
-              <div className="text-xs text-zinc-300 font-mono">
-                {formatSignedAmount(position.display_claim_vs_deposits.base_quantity, position.display_claim_vs_deposits.base_asset)}
-                <span className="text-zinc-600"> / </span>
-                {formatSignedAmount(position.display_claim_vs_deposits.quote_quantity, position.display_claim_vs_deposits.quote_asset)}
-              </div>
-              <div className="mt-1 text-[11px] text-zinc-600">
-                Deposit-basis estimate, not realized PnL.
-              </div>
-            </div>
-          </div>
-
-          {position.position_basis.caveats.length > 0 && (
-            <div className="border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 rounded-sm space-y-1">
-              {position.position_basis.caveats.map((caveat) => (
-                <div key={caveat}>{caveatLabel(caveat)}</div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function PositionMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border border-zinc-800 rounded-sm p-3 min-w-0">
-      <div className="text-[11px] uppercase tracking-wide text-zinc-600 mb-1">{label}</div>
-      <div className="text-xs text-zinc-300 font-mono break-words">{value}</div>
-    </div>
-  )
-}
-
-function formatPoolAmounts(pool: PoolSummary | null, quantityA: number, quantityB: number) {
-  if (!pool) return `${formatAmount(quantityA)} / ${formatAmount(quantityB)}`
-  const baseAsset = pool.display_base_asset ?? pool.asset_a
-  const quoteAsset = pool.display_quote_asset ?? pool.asset_b
-  const baseQuantity = baseAsset === pool.asset_a ? quantityA : quantityB
-  const quoteQuantity = quoteAsset === pool.asset_a ? quantityA : quantityB
-  return `${formatAmount(baseQuantity)} ${baseAsset} / ${formatAmount(quoteQuantity)} ${quoteAsset}`
-}
-
-function PoolHoldersTable({
-  holders,
-  pool,
-  totalLpSupplyRaw,
-  loading,
-}: {
-  holders: PoolHolder[]
-  pool: PoolSummary | null
-  totalLpSupplyRaw: number
-  loading: boolean
-}) {
-  return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-xs whitespace-nowrap">
-      <thead>
-        <tr className="text-zinc-500 border-b border-zinc-800">
-          <th className="text-left font-normal px-3 py-1.5">Address</th>
-          <th className="text-right font-normal px-3 py-1.5">LP Balance</th>
-          <th className="text-right font-normal px-3 py-1.5">Share</th>
-          <th className="text-right font-normal px-3 py-1.5">Claim</th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading || holders.length === 0 || !pool ? (
-          <EmptyRow cols={4} loading={loading} label="holders" />
-        ) : holders.map((holder) => {
-          const ownership = totalLpSupplyRaw > 0 ? holder.balance_raw / totalLpSupplyRaw : 0
-          const claimBase = (pool.display_base_reserve ?? pool.reserve_a) * ownership
-          const claimQuote = (pool.display_quote_reserve ?? pool.reserve_b) * ownership
-          const baseAsset = pool.display_base_asset ?? pool.asset_a
-          const quoteAsset = pool.display_quote_asset ?? pool.asset_b
-
+    <>
+      <ul className="tabular-nums">
+        {shown.map((h) => {
+          const share = supply > 0 ? h.balance_raw / supply : 0
+          const address = h.owner_address ?? h.address
           return (
-            <tr key={holder.holder} className="border-b border-zinc-800/30 last:border-0">
-              <td className="px-3 py-1.5 text-zinc-500 font-mono" title={holder.holder}>
-                {holder.holder_type === 'utxo' ? `${formatAddress(holder.owner_address ?? holder.address)} UTXO` : formatAddress(holder.address)}
-              </td>
-              <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(holder.balance)}</td>
-              <td className="px-3 py-1.5 text-right text-zinc-500 font-mono">{(ownership * 100).toFixed(2)}%</td>
-              <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">
-                {formatAmount(claimBase)} {baseAsset} / {formatAmount(claimQuote)} {quoteAsset}
-              </td>
-            </tr>
+            <li key={h.holder} className="flex h-12 items-center gap-4 rounded-xl px-2">
+              <AddressLink address={address} className="flex-1 text-zinc-300 underline-offset-4 hover:underline" />
+              <span className="hidden text-zinc-400 sm:block">{quantity(pool.reserve_a * share)} {pool.asset_a} and {quantity(pool.reserve_b * share)} {pool.asset_b}</span>
+              <span className="w-20 text-right text-zinc-100">{(share * 100).toFixed(2)}%</span>
+            </li>
           )
         })}
-      </tbody>
-    </table>
-    </div>
-  )
-}
-
-function MatchesTable({ matches, loading }: { matches: PoolMatch[]; loading: boolean }) {
-  return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-xs whitespace-nowrap">
-      <thead>
-        <tr className="text-zinc-500 border-b border-zinc-800">
-          <th className="text-left font-normal px-3 py-1.5">Time</th>
-          <th className="text-left font-normal px-3 py-1.5">Address</th>
-          <th className="text-right font-normal px-3 py-1.5">Paid</th>
-          <th className="text-right font-normal px-3 py-1.5">Received</th>
-          <th className="text-right font-normal px-3 py-1.5">Fee</th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading || matches.length === 0 ? (
-          <EmptyRow cols={5} loading={loading} label="matches" />
-        ) : matches.map((match) => (
-          <tr key={match.event_index} className="border-b border-zinc-800/30 last:border-0">
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatTimeAgo(match.block_time)}</td>
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatAddress(match.source)}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(match.backward_quantity)} {match.backward_asset}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(match.forward_quantity)} {match.forward_asset}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(match.fee_quantity)} {match.fee_asset}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
-  )
-}
-
-function DepositsTable({ deposits, pool, loading }: { deposits: PoolDeposit[]; pool: PoolSummary | null; loading: boolean }) {
-  return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-xs whitespace-nowrap">
-      <thead>
-        <tr className="text-zinc-500 border-b border-zinc-800">
-          <th className="text-left font-normal px-3 py-1.5">Time</th>
-          <th className="text-left font-normal px-3 py-1.5">Address</th>
-          <th className="text-right font-normal px-3 py-1.5">Assets</th>
-          <th className="text-right font-normal px-3 py-1.5">LP Minted</th>
-          <th className="text-right font-normal px-3 py-1.5">Type</th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading || deposits.length === 0 ? (
-          <EmptyRow cols={5} loading={loading} label="deposits" />
-        ) : deposits.map((deposit) => (
-          <tr key={deposit.event_index} className="border-b border-zinc-800/30 last:border-0">
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatTimeAgo(deposit.block_time)}</td>
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatAddress(deposit.source)}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">
-              {formatPoolAmounts(pool, deposit.quantity_a, deposit.quantity_b)}
-            </td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(deposit.quantity_minted)}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-500">{deposit.is_restart ? 'Restart' : 'Deposit'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
-  )
-}
-
-function WithdrawalsTable({ withdrawals, pool, loading }: { withdrawals: PoolWithdrawal[]; pool: PoolSummary | null; loading: boolean }) {
-  return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-xs whitespace-nowrap">
-      <thead>
-        <tr className="text-zinc-500 border-b border-zinc-800">
-          <th className="text-left font-normal px-3 py-1.5">Time</th>
-          <th className="text-left font-normal px-3 py-1.5">Address</th>
-          <th className="text-right font-normal px-3 py-1.5">Assets</th>
-          <th className="text-right font-normal px-3 py-1.5">LP Burned</th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading || withdrawals.length === 0 ? (
-          <EmptyRow cols={4} loading={loading} label="withdrawals" />
-        ) : withdrawals.map((withdrawal) => (
-          <tr key={withdrawal.event_index} className="border-b border-zinc-800/30 last:border-0">
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatTimeAgo(withdrawal.block_time)}</td>
-            <td className="px-3 py-1.5 text-zinc-500 font-mono">{formatAddress(withdrawal.source)}</td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">
-              {formatPoolAmounts(pool, withdrawal.quantity_a, withdrawal.quantity_b)}
-            </td>
-            <td className="px-3 py-1.5 text-right text-zinc-400 font-mono">{formatAmount(withdrawal.quantity_destroyed)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
-  )
-}
-
-function EmptyRow({ cols, loading, label }: { cols: number; loading: boolean; label: string }) {
-  return (
-    <tr>
-      <td colSpan={cols} className="text-center py-8 text-zinc-500 text-xs">
-        {loading ? `Loading ${label}...` : `No ${label} indexed yet`}
-      </td>
-    </tr>
+      </ul>
+      {more}
+    </>
   )
 }

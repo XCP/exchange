@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import useSWR from 'swr'
 import { fetcher, dexUrl } from '@/lib/api/client'
 
@@ -15,6 +16,8 @@ export interface MempoolEntry {
   get_quantity: number | null
   destination: string | null
   dispenser_tx_hash: string | null
+  /** The seller is closing this dispenser. Missing until the API that sends it is live. */
+  dispenser_closing?: boolean
   btc_amount: number | null
   /** Display units. Null when the asset's divisibility could not be
    *  established — the API returns null rather than guessing, because a wrong
@@ -65,8 +68,18 @@ export function useMempool(kind?: string) {
   }
 }
 
+/** What counts as trading here. Sends, burns and issuances belong on an explorer. */
+const TRADING = new Set(['order', 'match', 'dispense', 'dispenser'])
+
+/** The mempool as a trader cares about it: orders, matches, dispensers and dispenses. */
+export function useTradingMempool() {
+  const { entries, upstreamOk, isLoading } = useMempool()
+  const trading = useMemo(() => entries.filter((e) => TRADING.has(e.kind)), [entries])
+  return { entries: trading, count: trading.length, upstreamOk, isLoading }
+}
+
 /**
- * Dispensers with an unconfirmed buy already in flight.
+ * Dispensers with something unconfirmed in flight: a buy, or the seller closing.
  *
  * A dispenser is first-come, first-served at the block level: two payments in
  * the same block are paid in transaction order, and a dispenser holding one lot
@@ -79,25 +92,19 @@ export function useMempool(kind?: string) {
  * can be replaced, dropped, or mined against a dispenser deep enough to serve
  * both buyers, and a row vanishing with no explanation is worse than a row that
  * says why it is greyed.
- */
-export function useMempoolDispenses(): Set<string> {
-  const { entries } = useMempool('dispense')
-  const pending = new Set<string>()
-  for (const e of entries) if (e.dispenser_tx_hash) pending.add(e.dispenser_tx_hash)
-  return pending
-}
-
-/**
- * Your own transactions that are broadcast but not yet confirmed.
  *
- * The portfolio tables are built from our indexed database, which by
- * definition only knows about confirmed state — so an order you placed ten
- * seconds ago simply was not there, and the honest reading of an empty table
- * was "it did not work". These fill that gap without pretending the
- * transaction has settled.
+ * A closing dispenser still pays, until five blocks after its close confirms.
+ * A payment that lands later than that gets nothing, so it is treated the same.
  */
-export function useMyPending(address: string | null | undefined, kind?: string) {
-  const { entries } = useMempool(kind)
-  if (!address) return []
-  return entries.filter((e) => e.source === address)
+export function useDispensersInFlight(): { buying: Set<string>; closing: Set<string> } {
+  const { entries } = useMempool('dispense,dispenser')
+  return useMemo(() => {
+    const buying = new Set<string>(), closing = new Set<string>()
+    for (const e of entries) {
+      if (!e.dispenser_tx_hash) continue
+      if (e.kind === 'dispense') buying.add(e.dispenser_tx_hash)
+      else if (e.dispenser_closing) closing.add(e.dispenser_tx_hash)
+    }
+    return { buying, closing }
+  }, [entries])
 }

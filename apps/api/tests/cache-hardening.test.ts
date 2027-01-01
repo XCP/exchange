@@ -226,6 +226,38 @@ test("/assets accepts its full 200-name filter within D1's bind limit", async ()
   sqlite.close();
 });
 
+test("/mempool names the dispenser a seller is closing, and does not mistake a refill for one", async () => {
+  const { sqlite, db } = cacheFixture();
+  const originalFetch = globalThis.fetch;
+  try {
+    const update = (tx_hash: string, dispenser: string, status: number) => ({
+      event: "DISPENSER_UPDATE", tx_hash, timestamp: 100, params: { asset: "XCP", source: "seller", status, tx_hash: dispenser },
+    });
+    globalThis.fetch = async () =>
+      Response.json({
+        result: [
+          update("close", "disp1", 11),
+          update("refill", "disp2", 0),
+          // A buy that empties a dispenser closes it too, and stays a buy: events come newest first.
+          { event: "DISPENSE", tx_hash: "buy", timestamp: 100, params: { asset: "XCP", dispenser_tx_hash: "disp3" } },
+          update("buy", "disp3", 10),
+        ],
+      });
+    const res = await handleMempool(
+      new Request("https://api.xcpdex.com/mempool?kind=dispense,dispenser"),
+      { CP_API_BASE: "https://core.test", DB: db }
+    );
+    const body = (await res.json()) as { entries: { tx_hash: string; kind: string; dispenser_tx_hash: string; dispenser_closing: boolean }[] };
+    assert.deepEqual(
+      body.entries.map((e) => [e.tx_hash, e.kind, e.dispenser_tx_hash, e.dispenser_closing]),
+      [["close", "dispenser", "disp1", true], ["refill", "dispenser", "disp2", false], ["buy", "dispense", "disp3", false]]
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    sqlite.close();
+  }
+});
+
 test("/mempool normalizes quantities when more than 100 assets are pending", async () => {
   const { sqlite, db } = cacheFixture();
   const insert = sqlite.prepare("INSERT INTO assets (asset, divisible) VALUES (?, 1)");

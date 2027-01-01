@@ -38,9 +38,8 @@ function visitorId(): string {
  *
  * Renders nothing until the first count arrives, and nothing again if the
  * socket never connects. This is ambience; no other feature depends on it, and
- * it must never be the reason something on the page looks broken. It sits
- * inline in the footer rather than floating over the content, so there is no
- * overlay competing with the trade forms.
+ * it must never be the reason something on the page looks broken. It sits at
+ * the end of the bottom bar, so its late arrival moves nothing.
  */
 export function SitePresenceBadge() {
   const [count, setCount] = useState<number | null>(null)
@@ -92,33 +91,10 @@ export function SitePresenceBadge() {
 
   if (count === null) return null
 
-  /**
-   * Fixed to the bottom-left rather than sitting in the footer.
-   *
-   * It lived in the footer first, which meant it was invisible on /swap,
-   * /limit, /buy and /sell — those four suppress the footer entirely, and they
-   * are exactly the pages where knowing someone else is around matters most.
-   *
-   * Bottom-LEFT because the wallet/connect affordances live on the right and
-   * this must never sit near something clickable that matters. Fixed so it
-   * never reserves layout or shifts the page when the socket answers late.
-   *
-   * Desktop only. The homepage puts its XCP/BTC toggle at `fixed bottom-4
-   * left-1/2` under `md`, and on a narrow phone that centred pill and this
-   * chip overlap. An ambient number is the thing that should yield: the toggle
-   * changes what every figure on the page means, and this changes nothing.
-   * The two breakpoints are deliberately complementary — the toggle is
-   * `md:hidden`, this is `hidden md:block`.
-   */
   return (
-    <div className="pointer-events-none fixed bottom-3 left-3 z-40 hidden md:block">
-      <span
-        className="pointer-events-auto inline-flex cursor-default items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/90 px-2.5 py-1 text-[11px] text-zinc-400 shadow-lg backdrop-blur"
-        title="People with xcpdex.com open right now, including you. Several tabs from the same browser count once."
-      >
-        <span aria-hidden className="size-1.5 rounded-full bg-green-500" />
-        {count} online
-      </span>
-    </div>
+    <span className="inline-flex cursor-default items-center gap-1.5" title="People with xcpdex.com open right now, including you. Several tabs from the same browser count once.">
+      <span aria-hidden className="size-1.5 rounded-full bg-green-500" />
+      {count} online
+    </span>
   )
 }

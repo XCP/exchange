@@ -14,7 +14,6 @@ import type { ReactNode } from 'react'
  * semantics, arrow-key navigation, and roving focus.
  */
 export const Tabs = T.Root
-export const TabsContent = T.Content
 
 export function SegmentedList({
   className = '',
@@ -34,13 +33,12 @@ export function SegmentedList({
    */
   tone?: 'onPage' | 'inPanel'
 }) {
-  const track =
-    tone === 'inPanel' ? 'border-zinc-800 bg-zinc-950/60' : 'border-zinc-800 bg-zinc-900/50'
+  const track = tone === 'inPanel' ? 'bg-zinc-950/60' : 'bg-zinc-900'
   return (
     <T.List
       className={
         variant === 'pill'
-          ? `flex items-center gap-0.5 rounded-sm border ${track} p-0.5 ${className}`
+          ? `flex items-center gap-0.5 rounded-full ${track} p-1 ${className}`
           : `flex border-b border-zinc-800 ${className}`
       }
     >
@@ -73,7 +71,7 @@ export function SegmentedTrigger({
       title={title}
       className={
         variant === 'pill'
-          ? `${grow ? 'flex-1 ' : ''}rounded-sm px-3 py-1 text-xs font-medium capitalize text-zinc-500 transition-colors hover:text-zinc-300 data-[state=active]:bg-zinc-800 data-[state=active]:text-zinc-100 disabled:cursor-not-allowed disabled:text-zinc-700 disabled:hover:text-zinc-700`
+          ? `${grow ? 'flex-1 ' : ''}h-9 rounded-full px-4 font-medium capitalize text-zinc-400 transition-colors hover:text-zinc-100 data-[state=active]:bg-zinc-800 data-[state=active]:text-zinc-100 disabled:cursor-not-allowed disabled:text-zinc-700 disabled:hover:text-zinc-700`
           : `${grow ? 'flex-1 ' : ''}border-b-2 border-transparent py-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 transition-colors hover:text-zinc-300 data-[state=active]:border-green-500 data-[state=active]:text-zinc-100`
       }
     >

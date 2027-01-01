@@ -1,4 +1,3 @@
-import type { Metadata } from 'next'
 
 /**
  * Pretty deep links for the form surfaces, without minting a page per pair.
@@ -65,55 +64,6 @@ export function parsePairSegments(segments: string[] | undefined): PairRoute {
 }
 
 /**
- * An asset as the site needs it in three places at once.
- *
- * A subasset has two names for the same thing: the protocol name
- * (`A16805049243970262805`) and the longname (`SOUNDGARDEN.Black_Hole_Sun`).
- * They are not interchangeable — the DEX API keys pair slugs on the protocol
- * name, while the longname is the one a human recognises — so both travel
- * together rather than one being reconstructed from the other.
- */
-export interface ResolvedAsset {
-  /** Protocol name. What internal APIs and pair slugs are keyed on. */
-  name: string
-  /** Longname when there is one — what URLs and labels should say. */
-  canonical: string
-  longname: string | null
-  divisible: boolean
-}
-
-/** Always present, never subassets — resolving these over the wire is waste. */
-const WELL_KNOWN: Record<string, ResolvedAsset> = {
-  XCP: { name: 'XCP', canonical: 'XCP', longname: null, divisible: true },
-  BTC: { name: 'BTC', canonical: 'BTC', longname: null, divisible: true },
-}
-
-/**
- * Settle a URL segment against the chain.
- *
- * Returns null when no such asset exists, which callers turn into a 404 —
- * a typo in an asset name should say so rather than rendering an empty form
- * that looks broken.
- */
-export async function resolveAsset(
-  segment: string | null,
-  lookup: (asset: string) => Promise<{ asset: string; asset_longname: string | null; divisible: boolean } | null>,
-): Promise<ResolvedAsset | null> {
-  if (!segment) return null
-  const wellKnown = WELL_KNOWN[segment.toUpperCase()]
-  if (wellKnown) return wellKnown
-
-  const info = await lookup(segment)
-  if (!info) return null
-  return {
-    name: info.asset,
-    canonical: info.asset_longname ?? info.asset,
-    longname: info.asset_longname,
-    divisible: info.divisible,
-  }
-}
-
-/**
  * Point the address bar at a pair without re-running the route.
  *
  * `router.replace()` looks right for this and is wrong: changing a dynamic
@@ -134,77 +84,4 @@ export async function resolveAsset(
  */
 export function replacePairPath(path: string) {
   if (typeof window !== 'undefined') window.history.replaceState(null, '', path)
-}
-
-/** Build the path for a pair, omitting segments that carry no information. */
-export function pairPath(base: string, first?: string | null, second?: string | null): string {
-  const parts = [first, second].filter(Boolean) as string[]
-  return parts.length === 0 ? base : `${base}/${parts.map(encodeURIComponent).join('/')}`
-}
-
-/**
- * The asset a dispense route assumes when the URL names none.
- *
- * XCP is the overwhelming majority of dispenser activity and the one asset
- * safe to assume, the way it is on /swap and /limit.
- */
-export const DISPENSE_DEFAULT_ASSET = 'XCP'
-
-/**
- * Drop a segment that only restates the route's own default.
- *
- * `/buy/XCP` and `/buy` are the same page — the segment adds nothing but a
- * second URL for one thing, which splits links and ranking signals between
- * them. Every surface with a default leg uses this so the shortest spelling
- * is the only one, and the longer form redirects to it rather than
- * co-existing with it.
- */
-export function omitDefault(value: string | null | undefined, defaultValue: string): string | null {
-  return !value || value === defaultValue ? null : value
-}
-
-/**
- * Metadata for one of these routes.
- *
- * The title still names the assets — a shared link should say what it opens,
- * and that text is what a chat client or a browser tab shows. Only the
- * canonical is pinned to the bare route.
- */
-export function buildFormMetadata({
-  base,
-  title,
-  first,
-  second,
-}: {
-  /** The bare route, e.g. '/swap' — always the canonical. */
-  base: string
-  title: string
-  first?: string | null
-  second?: string | null
-}): Metadata {
-  const suffix = [first, second].filter(Boolean).join(' → ')
-  const fullTitle = suffix ? `${title} ${suffix}` : title
-  /**
-   * No description, deliberately.
-   *
-   * These four are tools, not documents. The title already says what the page
-   * does and which pair it is pointed at, and every description they carried
-   * explained the CONCEPT — "Market-swap Counterparty assets against pools and
-   * the order book" — which is of no use to someone who was just handed the
-   * link and can see the form. A share card with a strong title and no
-   * subtitle reads better than one padded with a definition.
-   */
-  return {
-    // `null`, not omitted. Leaving the field out lets Next inherit the root
-    // layout's site-wide sentence, which is the generic prose this was meant
-    // to drop — the page ends up with a description either way unless it says
-    // so explicitly.
-    title: fullTitle,
-    description: null,
-    alternates: { canonical: base },
-    // Only the top-level field accepts null; the og/twitter objects simply
-    // omit it, and having no description there is the same outcome.
-    openGraph: { title: fullTitle, url: base },
-    twitter: { card: 'summary', title: fullTitle },
-  }
 }

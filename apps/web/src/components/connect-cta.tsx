@@ -52,11 +52,10 @@ export function ConnectCTA({
       <CTA
         onClick={wallet.start}
         disabled={wallet.connecting}
-        // Connecting stays available with an incomplete form, but it isn't
-        // the step being asked for, so it takes the same muted treatment.
-        tone={tone === 'muted' ? 'muted' : 'primary'}
+        // The same button as the header's. Green and red are kept for buying and selling.
+        tone="plain"
       >
-        {wallet.connecting ? 'Connecting…' : 'Connect Wallet'}
+        {wallet.connecting ? 'Connecting…' : 'Connect wallet'}
       </CTA>
       {wallet.walletModal}
     </>

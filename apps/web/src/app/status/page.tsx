@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
+import { buildStaticMetadata } from '@/lib/metadata'
 import Link from 'next/link'
+import { PageShell } from '@/components/browse/page-shell'
+import { PANEL } from '@/components/home/live-table'
 import { COUNTERPARTY_API_BASE, DEX_API_BASE } from '@/utils/constants'
 import { fetchDexStatus } from '@/lib/api/server'
 import { discard } from '@/lib/net'
 
-export const metadata: Metadata = {
-  title: 'Status | XCP DEX',
-  description: 'Live health of the XCP DEX market API and Counterparty indexer: indexed Bitcoin height, network tip, and lag.',
-}
+export const metadata: Metadata = buildStaticMetadata('Status', 'Whether XCP DEX is caught up with Bitcoin.', '/status', 'XCP DEX status')
 
 // Bitcoin-derived freshness is the point of this page; never serve it stale for long.
 // Every /status render costs the API seven unqualified COUNT(*)s -- about a
@@ -58,9 +58,9 @@ async function load(): Promise<{ dex: DexStatus | null; network: CounterpartyRoo
 
 function Light({ operational, label }: { operational: boolean; label: string }) {
   return (
-    <div className="flex items-center justify-between border-b border-zinc-800 py-3">
-      <span className="text-sm text-zinc-300">{label}</span>
-      <span className={`text-sm font-medium ${operational ? 'text-emerald-400' : 'text-red-400'}`}>
+    <div className="flex items-center justify-between px-2 py-2.5">
+      <span className="text-zinc-400">{label}</span>
+      <span className={`font-medium ${operational ? 'text-emerald-400' : 'text-red-400'}`}>
         {operational ? 'Operational' : 'Unavailable'}
       </span>
     </div>
@@ -69,9 +69,9 @@ function Light({ operational, label }: { operational: boolean; label: string }) 
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between border-b border-zinc-800 py-3">
-      <span className="text-sm text-zinc-300">{label}</span>
-      <span className="text-sm font-mono text-zinc-400">{value}</span>
+    <div className="flex items-center justify-between px-2 py-2.5">
+      <span className="text-zinc-400">{label}</span>
+      <span className="tabular-nums text-zinc-100">{value}</span>
     </div>
   )
 }
@@ -84,23 +84,14 @@ export default async function StatusPage() {
   const lastRun = dex?.indexer.last_run_time ? Number(dex.indexer.last_run_time) * 1000 : null
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-10">
-      <h1 className="text-2xl font-bold text-zinc-100">Status</h1>
-      <p className="mt-2 text-sm text-zinc-500">
-        Freshness of the market data served at{' '}
-        <a href={`${DEX_API_BASE}/status`} className="text-green-400 hover:text-green-300">
-          api.xcpdex.com
-        </a>
-        . Refreshes every minute.
-      </p>
-
-      <div className="mt-8">
+    <PageShell title="Status" lead={<>How fresh the figures from <a href={`${DEX_API_BASE}/status`} className="underline underline-offset-4 hover:text-zinc-100">api.xcpdex.com</a> are, checked every minute.</>}>
+      <div className={`max-w-2xl ${PANEL}`}>
         <Light operational={dex != null && dex.ok} label="Market API" />
         <Light operational={dex != null && dex.indexer_healthy} label="Counterparty indexer" />
         <Light operational={network != null && network.ledger_state === 'Following'} label="Bitcoin synchronization" />
       </div>
 
-      <div className="mt-8">
+      <div className={`mt-4 max-w-2xl ${PANEL}`}>
         <Fact label="Indexed Bitcoin block" value={indexedBlock > 0 ? indexedBlock.toLocaleString() : '—'} />
         <Fact label="Network tip" value={networkTip != null ? networkTip.toLocaleString() : '—'} />
         <Fact
@@ -121,16 +112,16 @@ export default async function StatusPage() {
         )}
       </div>
 
-      <p className="mt-8 text-xs text-zinc-600">
+      <p className="mt-6 px-2 text-zinc-400">
         Market data methodology:{' '}
-        <Link href="/methodology" className="text-green-400 hover:text-green-300">
+        <Link href="/methodology" className="underline underline-offset-4 hover:text-zinc-100">
           xcpdex.com/methodology
         </Link>{' '}
         · API reference:{' '}
-        <a href="https://api.xcpdex.com/openapi.json" className="text-green-400 hover:text-green-300">
+        <a href="https://api.xcpdex.com/openapi.json" className="underline underline-offset-4 hover:text-zinc-100">
           openapi.json
         </a>
       </p>
-    </div>
+    </PageShell>
   )
 }

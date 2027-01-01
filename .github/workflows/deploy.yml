@@ -64,8 +64,9 @@ jobs:
 
   deploy-web:
     name: Deploy Web
-    needs: changes
-    if: needs.changes.outputs.web == 'true'
+    # The site asks the API for what the same change taught it, so the API goes first.
+    needs: [changes, deploy-api]
+    if: ${{ !cancelled() && needs.changes.outputs.web == 'true' && contains(fromJSON('["success", "skipped"]'), needs.deploy-api.result) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -11,6 +11,15 @@ export function cacheControl(_url: URL, defaultTtl: number, _blockTtl?: number):
   return ttl > 0 ? `public, max-age=${ttl}` : "no-store";
 }
 
+/**
+ * How long a list may be kept. One row and a total is a page asking only how
+ * many there are, and counting reads every matching row, so that keeps longer.
+ */
+export function listCacheControl(url: URL, defaultTtl: number): string {
+  const counting = url.searchParams.get("limit") === "1" && url.searchParams.get("count") !== "0";
+  return cacheControl(url, counting ? 600 : defaultTtl);
+}
+
 /** Allowlisted query parameters that legitimately change a public GET response.
  * Anything else (`_block`, `utm_*`, cache-busting probes) is stripped from the
  * `caches.default` key so unrelated parameters cannot fragment the edge cache
@@ -26,6 +35,8 @@ const EDGE_CACHE_ALLOWED_PARAMS = new Set([
   "depth",
   "end_time",
   "end_timestamp",
+  "exact",
+  "fillable",
   "from",
   "holders_limit",
   "include_hidden",

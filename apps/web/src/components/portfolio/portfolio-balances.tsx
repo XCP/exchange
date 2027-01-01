@@ -2,191 +2,69 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { usePortfolioBalances, usePortfolioBids, type PortfolioBid } from '@/lib/hooks/usePortfolio'
-import { formatAmount } from '@/utils/format-amount'
-import { getQuoteRank } from '@/utils/trading-pair'
-import { XCP_IMG_BASE } from '@/utils/constants'
-import { marketPath } from '@/utils/pairs'
+import { Choices, Controls } from '@/components/browse/page-shell'
+import { AssetArt } from '@/components/home/live-table'
+import { Empty, MORE_BUTTON, useStretch, Waiting } from '@/components/list-parts'
+import { useWorth, type Holding } from '@/components/portfolio/use-worth'
+import { age } from '@/lib/age'
+import { useDisplayPreferences } from '@/lib/display-preferences'
+import { useNow } from '@/lib/hooks/useNow'
+import { tradeHref } from '@/lib/trade-link'
 
-interface BidSummary {
-  count: number
-  bestPrice: number
-  bestPriceFormatted: string
-  bestQuote: string
-  bids: PortfolioBid[]
-}
+const SHOW = [['all', 'All'], ['wanted', 'Wanted']] as const
+const STEP = 25
 
-export function PortfolioBalances({ address }: { address: string }) {
-  const { balances, isLoading } = usePortfolioBalances(address)
-  const { bids, isLoading: bidsLoading } = usePortfolioBids(address)
-  const [showBidsOnly, setShowBidsOnly] = useState(false)
-  const [expandedAsset, setExpandedAsset] = useState<string | null>(null)
+const wantedNow = (h: Holding) => h.now > 0 || h.other != null
+/** What one is worth where nobody is offering: never more than it can be had for, whatever one went for once. */
+const each = (h: Holding) => Math.min(h.last?.usd ?? Infinity, h.floor ?? Infinity)
 
-  // Group bids by base_asset, track best bid by quote priority then price
-  const bidsByAsset = useMemo(() => {
-    const map = new Map<string, BidSummary>()
-    for (const bid of bids) {
-      const existing = map.get(bid.base_asset)
-      if (existing) {
-        existing.count++
-        existing.bids.push(bid)
-        // Best bid = highest quote priority, then highest price within that quote
-        const existingRank = getQuoteRank(existing.bestQuote)
-        const bidRank = getQuoteRank(bid.quote_asset)
-        if (bidRank < existingRank || (bidRank === existingRank && bid.price > existing.bestPrice)) {
-          existing.bestPrice = bid.price
-          existing.bestPriceFormatted = formatAmount(String(bid.price))
-          existing.bestQuote = bid.quote_asset
-        }
-      } else {
-        map.set(bid.base_asset, {
-          count: 1,
-          bestPrice: bid.price,
-          bestPriceFormatted: formatAmount(String(bid.price)),
-          bestQuote: bid.quote_asset,
-          bids: [bid],
-        })
-      }
-    }
-    // Sort bids within each asset: by quote priority, then price desc
-    for (const summary of map.values()) {
-      summary.bids.sort((a, b) => {
-        const rankDiff = getQuoteRank(a.quote_asset) - getQuoteRank(b.quote_asset)
-        return rankDiff !== 0 ? rankDiff : b.price - a.price
-      })
-    }
-    return map
-  }, [bids])
-
-  const filtered = showBidsOnly
-    ? balances.filter((b) => bidsByAsset.has(b.asset))
-    : balances
-
-  if (isLoading) {
-    return <div className="flex items-center justify-center py-12"><span className="text-xs text-zinc-500">Loading balances...</span></div>
-  }
-
-  if (balances.length === 0) {
-    return <div className="flex items-center justify-center py-12"><span className="text-xs text-zinc-500">No balances</span></div>
-  }
-
-  const bidCount = bidsByAsset.size
-
+/** What a wallet holds: what it sells for now, what one last went for, and the least one is for sale at. */
+export function PortfolioBalances({ address, mine }: { address: string; mine: boolean }) {
+  const { holdings, xcpUsd, isLoading, error } = useWorth(address)
+  const { quantity, money } = useDisplayPreferences()
+  const now = useNow()
+  const [show, setShow] = useState<'all' | 'wanted'>('all')
+  const [named, setNamed] = useState('')
+  // XCP, then what fetches most, then the dearest of the rest. A last price times a whole holding is never the order.
+  const listed = useMemo(() => {
+    const rank = (h: Holding) => (h.asset === 'XCP' ? 0 : wantedNow(h) ? 1 : Number.isFinite(each(h)) ? 2 : 3)
+    return [...holdings].sort((a, b) => rank(a) - rank(b) || b.now - a.now || (rank(a) === 2 ? each(b) - each(a) : 0) || a.label.localeCompare(b.label))
+  }, [holdings])
+  const typed = named.trim().toUpperCase()
+  const [rows, more] = useStretch(listed.filter((h) => (show === 'all' || h.asset === 'XCP' || wantedNow(h)) && h.label.toUpperCase().includes(typed)), STEP)
+  if (isLoading) return <Waiting rows={STEP} />
+  if (!holdings.length) return error ? <Empty>Could not load balances</Empty> : <Empty action={mine && <Link href="/XCP" className={MORE_BUTTON}>Buy XCP</Link>}>No tokens</Empty>
+  const none = <span className="text-zinc-600">–</span>
+  const fetches = (h: Holding) => (h.now > 0 ? (xcpUsd == null ? `${quantity(h.now)} XCP` : money(h.now * xcpUsd)) : h.other ? `${quantity(h.other.price * Math.min(h.other.amount, h.held))} ${h.other.quote_asset}` : null)
   return (
-    <div>
-      {/* Filter toggle */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800">
-        <label className="flex items-center gap-2 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={showBidsOnly}
-            onChange={(e) => { setShowBidsOnly(e.target.checked); setExpandedAsset(null) }}
-            className="accent-green-500"
-          />
-          <span className="text-xs text-zinc-400">
-            With open bids
-            {!bidsLoading && bidCount > 0 && (
-              <span className="ml-1 text-green-400">({bidCount})</span>
-            )}
-          </span>
-        </label>
-        {bidsLoading && <span className="text-[10px] text-zinc-500">Loading bids...</span>}
+    <>
+      <Controls><Choices label="Show" options={SHOW} value={show} onChange={setShow} />
+        {holdings.length > STEP && <input value={named} onChange={(e) => setNamed(e.target.value)} placeholder={`Find in ${holdings.length.toLocaleString('en-US')}`} aria-label="Find a token" className="h-11 w-36 min-w-0 rounded-full bg-zinc-950/60 px-4 text-zinc-100 outline-none ring-inset ring-zinc-600 placeholder:text-zinc-500 focus:ring-1 sm:w-52" />}
+      </Controls>
+      <div className="mt-2 hidden h-10 items-center gap-4 px-2 text-sm text-zinc-500 lg:flex">
+        <span className="flex-1">Asset</span><span className="w-32 text-right">{mine ? 'You have' : 'Holds'}</span><span className="w-40 text-right">Last sale</span><span className="w-32 text-right">Floor price</span><span className="w-32 text-right">Sells now for</span>{mine && <span className="w-20" />}
       </div>
-
-      {/* Header */}
-      <div className={`grid gap-0 px-3 py-1.5 text-xs text-zinc-500 border-b border-zinc-800 ${
-        showBidsOnly ? 'grid-cols-[1fr_auto_auto_auto]' : 'grid-cols-3'
-      }`}>
-        <span>Asset</span>
-        <span className="text-right">Balance</span>
-        {showBidsOnly && <span className="text-right">Best Bid</span>}
-        <span className="text-right">{showBidsOnly ? 'Bids' : 'Trade'}</span>
-      </div>
-
-      {/* Rows */}
-      <div className="px-1">
-        {filtered.length === 0 && showBidsOnly && (
-          <div className="flex items-center justify-center py-8">
-            <span className="text-xs text-zinc-500">No open bids on your assets</span>
-          </div>
-        )}
-        {filtered.map((b) => {
-          const summary = bidsByAsset.get(b.asset)
-          const isExpanded = expandedAsset === b.asset
-
+      {!rows.length && <Empty>Nothing by that name</Empty>}
+      <ul className="tabular-nums">
+        {rows.map((h) => {
+          const ago = h.last && now ? age(h.last.time, now) : null
           return (
-            <div key={b.asset}>
-              <div
-                className={`grid gap-0 px-2 py-1.5 text-xs hover:bg-zinc-800/50 transition-colors items-center ${
-                  showBidsOnly ? 'grid-cols-[1fr_auto_auto_auto] cursor-pointer' : 'grid-cols-3'
-                }`}
-                onClick={showBidsOnly && summary ? () => setExpandedAsset(isExpanded ? null : b.asset) : undefined}
-              >
-                <div className="flex items-center gap-2">
-                  <img
-                    src={`${XCP_IMG_BASE}/icon/${b.asset}`}
-                    alt=""
-                    className="h-4 w-4 rounded-sm"
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
-                  />
-                  <span className="text-zinc-100 font-medium">{b.asset}</span>
-                </div>
-                <span className="text-right text-zinc-300 font-mono pl-4">{formatAmount(b.quantity_normalized)}</span>
-                {showBidsOnly && summary && (
-                  <span className="text-right text-green-400 font-mono pl-4">{summary.bestPriceFormatted} {summary.bestQuote}</span>
-                )}
-                {showBidsOnly && !summary && (
-                  <span className="text-right text-zinc-600 pl-4">—</span>
-                )}
-                <div className="text-right pl-4">
-                  {showBidsOnly && summary ? (
-                    <span className={`font-mono ${isExpanded ? 'text-zinc-200' : 'text-zinc-400'}`}>
-                      {summary.count} bid{summary.count !== 1 ? 's' : ''} {isExpanded ? '▴' : '▾'}
-                    </span>
-                  ) : (
-                    <Link
-                      href={marketPath(`${b.asset}_XCP`)}
-                      className="text-green-400 hover:text-green-300 transition-colors"
-                    >
-                      Trade
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              {/* Expanded bid details */}
-              {showBidsOnly && isExpanded && summary && (
-                <div className="bg-zinc-900/50 border-y border-zinc-800/50 mb-1">
-                  <div className="grid grid-cols-[1fr_auto_auto_auto] gap-0 px-4 py-1 text-[10px] text-zinc-500 border-b border-zinc-800/30">
-                    <span>They want</span>
-                    <span className="text-right pl-4">They&apos;ll pay</span>
-                    <span className="text-right pl-4">Price</span>
-                    <span className="text-right pl-4">Sell</span>
-                  </div>
-                  {summary.bids.map((bid, i) => (
-                      <div
-                        key={`${bid.tx_hash}_${i}`}
-                        className="grid grid-cols-[1fr_auto_auto_auto] gap-0 px-4 py-1 text-xs hover:bg-zinc-800/30 transition-colors items-center"
-                      >
-                        <span className="text-zinc-300 font-mono">{formatAmount(String(bid.amount))}</span>
-                        <span className="text-right text-green-400/80 font-mono pl-4">{formatAmount(String(bid.price * bid.amount))} {bid.quote_asset}</span>
-                        <span className="text-right text-zinc-400 font-mono pl-4">{formatAmount(String(bid.price))} {bid.quote_asset}/ea</span>
-                        <div className="text-right pl-4">
-                          <Link
-                            href={marketPath(bid.pair)}
-                            className="text-green-400 hover:text-green-300 transition-colors text-[10px]"
-                          >
-                            Sell
-                          </Link>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
+            <li key={h.asset} className="relative flex h-15 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800/60 lg:gap-4">
+              <AssetArt asset={h.asset} className="size-9 rounded-lg" size={36} />
+              <Link href={`/${encodeURIComponent(h.label)}`} prefetch={false} className="min-w-0 flex-1">
+                <span aria-hidden className="absolute inset-0" /><span className="block truncate font-medium text-zinc-100">{h.label}</span>
+                {(h.floor != null || h.last) && <span className="block truncate text-sm text-zinc-400 lg:hidden">{h.floor != null ? `Floor ${money(h.floor, true)}` : `Sold ${money(h.last!.usd, true)}, ${ago}`}</span>}
+              </Link>
+              <span className="hidden w-32 text-right text-zinc-100 lg:block">{quantity(h.held)}</span>
+              <span className="hidden w-40 text-right lg:block">{h.last ? <><span className="text-zinc-100">{money(h.last.usd, true)}</span><span className="ml-2 inline-block w-9 text-zinc-500">{ago}</span></> : none}</span>
+              <span className="hidden w-32 text-right text-zinc-100 lg:block">{h.floor != null ? money(h.floor, true) : none}</span>
+              <span className="text-right lg:w-32"><span className="block text-zinc-100">{fetches(h) ?? none}</span><span className="block text-sm text-zinc-500 lg:hidden">{quantity(h.held)}</span></span>
+              {mine && <Link prefetch={false} href={h.best ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: 'XCP', price: String(h.best.price) }) : h.other ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: h.other.quote_asset, price: String(h.other.price) }) : tradeHref(h.asset, { side: 'sell' })} aria-label={`Sell ${h.asset}`} className="relative flex h-10 w-16 shrink-0 items-center justify-center rounded-full bg-zinc-800 font-medium text-zinc-100 transition-colors hover:bg-zinc-700 sm:w-20">Sell</Link>}
+            </li>
           )
         })}
-      </div>
-    </div>
+      </ul>
+      {more}
+    </>
   )
 }

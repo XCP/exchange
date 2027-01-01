@@ -170,3 +170,13 @@ export function useFeeRate() {
   )
   return feeRateFrom(data)
 }
+
+/** The latest block and when it was mined, for showing how long the next one has been coming. */
+export function useLatestBlock() {
+  const { data } = useSWR<{ height: number; timestamp: number }[]>(
+    `${MEMPOOL_BASE}/v1/blocks`,
+    jsonFetcher,
+    { refreshInterval: 30_000, dedupingInterval: 15_000 }
+  )
+  return data?.[0] ?? null
+}

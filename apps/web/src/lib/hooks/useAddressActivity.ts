@@ -135,7 +135,7 @@ function fromTransaction(t: TxRow, address: string, dispenserSeen: Set<string>):
     }
   }
   if (pool === 'pool_withdraw') {
-    return { ...base, kind: pool, asset: null, href: '/positions', summary: 'Withdrew liquidity from a pool' }
+    return { ...base, kind: pool, asset: null, href: '/portfolio#pools', summary: 'Withdrew liquidity from a pool' }
   }
 
   switch (type) {
@@ -167,7 +167,7 @@ function fromTransaction(t: TxRow, address: string, dispenserSeen: Set<string>):
         href: `/${encodeURIComponent(asset)}`,
         summary: closed
           ? `Closed the ${asset} dispenser`
-          : `${refill ? 'Refilled' : 'Opened'} a ${asset} dispenser`,
+          : `${refill ? 'Refilled' : 'Opened'} the ${asset} dispenser`,
       }
     }
     case 'send':
@@ -200,7 +200,7 @@ function fromTransaction(t: TxRow, address: string, dispenserSeen: Set<string>):
     }
     case 'fairminter': {
       const asset = str(d.asset) ?? '?'
-      return { ...base, kind: 'fairminter', asset, href: '/launches', summary: `Opened a fairminter for ${asset}` }
+      return { ...base, kind: 'fairminter', asset, href: '/explore/pools#launches', summary: `Opened a fairminter for ${asset}` }
     }
     case 'sweep':
       return { ...base, kind: 'sweep', asset: null, href: null, summary: 'Swept the address' }
@@ -245,8 +245,8 @@ export function useAddressActivity(address: string | null) {
     asset: d.asset,
     href: `/${encodeURIComponent(d.asset)}`,
     summary: buying
-      ? `Bought ${fmt(units(d.dispense_quantity, d.asset_info?.divisible))} ${d.asset}; payment ${d.btc_amount_normalized ?? '0'} BTC (may cover multiple assets)`
-      : `Sold ${fmt(units(d.dispense_quantity, d.asset_info?.divisible))} ${d.asset} from your dispenser; payment ${d.btc_amount_normalized ?? '0'} BTC (may cover multiple assets)`,
+      ? `Bought ${fmt(units(d.dispense_quantity, d.asset_info?.divisible))} ${d.asset} in a payment of ${d.btc_amount_normalized ?? '0'} BTC`
+      : `Sold ${fmt(units(d.dispense_quantity, d.asset_info?.divisible))} ${d.asset} from your dispenser in a payment of ${d.btc_amount_normalized ?? '0'} BTC`,
   })
 
   for (const d of bought.data?.result ?? []) rows.push(dispense(d, true))

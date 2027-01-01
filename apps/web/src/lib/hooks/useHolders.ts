@@ -1,5 +1,5 @@
 import useSWR from 'swr'
-import { fetcher } from '@/lib/api/client'
+import { factsFetcher } from '@/lib/api/asset-facts'
 import { holdersUrl } from '@/lib/api/counterparty'
 import { formatAddress } from '@/utils/format-address'
 import { formatCommas } from '@/utils/format-commas'
@@ -55,8 +55,9 @@ function processHolders(
 export function useHolders(asset: string, totalSupply: number | string = 0) {
   const { data, error, isLoading } = useSWR<CounterpartyResponse<RawBalance[]>>(
     asset ? holdersUrl(asset) : null,
-    fetcher,
-    { refreshInterval: 60_000 }
+    factsFetcher(asset, 'holders'),
+    // Who holds what moves slowly, and asking again on every focus only uses up what the node allows a visitor.
+    { refreshInterval: 300_000, revalidateOnFocus: false }
   )
 
   const holders = data?.result ? processHolders(data.result, totalSupply) : []

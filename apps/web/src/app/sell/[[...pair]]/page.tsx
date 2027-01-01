@@ -1,34 +1,7 @@
-import type { Metadata } from 'next'
-import { notFound, permanentRedirect } from 'next/navigation'
-import { fetchAssetInfo } from '@/lib/api/server'
-import { DISPENSE_DEFAULT_ASSET, buildFormMetadata, omitDefault, pairPath, parsePairSegments, resolveAsset } from '@/lib/trade-routes'
-import SellClient from './page.client'
+import { redirect } from 'next/navigation'
+import { forwardTrade } from '@/lib/trade-forward'
 
-interface Props {
-  params: Promise<{ pair?: string[] }>
-}
-
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { first } = parsePairSegments((await params).pair)
-  return buildFormMetadata({
-    base: '/sell',
-    title: 'Sell',
-    first,
-  })
-}
-
-export default async function Page({ params }: Props) {
-  const { first } = parsePairSegments((await params).pair)
-  if (!first) return <SellClient asset={null} />
-
-  const resolved = await resolveAsset(first, fetchAssetInfo)
-  if (!resolved) notFound()
-
-  // One URL per page. A subasset arrives under either of its names and only
-  // the longname belongs in a link, and /sell/XCP merely spells out the
-  // default this route already assumes — both collapse onto the canonical.
-  const canonical = pairPath('/sell', omitDefault(resolved.canonical, DISPENSE_DEFAULT_ASSET))
-  if (canonical !== pairPath('/sell', first)) permanentRedirect(canonical)
-
-  return <SellClient asset={resolved} />
+/** Kept for its links; the form is on every asset's own page now. */
+export default async function Page({ params, searchParams }: { params: Promise<{ pair?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(forwardTrade('sell', (await params).pair, await searchParams))
 }
