@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { aggregateCandlesForPair } from "../src/indexer/aggregate";
+import { fetchOrderMatches } from "../src/lib/counterparty";
 import { backfillPoolTradesFromIndexedMatches, continueTradeRepair, repairOrderTrades } from "../src/indexer/backfill";
 import { checkpointStatements } from "../src/indexer/block-checkpoint";
 import { normalizeOrderMatch, normalizePoolMatch } from "../src/indexer/normalize";
@@ -266,6 +267,26 @@ test("repairing trades adds missing ones, corrects rounded ones, keeps their ids
   assert.equal(h.state("trade_repair_pairs"), undefined);
   assert.equal((await withNode(node, () => repairOrderTrades(h.db, API))).pairs, 0);
   h.sqlite.close();
+});
+
+test("a page too large to send is asked for again with fewer rows", async () => {
+  const limits: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const limit = new URL(String(input)).searchParams.get("limit")!;
+    limits.push(limit);
+    return Number(limit) > 50
+      ? Response.json({ error: "response_too_large" }, { status: 422 })
+      : Response.json({ result: [paidMatch], next_cursor: 7 });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await fetchOrderMatches(API, "9"), { matches: [paidMatch], nextCursor: "7" });
+    globalThis.fetch = (async () => Response.json({ error: "bad cursor" }, { status: 422 })) as typeof fetch;
+    await rejects(fetchOrderMatches(API, "9"), "422");
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(limits, ["200", "100", "50"]);
 });
 
 test("a repair runs only when asked for, and finishes on its own", async () => {
