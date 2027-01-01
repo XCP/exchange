@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { cachedCount } from "../lib/d1-cache";
 import { parseLimit, parseOffset } from "../utils/params";
 
 /**
@@ -14,15 +15,19 @@ export async function handleTradesLatest(request: Request, db: D1Database): Prom
   const url = new URL(request.url);
   const limit = parseLimit(url.searchParams.get("limit"), 50, 200);
   const offset = parseOffset(url.searchParams.get("offset"));
-  const side = url.searchParams.get("side");
+  const side = url.searchParams.get("side") || null;
+  if (side !== null && side !== "buy" && side !== "sell") {
+    return Response.json({ error: "side must be buy or sell" }, { status: 400 });
+  }
   const tag = url.searchParams.get("tag");
 
   const conditions = [`t.pair NOT IN (SELECT pair FROM pair_stats WHERE hidden = 1)`];
   const binds: (string | number)[] = [];
-  if (side === "buy" || side === "sell") {
+  if (side) {
     conditions.push(`t.side = ?`);
     binds.push(side);
   }
+  let tagId: number | null = null;
   if (tag) {
     const row = await db
       .prepare(`SELECT id FROM tags WHERE slug = ? AND tag_type = ?`)
@@ -33,6 +38,7 @@ export async function handleTradesLatest(request: Request, db: D1Database): Prom
     }
     conditions.push(`t.base_asset IN (SELECT asset FROM tag_assets WHERE tag_id = ?)`);
     binds.push(row.id);
+    tagId = row.id;
   }
 
   const where = conditions.join(" AND ");
@@ -47,14 +53,18 @@ export async function handleTradesLatest(request: Request, db: D1Database): Prom
     )
     .bind(...binds, limit, offset);
 
-  // Counting reads every matching row, so ask for it once and page with `count=0`.
+  // Counting reads every matching row, so it is kept for a while and shared by
+  // every page. A caller with no use for it asks for `count=0`.
   if (url.searchParams.get("count") === "0") {
     const { results } = await data.all();
     return Response.json({ trades: results, total: null, limit, offset }, { headers: { "Cache-Control": cacheControl(url, 60) } });
   }
-  const [rows, count] = await db.batch([data, db.prepare(`SELECT COUNT(*) AS total FROM trades t WHERE ${where}`).bind(...binds)]);
+  const [rows, total] = await Promise.all([
+    data.all(),
+    cachedCount(db, `trades/${side ?? "all"}/${tagId ?? "-"}`, db.prepare(`SELECT COUNT(*) AS total FROM trades t WHERE ${where}`).bind(...binds)),
+  ]);
   return Response.json(
-    { trades: rows.results, total: (count.results[0] as { total: number }).total, limit, offset },
+    { trades: rows.results, total, limit, offset },
     { headers: { "Cache-Control": cacheControl(url, 600) } },
   );
 }

@@ -2,7 +2,7 @@ import { API_TIMEOUT_MS } from "../lib/constants";
 import { discard } from "../lib/net";
 import { observeProtocolHeaders } from "../lib/protocol-status";
 import { cacheControl } from "../utils/cache";
-import { cachedAnalytics } from "../lib/analytics-cache";
+import { analyticsCacheKey, cachedAnalytics, taggedAnalyticsCacheKey } from "../lib/analytics-cache";
 
 const DEFAULT_CP_API_BASE = "https://api.counterparty.io:4000/v2";
 
@@ -31,7 +31,21 @@ export async function handleAnalytics(
   db: D1Database,
   cpApiBase: string = DEFAULT_CP_API_BASE
 ): Promise<Response> {
-  return cachedAnalytics(request, db, () => buildAnalytics(request, db, cpApiBase));
+  // Each of these figures reads whole tables, so only the variants that exist are
+  // worked out: a currency volumes are kept in, and a collection we know.
+  const params = new URL(request.url).searchParams;
+  const quote = params.get("quote_asset") || "XCP";
+  if (quote !== "XCP" && quote !== "BTC") {
+    return Response.json({ error: "quote_asset must be XCP or BTC" }, { status: 400 });
+  }
+  const tag = params.get("tag");
+  let key = analyticsCacheKey(request);
+  if (tag) {
+    const row = await db.prepare(`SELECT id FROM tags WHERE slug = ? ORDER BY id LIMIT 1`).bind(tag).first<{ id: number }>();
+    if (!row) return Response.json({ error: "Unknown tag" }, { status: 404 });
+    key = taggedAnalyticsCacheKey(request, row.id);
+  }
+  return cachedAnalytics(request, db, () => buildAnalytics(request, db, cpApiBase), undefined, key);
 }
 
 async function buildAnalytics(

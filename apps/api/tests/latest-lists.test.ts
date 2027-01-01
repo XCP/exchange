@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
+import { handleAnalytics } from "../src/routes/analytics";
 import { handleAssetTrades } from "../src/routes/asset-trades";
 import { handleDispensersLatest, handleDispensesLatest } from "../src/routes/dispensers-latest";
 import { handleOrdersLatest } from "../src/routes/orders-latest";
+import { handlePool, handlePools } from "../src/routes/pools";
 import { handlePortfolioValues } from "../src/routes/portfolio";
+import { handleGetSwaps } from "../src/routes/swaps";
 import { handleTags } from "../src/routes/tags";
 import { handleTradesLatest } from "../src/routes/trades-latest";
+import { handleTrending } from "../src/routes/trending";
 
 /** The lists the site pages through, against the real migrations. */
 function database(): { raw: DatabaseSync; db: D1Database } {
@@ -154,6 +158,81 @@ describe("lists that page", () => {
     assert.ok((await plan(() => handleOrdersLatest(ask("/orders/latest?status=expired&sort=expire_index:desc&count=0"), watched))).includes("idx_orders_status_expire"));
     const feed = await plan(() => handleAssetTrades(ask("/asset/RAREPEPE/trades"), watched, "RAREPEPE"));
     for (const index of ["idx_trades_base_asset", "idx_trades_quote_asset", "idx_dispenses_asset_time"]) assert.ok(feed.includes(index), feed);
+  });
+});
+
+/** The same database, noting each statement it runs and what was bound to it. */
+function watch(db: D1Database) {
+  const ran: { sql: string; args: unknown[] }[] = [];
+  const watched = { ...(db as object), prepare(sql: string) {
+    const statement = db.prepare(sql) as unknown as Record<string, (...args: unknown[]) => unknown>;
+    let args: unknown[] = [];
+    const noted = {
+      bind(...values: unknown[]) { args = values; statement.bind(...values); return noted; },
+      ...Object.fromEntries(["all", "first", "run"].map((how) => [how, () => { ran.push({ sql, args }); return statement[how](); }])),
+    };
+    return noted;
+  } } as unknown as D1Database;
+  return { watched, ran };
+}
+
+describe("queries anyone can send", () => {
+  it("never runs an unbounded list for a negative or meaningless limit", async () => {
+    const { raw, db } = seeded();
+    insert(raw, "pools", { lp_asset: "A1", pair: "RAREPEPE_XCP", asset_a: "RAREPEPE", asset_b: "XCP" });
+    for (let i = 0; i < 12; i++) insert(raw, "pair_stats", { pair: `P${i}_XCP`, base_asset: `P${i}`, quote_asset: "XCP", trade_count_24h: 1 });
+    for (const bad of ["-1", "NaN", "x"]) {
+      const { watched, ran } = watch(db);
+      const query = `?limit=${bad}&holders_limit=${bad}&offset=${bad}`;
+      await handleAssetTrades(ask(`/asset/RAREPEPE/trades${query}`), watched, "RAREPEPE");
+      await handlePools(ask(`/pools${query}`), watched);
+      await handlePool(new URL(`https://api.example/pools/A1${query}`), watched, "A1");
+      await handleGetSwaps(ask(`/swaps${query}`), watched);
+      assert.ok(ran.length >= 4);
+      for (const { sql, args } of ran) assert.ok(args.every((v) => typeof v !== "number" || v >= 0), `${sql} ${JSON.stringify(args)}`);
+      assert.equal((await read(handleTrending(ask(`/trending${query}`), db))).trending.length, 10);
+    }
+  });
+
+  it("counts a list once however many of its pages are asked for", async () => {
+    const { raw, db } = seeded();
+    for (let i = 0; i < 3; i++) {
+      insert(raw, "trades", { match_id: `t${i}`, pair: "RAREPEPE_XCP", base_asset: "RAREPEPE", quote_asset: "XCP", side: "buy" });
+      insert(raw, "dispenses", { tx_hash: `e${i}`, asset: "RAREPEPE", dispense_quantity: 1 });
+      insert(raw, "dispensers", { tx_hash: `d${i}`, asset: "RAREPEPE", status: 0 });
+      order(raw, `o${i}`, "RAREPEPE", "XCP");
+    }
+    for (const [path, handle] of [
+      ["/trades/latest?limit=1", handleTradesLatest], ["/trades/latest?limit=1&tag=rare-pepe&side=buy", handleTradesLatest],
+      ["/dispenses/latest?limit=1", handleDispensesLatest], ["/dispensers/latest?limit=1&status=open", handleDispensersLatest],
+      ["/orders/latest?limit=1&status=open&fillable=1", handleOrdersLatest],
+    ] as const) {
+      const { watched, ran } = watch(db);
+      for (const offset of [0, 1, 2]) assert.equal((await read(handle(ask(`${path}&offset=${offset}`), watched))).total, 3, path);
+      assert.equal(ran.filter(({ sql }) => /COUNT\(\*\)/.test(sql)).length, 1, path);
+    }
+    // Different filters have different totals, and a name searched for is always counted.
+    assert.equal((await read(handleTradesLatest(ask("/trades/latest?side=sell"), db))).total, 0);
+    assert.equal((await read(handleDispensesLatest(ask("/dispenses/latest?asset=OTHER&exact=1"), db))).total, 0);
+  });
+
+  it("turns away a side, currency or collection there is not, before reading anything large", async () => {
+    const { db } = seeded();
+    const { watched, ran } = watch(db);
+    assert.equal((await handleTradesLatest(ask("/trades/latest?side=up"), watched)).status, 400);
+    assert.equal((await handleAnalytics(ask("/analytics?section=traders&quote_asset=NOPE"), watched)).status, 400);
+    assert.equal(ran.length, 0);
+    assert.equal((await handleAnalytics(ask("/analytics?section=traders&tag=nope"), watched)).status, 404);
+    assert.equal(ran.length, 1);
+  });
+
+  it("works a collection's figures out once, whatever else the query says", async () => {
+    const { db } = seeded();
+    const { watched, ran } = watch(db);
+    for (const extra of ["", "&x=1", "&quote_asset=XCP", "&timeframe=junk"]) {
+      assert.equal((await handleAnalytics(ask(`/analytics?section=summary&tag=rare-pepe${extra}`), watched)).status, 200);
+    }
+    assert.equal(ran.filter(({ sql }) => /INSERT INTO analytics_response_cache/.test(sql)).length, 1);
   });
 });
 

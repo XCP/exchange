@@ -297,9 +297,9 @@ export async function handleCgHistoricalTrades(
   const tradeRows = results[0].results as unknown as TradeRow[];
   const dispenseRows = results.length > 1 ? (results[1].results as unknown as DispenseRow[]) : [];
 
-  // A nonzero execution must never publish a zero price (upstream ingestion
-  // quantizes some stored prices to 8dp; sub-1e-8 unit prices would collapse
-  // to zero and corrupt ordering). Drop and log rather than publish.
+  // A nonzero execution must never publish a zero price (rows stored
+  // before prices kept full precision were rounded to 8dp, and a sub-1e-8 unit
+  // price became zero; /indexer/repair-trades corrects them). Drop and log rather than publish.
   const quantizationLoss = (source: string, id: number, quantity: number) => {
     logError("PRICE_QUANTIZATION_LOSS", { ticker_id: parsed.pair, source, id, quantity });
   };

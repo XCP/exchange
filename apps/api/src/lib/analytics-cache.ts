@@ -22,6 +22,15 @@ export function analyticsCacheKey(request: Request): string | null {
   return `v2/${timeframe}/${hidden}/${section}/${section === "charts" ? "-" : quote}`;
 }
 
+/** Key for a collection's figures. `tagId` must come from the tags table, which
+ * is what bounds how many of these there can be. */
+export function taggedAnalyticsCacheKey(request: Request, tagId: number): string | null {
+  const url = new URL(request.url);
+  url.searchParams.delete("tag");
+  const key = analyticsCacheKey(new Request(url));
+  return key && `${key}/tag-${tagId}`;
+}
+
 /** Shared cache at the route's existing one-hour freshness bound. A hit's
  * edge TTL is its remaining lifetime, never a fresh extra hour. Cold requests
  * can duplicate work, but request-scoped promises and Responses are never
@@ -31,8 +40,8 @@ export async function cachedAnalytics(
   db: D1Database,
   producer: () => Promise<Response>,
   now: () => number = () => Math.floor(Date.now() / 1000),
+  key: string | null = analyticsCacheKey(request),
 ): Promise<Response> {
-  const key = analyticsCacheKey(request);
   if (key === null) return producer();
   const hit = await readD1Cache(db, key, now);
   if (hit) {
