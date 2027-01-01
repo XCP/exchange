@@ -56,7 +56,7 @@ export function readMoney(usd: Value, currency: Currency, rate: number, locale: 
   if (!Number.isFinite(value) || rate <= 0) return MISSING
   const show = (n: number, options: Intl.NumberFormatOptions) =>
     new Intl.NumberFormat(locale, { style: 'currency', currency, ...options }).format(n)
-  if (value >= 1e6) return show(value, { notation: 'compact', maximumFractionDigits: 2 })
+  if (value >= 1e6) return show(value, { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 2 })
   if (value >= 1000) return show(value, { maximumFractionDigits: 0, minimumFractionDigits: 0 })
   const smallest = 10 ** -(new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2)
   if (each && value > 0 && value < smallest) return show(value, { minimumFractionDigits: 0, maximumSignificantDigits: 2 })
