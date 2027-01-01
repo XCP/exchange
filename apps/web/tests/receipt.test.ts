@@ -26,7 +26,7 @@ describe('outcomeOf', () => {
     const t = trade({ through: 'order' })
     expect(outcomeOf(t, tx(), null).state).toBe('waiting')
     expect(outcomeOf(t, tx(), order('open', [60, 60, 1, 1])).state).toBe('open')
-    expect(outcomeOf(t, tx(), order('open', [60, 30, 2, 1]))).toEqual({ state: 'part', amount: 1, paid: 30 })
+    expect(outcomeOf(t, tx(), order('open', [60, 30, 2, 1]))).toEqual({ state: 'part', amount: 1, paid: 30, resting: true })
     expect(outcomeOf(t, tx(), order('expired', [60, 60, 1, 1])).state).toBe('failed')
   })
 

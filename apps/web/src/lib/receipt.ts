@@ -28,6 +28,8 @@ export interface Outcome {
   /** What really changed hands, once that is known. */
   amount?: number
   paid?: number
+  /** Whether what is left of a part-done order can still trade. */
+  resting?: boolean
 }
 
 /**
@@ -50,6 +52,6 @@ export function outcomeOf(trade: Trade, tx: SentTx | null | undefined, order: Se
   const [amount, paid] = trade.kind === 'buy' ? [got, gave] : [gave, got]
   if (order.status === 'filled') return { state: 'done', amount, paid }
   // A swap that ran out of offers can end with some of it done and the rest given back.
-  if (gave > 0 && got > 0) return { state: 'part', amount, paid }
+  if (gave > 0 && got > 0) return { state: 'part', amount, paid, resting: order.status === 'open' }
   return { state: order.status === 'open' ? 'open' : 'failed' }
 }

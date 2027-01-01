@@ -78,9 +78,9 @@ export function AmountField({
   // On the way to a decimal, not a mistake yet.
   const error = focused && HALF_TYPED.test(value) ? null : problem
   const text = !focused && shown && value ? shown : value
-  // An eight-decimal amount is wider than a phone at full size, and a cut-off price is worse than a smaller one.
+  // As large as its own room allows, since a cut-off amount is worse than a smaller one. A digit is about 0.6 of its size wide.
   const long = (text || placeholder || '').length
-  const size = long > 13 ? 'text-[1.25rem] sm:text-[1.5rem]' : long > 10 ? 'text-[1.5rem] sm:text-[1.875rem]' : long > 7 ? 'text-[1.75rem] sm:text-[2.25rem]' : 'text-[2.25rem]'
+  const fit = { fontSize: `clamp(1rem, ${(100 / (Math.max(long, 1) * 0.6)).toFixed(2)}cqw, 2.25rem)` }
   // Padding zeros step back here as they do in every list.
   const [before, digits, after] = splitZeros(text)
   return (
@@ -91,11 +91,13 @@ export function AmountField({
       </div>
       <div className="flex items-center gap-3">
         {readOnly ? (
+          <div className="@container min-w-0 flex-1">
           <span
-            className={`min-w-0 flex-1 truncate ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums ${
+            className={`block truncate font-medium leading-[3rem] tracking-[-0.03em] tabular-nums ${
               value && value !== '0' ? 'text-zinc-100' : 'text-zinc-600'
             }`}
             style={{
+              ...fit,
               opacity: dim ? 0.35 : 1,
               // No fade INTO the dim state: the value stops being true the
               // instant the amount changes, so easing there would be a lie.
@@ -104,11 +106,12 @@ export function AmountField({
           >
             {value ? <>{before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}</> : placeholder}
           </span>
+          </div>
         ) : (
-          <div className="relative min-w-0 flex-1" style={{ opacity: dim ? 0.35 : 1 }}>
+          <div className="@container relative min-w-0 flex-1" style={{ opacity: dim ? 0.35 : 1 }}>
             {/* An input can only be one colour, so its padding zeros step back in a copy laid over it, until it is being typed in. */}
             {!focused && text && !error && (
-              <span aria-hidden className={`pointer-events-none absolute inset-0 truncate ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums text-zinc-100`}>
+              <span aria-hidden style={fit} className={`pointer-events-none absolute inset-0 truncate font-medium leading-[3rem] tracking-[-0.03em] tabular-nums text-zinc-100`}>
                 {before && <span className="text-zinc-500">{before}</span>}{digits}{after && <span className="text-zinc-500">{after}</span>}
               </span>
             )}
@@ -142,7 +145,7 @@ export function AmountField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-error` : undefined}
             placeholder={placeholder}
-            className={`w-full bg-transparent ${size} font-medium leading-[3rem] tracking-[-0.03em] tabular-nums placeholder:text-zinc-600 focus:outline-none ${!focused && text && !error ? 'text-transparent' : 'text-zinc-100'}`}
+            style={fit} className={`w-full bg-transparent font-medium leading-[3rem] tracking-[-0.03em] tabular-nums placeholder:text-zinc-600 focus:outline-none ${!focused && text && !error ? 'text-transparent' : 'text-zinc-100'}`}
           />
           </div>
         )}

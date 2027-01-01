@@ -43,9 +43,9 @@ const VERBS: Record<Trade['kind'], [now: string, done: string, failed: string]> 
   withdraw: ['Withdrawing liquidity', 'Liquidity withdrawn', 'Liquidity not withdrawn'],
 }
 
-function ending({ state }: Outcome, trade: Trade): string {
+function ending({ state, resting }: Outcome, trade: Trade): string {
   if (state === 'open') return trade.through === 'listing' ? 'For sale' : 'Order open'
-  if (state === 'part') return 'Partly filled'
+  if (state === 'part') return resting ? 'Rest still open' : trade.kind === 'sell' ? 'Rest not sold' : 'Rest not bought'
   if (state === 'done') return 'Confirmed'
   return trade.through === 'dispenser' ? 'Paid, nothing received' : 'Not accepted'
 }

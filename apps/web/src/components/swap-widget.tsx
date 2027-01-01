@@ -237,7 +237,7 @@ export function SwapWidget({
   const giveResult = toBase(amount, giveDivisible)
   const giveRaw = giveResult.ok ? giveResult.raw : 0
   const giveBase = giveResult.ok && giveResult.base !== '0' ? giveResult.base : null
-  /** Accepted for this one amount, to fill all of it. Never carried over to another. */
+  /** Accepted for this one amount, to swap all of it. Never carried over to another. */
   const [allowed, setAllowed] = useState<{ give: string; slippage: number } | null>(null)
   const slippage = allowed && allowed.give === giveBase ? Math.max(allowed.slippage, setSlippage) : setSlippage
   const amountError = !giveResult.ok && amount.trim() !== '' ? giveResult.error : null
@@ -332,8 +332,8 @@ export function SwapWidget({
     rate === null
       ? null
       : rateInverted
-        ? `${getLabel.length > 13 ? 'Each' : `1 ${getLabel} =`} ${each(1 / rate, giveAsset, giveLabel)}`
-        : `${giveLabel.length > 13 ? 'Each' : `1 ${giveLabel} =`} ${each(rate, getAsset, getLabel)}`
+        ? `${getLabel.length > 8 ? 'Each' : `1 ${getLabel} =`} ${each(1 / rate, giveAsset, giveLabel)}`
+        : `${giveLabel.length > 8 ? 'Each' : `1 ${giveLabel} =`} ${each(rate, getAsset, getLabel)}`
   // A unit price in dollars is only knowable through the XCP leg. With no XCP
   // on either side there is no route to a rate this form can vouch for, so it
   // shows none rather than inventing one.
@@ -646,9 +646,9 @@ export function SwapWidget({
             ) : undefined}
           >
             {rateText ? (
-              <button type="button" onClick={() => setRateTurned((v) => !v)} aria-label="Show the price the other way round" className="underline-offset-2 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 focus-visible:underline focus-visible:outline-none">
+              <button type="button" onClick={() => setRateTurned((v) => !v)} aria-label="Show the price the other way round" className="block max-w-full truncate underline-offset-2 transition-colors hover:text-zinc-50 focus-visible:text-zinc-50 focus-visible:underline focus-visible:outline-none">
                 {rateText}
-                {rateBaseUsd !== null && <span className="text-zinc-400"> ({money(rateBaseUsd, true)})</span>}
+                {rateBaseUsd !== null && <span className="text-zinc-400 max-sm:hidden"> ({money(rateBaseUsd, true)})</span>}
               </button>
             ) : staleQuote && giveBase !== null ? <span className="text-zinc-400">Getting price…</span> : null}
           </PriceLine>
@@ -677,11 +677,11 @@ export function SwapWidget({
             <FormNotice tone="info" action={onNamePrice && { label: 'Set a price', onClick: onNamePrice }}>No offers for this amount</FormNotice>
           )}
           {partial && (
-            <FormNotice tone="warn">Fills {formatAmount(fromBaseNumber(filledRaw, giveDivisible))} of {formatAmount(amountNum)} {giveLabel}, the rest stays open</FormNotice>
+            <FormNotice tone="warn">Only enough on offer for {formatAmount(fromBaseNumber(filledRaw, giveDivisible))} of {formatAmount(amountNum)} {giveLabel}</FormNotice>
           )}
           {reach != null && reach.waits > 0n && giveBase !== null && (
-            <FormNotice tone="warn" action={validSlippage(reach.needs) && { label: 'Fill all', onClick: () => setAllowed({ give: giveBase, slippage: reach.needs }) }}>
-              Fills {formatAmount(fromBaseNumber(Number(rawBig(giveBase) - reach.waits), giveDivisible))} of {formatAmount(amountNum)} {giveLabel}, the rest waits
+            <FormNotice tone="warn" action={validSlippage(reach.needs) && { label: `Use ${reach.needs}%`, onClick: () => setAllowed({ give: giveBase, slippage: reach.needs }) }}>
+              {slippage}% slippage covers {formatAmount(fromBaseNumber(Number(rawBig(giveBase) - reach.waits), giveDivisible))} of {formatAmount(amountNum)} {giveLabel}
             </FormNotice>
           )}
           {!settingsValid && <FormNotice tone="error">Check settings</FormNotice>}
