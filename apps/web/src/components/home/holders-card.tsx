@@ -36,7 +36,10 @@ export function HoldersCard({ asset, brief = false }: { asset: string; brief?: b
             {top.map((h) => (
               <li key={h.address}>
                 <AddressLink address={h.address} className="flex h-10 items-center rounded-xl px-2 transition-colors hover:bg-zinc-800/60">
-                  <span className="min-w-0 flex-1 truncate text-zinc-300">{h.tag || h.addressShort}</span>
+                  <span className="min-w-0 flex-1 truncate text-zinc-300">
+                    {h.known?.kind === 'exchange' ? h.known.name : h.addressShort}
+                    {h.known && <span role="img" aria-label={h.known.kind === 'burn' ? 'Burn address' : 'Exchange'} className="ml-1.5">{h.known.kind === 'burn' ? '🔥' : '🏦'}</span>}
+                  </span>
                   <span className="w-20 truncate text-right text-zinc-100">{quantity(h.balance.replaceAll(',', ''))}</span>
                   <span className="w-16 text-right text-zinc-400">{share(h.percentage)}</span>
                 </AddressLink>
