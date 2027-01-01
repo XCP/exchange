@@ -97,7 +97,7 @@ function Activity({ days, asked, head }: PlotProps & { days: ActivityDay[] }) {
   })
   const range = asked && ranges.includes(asked) ? asked : 'All'
   const from = since(range)
-  const { span, points } = useMemo(() => activity(days, from), [days, from])
+  const { span, points } = useMemo(() => activity(days, from, opened), [days, from, opened])
   const counts = points.map((p) => p.count)
   const n = (v: number) => Math.round(v).toLocaleString('en-US')
   return (
