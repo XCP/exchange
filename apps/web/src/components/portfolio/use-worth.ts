@@ -54,7 +54,8 @@ export function useWorth(address: string) {
     })
   }, [balances, bids.bids, values.values, pools.pools, xcpUsd, btcUsd])
   return {
-    holdings, isLoading, error, xcpUsd: xcpUsd ?? null,
+    // In order of what things sell for, so there is no order until that is known, or known not to be coming.
+    holdings, isLoading: isLoading || bids.isLoading || values.isLoading || pools.isLoading, error, xcpUsd: xcpUsd ?? null,
     /** Whether what buyers offer is all in, so that a total is one. */
     priced: !isLoading && !bids.isLoading && !pools.isLoading && !error && !bids.error && !pools.error,
   }

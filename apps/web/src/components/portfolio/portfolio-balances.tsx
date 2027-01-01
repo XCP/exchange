@@ -32,7 +32,8 @@ export function PortfolioBalances({ address, mine }: { address: string; mine: bo
   }, [holdings])
   const typed = named.trim().toUpperCase()
   const [rows, more] = useStretch(listed.filter((h) => (show === 'all' || h.asset === 'XCP' || wantedNow(h)) && h.label.toUpperCase().includes(typed)), STEP)
-  if (!holdings.length) return isLoading ? <Waiting rows={STEP} /> : error ? <Empty>Could not load balances</Empty> : <Empty action={mine && <Link href="/XCP" className={MORE_BUTTON}>Buy XCP</Link>}>No tokens</Empty>
+  if (isLoading) return <Waiting rows={STEP} />
+  if (!holdings.length) return error ? <Empty>Could not load balances</Empty> : <Empty action={mine && <Link href="/XCP" className={MORE_BUTTON}>Buy XCP</Link>}>No tokens</Empty>
   const none = <span className="text-zinc-600">–</span>
   const fetches = (h: Holding) => (h.now > 0 ? (xcpUsd == null ? `${quantity(h.now)} XCP` : money(h.now * xcpUsd)) : h.other ? `${quantity(h.other.price * Math.min(h.other.amount, h.held))} ${h.other.quote_asset}` : null)
   return (
