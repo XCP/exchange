@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 
-const DEFAULT_DESCRIPTION = 'Buy and sell XCP, Rare Pepes and every other Counterparty token on Bitcoin, through orders, dispensers and pools.'
+const DEFAULT_DESCRIPTION = 'Buy and sell XCP, Rare Pepes and every other Counterparty token.'
 
 /** What a page without a picture of its own is shared with. */
 const SHARE_IMAGE = '/og.png'
@@ -68,6 +68,30 @@ export function floorOf(ask: number | null | undefined, dispenser: number | null
   return inXcp ?? inBtc ?? null
 }
 
+/** The last one sold, for XCP on the DEX or for BTC at a dispenser. */
+export interface LastSale { amount: number; unit: 'XCP' | 'BTC'; time: number | null }
+
+export function latestSale(...sales: (LastSale | null)[]): LastSale | null {
+  return sales.filter((s) => s != null && s.amount > 0).reduce<LastSale | null>((a, b) => (!a || (b!.time ?? 0) > (a.time ?? 0) ? b : a), null)
+}
+
+/** A fairminter anyone can mint from now: XCP for one, and how far along it is. */
+export interface OpenMint { price: number; minted: number | null; cap: number | null }
+
+export interface AssetState { floor?: Floor | null; mint?: OpenMint | null; last?: LastSale | null; supply?: string | null; /** Seconds. */ issued?: number | null }
+
+const count = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 })
+const month = (time: number) => new Date(time * 1000).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** The one fact a shared card leads with: what it costs, else what it went for, else how many there are. */
+export function headline({ floor, mint, last, supply, issued }: AssetState): { label: string; figure: string; note: string | null } | null {
+  if (floor) return { label: 'Floor price', figure: floorText(floor), note: floorUsd(floor) }
+  if (mint) return { label: 'Minting now', figure: mint.price > 0 ? `${formatPrice(mint.price)} XCP` : 'Free', note: mint.cap ? `${count(mint.minted ?? 0)} of ${count(mint.cap)} minted` : null }
+  if (last) return { label: 'Last sale', figure: `${formatPrice(last.amount)} ${last.unit}`, note: last.time ? month(last.time) : null }
+  if (supply && Number(supply) > 0) return { label: 'Supply', figure: count(Number(supply)), note: issued ? `Issued ${month(issued)}` : null }
+  return null
+}
+
 /** An amount of money as a card has room for it. */
 export function floorText({ amount, unit }: Floor): string {
   return `${formatPrice(amount)} ${unit}`
@@ -90,19 +114,28 @@ export function floorUsd({ usd }: Floor): string | null {
  */
 export function buildAssetMetadata(
   asset: string,
-  { floor, last, supply }: { floor?: Floor | null; /** Last price in XCP. */ last?: number | null; supply?: string | null } = {},
+  state: AssetState = {},
 ): Metadata {
   // The number belongs in the title: it is what a tab, a search result and a share all show first.
   const name = shortName(asset)
-  const title = floor ? `${name} · ${floorText(floor)}` : name
-  const usd = floor && floorUsd(floor)
+  const { floor, supply } = state
+  const first = headline(state)
+  // XCP is money: people know it by its price in dollars. And a mint is news.
+  const coin = asset === 'XCP' && floor ? floorUsd(floor) : null
+  const minting = first?.label === 'Minting now'
+  const title = coin ? `${name} · ${coin}` : floor ? `${name} · ${floorText(floor)}` : minting ? `${name} · Minting now` : name
+  const said = first && [`${first.label} ${first.figure}`, first.note].filter(Boolean).join(first.label === 'Supply' ? ' · ' : ', ')
   const facts = [
-    floor ? `Floor ${floorText(floor)}${usd ? ` (${usd})` : ''}` : last ? `Last sold for ${formatPrice(last)} XCP` : null,
-    supply && Number(supply) > 0 ? `Supply ${Number(supply).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : null,
+    // What the title has said already is not said again.
+    coin && floor ? floorText(floor) : floor ? first?.note && `Floor price ${first.note}` : minting ? [first.figure, first.note].filter(Boolean).join(' · ') : said,
+    first?.label !== 'Supply' && !minting && supply && Number(supply) > 0 ? `Supply ${Number(supply).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : null,
   ].filter(Boolean)
   const desc = facts.length ? facts.join(' · ') : `Buy and sell ${name} on Bitcoin.`
   return { title, description: desc, ...ogFields(title, desc, `/${encodeURIComponent(asset)}`, true) }
 }
+
+/** A pool's size as a message has room for it: 10.2M, not 10,239,070.0045. */
+const compact = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : formatPrice(n))
 
 /**
  * A liquidity pool.
@@ -125,7 +158,7 @@ export function buildPoolMetadata(
 ): Metadata {
   const title = `${pair.replace('_', ' / ')} pool`
   const desc = [
-    `${formatPrice(reserveA)} ${assetA} · ${formatPrice(reserveB)} ${assetB}`,
+    `${compact(reserveA)} ${assetA} and ${compact(reserveB)} ${assetB}`,
     matches > 0 ? `${matches.toLocaleString()} swap${matches === 1 ? '' : 's'}` : null,
   ]
     .filter(Boolean)
@@ -133,13 +166,14 @@ export function buildPoolMetadata(
   return { title, description: desc, ...ogFields(title, desc, `/${lpAsset}`, true) }
 }
 
-export function buildStaticMetadata(pageTitle: string, description?: string, path?: string): Metadata {
+/** `share` is for when the title answers a search, which is too much for a message. */
+export function buildStaticMetadata(pageTitle: string, description?: string, path?: string, share = pageTitle): Metadata {
   const title = pageTitle
   const desc = description ?? DEFAULT_DESCRIPTION
 
   return {
     title,
     description: desc,
-    ...ogFields(title, desc, path),
+    ...ogFields(share, desc, path),
   }
 }

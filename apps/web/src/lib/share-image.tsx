@@ -36,6 +36,16 @@ async function geist(weight: 500 | 700) {
 
 interface Share { name: string; /** One picture, or the two of a pool. */ assets: string[]; label?: string; figure?: string | null; note?: string | null }
 
+/** How wide a letter of the bold face is, against its height. */
+const wide = (c: string) => (/[WM@]/.test(c) ? 0.92 : /[I.,/ '1]/.test(c) ? 0.38 : /[OQGDNHUCw m]/.test(c) ? 0.76 : 0.66)
+
+/** As large as a name can be and stay on one line, down to where two lines read better. */
+export function nameSize(name: string, room: number): number {
+  const ems = [...name].reduce((n, c) => n + wide(c), 0)
+  // Each letter also gives 2px back to its neighbour.
+  return Math.max(name.length > 26 ? 34 : 40, Math.min(72, Math.floor((room + name.length * 2) / ems)))
+}
+
 /** What a link to the site looks like in a chat: the picture, the name and the number that matters. */
 export async function shareImage({ name, assets, label, figure, note }: Share) {
   const [regular, bold, pictures] = await Promise.all([geist(500), geist(700), Promise.all(assets.map(art))])
@@ -52,7 +62,7 @@ export async function shareImage({ name, assets, label, figure, note }: Share) {
       )}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px 0 12px' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ fontSize: name.length > 26 ? 34 : name.length > 18 ? 40 : name.length > 12 ? 54 : 72, fontWeight: 700, lineHeight: 1.05, letterSpacing: -2, wordBreak: 'break-all' }}>{name}</div>
+          <div style={{ fontSize: nameSize(name, shown.length > 0 ? 514 : 1104), fontWeight: 700, lineHeight: 1.05, letterSpacing: -2, wordBreak: 'break-all' }}>{name}</div>
           {figure && label && <div style={{ marginTop: 44, fontSize: 30, fontWeight: 500, color: '#a1a1aa' }}>{label}</div>}
           {figure && <div style={{ marginTop: 6, fontSize: figure.length > 14 ? 46 : 58, fontWeight: 700, letterSpacing: -1 }}>{figure}</div>}
           {note && <div style={{ marginTop: 10, fontSize: 34, fontWeight: 500, color: '#a1a1aa' }}>{note}</div>}

@@ -11,7 +11,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const all = await fetchCollections()
   const name = all?.find((c) => c.slug === collection)?.name ?? collection
   if (all && !all.some((c) => c.slug === collection)) return { title: 'Not found' }
-  return buildStaticMetadata(`${name} Dispensers`, `Every open ${name} dispenser: pay bitcoin, get the card.`, `/explore/dispensers/${collection}`)
+  return buildStaticMetadata(`${name} dispensers`, 'Send bitcoin, get the card.', `/explore/dispensers/${collection}`)
 }
 
 export default async function Page({ params }: Props) {

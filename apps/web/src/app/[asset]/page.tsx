@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
-import { assetExists, fetchAssetFacts, fetchAssetFloor, fetchAssetInfo, fetchPool } from '@/lib/api/server'
+import { assetExists, fetchAssetFacts, fetchAssetState, fetchAssetInfo, fetchPool } from '@/lib/api/server'
 import { buildPoolMetadata } from '@/lib/metadata'
 import PoolDetailPage from '@/components/pool/pool-detail'
 import { buildAssetMetadata } from '@/lib/metadata'
@@ -41,8 +41,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   // Metadata must not become the slowest thing on the page, and each of these gives null rather than throwing.
   const info = await fetchAssetInfo(asset)
-  const { floor, last } = await fetchAssetFloor(info?.asset ?? asset)
-  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { floor, last, supply: info?.supply_normalized })
+  const state = await fetchAssetState(info?.asset ?? asset)
+  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { ...state, supply: info?.supply_normalized, issued: info?.first_issuance_block_time })
 }
 
 export default async function Page({ params, searchParams }: Props) {

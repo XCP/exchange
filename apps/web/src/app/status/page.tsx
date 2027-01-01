@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { buildStaticMetadata } from '@/lib/metadata'
 import Link from 'next/link'
 import { PageShell } from '@/components/browse/page-shell'
 import { PANEL } from '@/components/home/live-table'
@@ -6,10 +7,7 @@ import { COUNTERPARTY_API_BASE, DEX_API_BASE } from '@/utils/constants'
 import { fetchDexStatus } from '@/lib/api/server'
 import { discard } from '@/lib/net'
 
-export const metadata: Metadata = {
-  title: 'Status',
-  description: 'Live health of the XCP DEX market API and Counterparty indexer: indexed Bitcoin height, network tip, and lag.',
-}
+export const metadata: Metadata = buildStaticMetadata('Status', 'Whether XCP DEX is caught up with Bitcoin.', '/status', 'XCP DEX status')
 
 // Bitcoin-derived freshness is the point of this page; never serve it stale for long.
 // Every /status render costs the API seven unqualified COUNT(*)s -- about a

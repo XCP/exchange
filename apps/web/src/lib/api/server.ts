@@ -5,7 +5,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { PairStats } from '@/lib/hooks/usePairStats'
 import type { DispenserStats } from '@/lib/hooks/useDispenserStats'
 import { assetInfoUrl, holdersUrl } from '@/lib/api/counterparty'
-import { floorOf, type Floor } from '@/lib/metadata'
+import { floorOf, latestSale, type Floor, type LastSale, type OpenMint } from '@/lib/metadata'
 import { discard } from '@/lib/net'
 import { poolOffers } from '@/lib/pool-offers'
 
@@ -209,8 +209,21 @@ async function fetchXcpPool(asset: string): Promise<{ asset_reserve: number; cou
   }
 }
 
-/** What one costs now, and what it last went for in XCP, for a title or a share. */
-export async function fetchAssetFloor(asset: string): Promise<{ floor: Floor | null; last: number | null }> {
+async function fetchOpenMint(asset: string): Promise<OpenMint | null> {
+  try {
+    const res = await fetch(`${COUNTERPARTY_API_BASE}/assets/${encodeURIComponent(asset)}/fairminters?status=open&limit=1&verbose=true`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS), next: { revalidate: 3600 } })
+    if (!res.ok) return discard(res).then(() => null)
+    const mint = (await res.json())?.result?.[0]
+    if (mint?.status !== 'open') return null
+    const price = Number(mint.price_normalized)
+    return Number.isFinite(price) ? { price, minted: Number(mint.earned_quantity_normalized) || 0, cap: Number(mint.hard_cap_normalized) || null } : null
+  } catch {
+    return null
+  }
+}
+
+/** What one costs now, whether it can be minted, and what it last went for, for a title or a share. */
+export async function fetchAssetState(asset: string): Promise<{ floor: Floor | null; mint: OpenMint | null; last: LastSale | null }> {
   // XCP in XCP is always one, so there only dispensers have anything to say.
   const market = asset !== 'XCP'
   const [pair, dispensers, prices, pool] = await Promise.all([market ? fetchPairStats(`${asset}_XCP`) : null, fetchDispenserStats(asset), fetchCoinPrices(), market ? fetchXcpPool(asset) : null])
@@ -218,7 +231,15 @@ export async function fetchAssetFloor(asset: string): Promise<{ floor: Floor | n
   const [sells] = pool ? poolOffers(asset, asset, pool, true) : []
   const pooled = sells?.paid && sells.amount ? sells.paid.amount / sells.amount : null
   const ask = pooled && pair?.best_ask ? Math.min(pooled, pair.best_ask) : pooled ?? pair?.best_ask
-  return { floor: floorOf(ask, dispensers?.active_dispensers ? dispensers.cheapest_price : null, prices), last: pair?.last_price ?? null }
+  const floor = floorOf(ask, dispensers?.active_dispensers ? dispensers.cheapest_price : null, prices)
+  return {
+    floor,
+    mint: floor || !market ? null : await fetchOpenMint(asset),
+    last: latestSale(
+      pair?.last_price ? { amount: pair.last_price, unit: 'XCP', time: pair.last_trade_time } : null,
+      dispensers?.last_dispense_price ? { amount: dispensers.last_dispense_price, unit: 'BTC', time: dispensers.last_dispense_time } : null,
+    ),
+  }
 }
 
 export interface AssetInfoResult {
@@ -231,6 +252,7 @@ export interface AssetInfoResult {
   supply: number
   supply_normalized: string
   owner: string | null
+  first_issuance_block_time?: number | null
 }
 
 /**

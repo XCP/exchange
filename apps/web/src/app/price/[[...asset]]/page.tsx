@@ -30,17 +30,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
    * thing, which is what someone pasting the link is actually sharing.
    */
   const cap = prices?.xcp != null && prices.supply ? prices.xcp * prices.supply : null
+  const ratio = prices?.xcp && prices.btc ? (prices.xcp / prices.btc) * 1e8 : null
+  const sats = ratio && Math.round(ratio).toLocaleString('en-US')
   const facts =
     coin === 'XCP'
-      ? [usd(prices?.xcp), cap ? `$${(cap / 1e6).toFixed(2)}M cap` : null]
+      ? [sats ? `${sats} sats` : null, cap ? `$${(cap / 1e6).toFixed(2)}M market cap` : null]
       : coin === 'BTC'
-        ? [usd(prices?.btc)]
+        ? [sats ? `1 XCP = ${sats} sats` : null]
         : [prices?.xcp != null ? `XCP ${usd(prices.xcp)}` : null, prices?.btc != null ? `BTC ${usd(prices.btc)}` : null]
   const line = facts.filter(Boolean).join(' · ')
 
-  const now = coin === 'BTC' ? prices?.btc : coin === 'XCP' ? prices?.xcp : prices?.xcp && prices.btc ? (prices.xcp / prices.btc) * 1e8 : null
+  const now = coin === 'BTC' ? prices?.btc : coin === 'XCP' ? prices?.xcp : ratio
   // Each is its own answer to its own search, so each is its own address.
-  return buildStaticMetadata(priceTitle(coin ?? 'RATIO', now), line || undefined, coin ? `/price/${coin}` : '/price')
+  // A search asks for the price today; a message only needs the answer.
+  const share = coin ? now && `${coin} · ${usd(now)}` : sats && `1 XCP = ${sats} sats`
+  return buildStaticMetadata(priceTitle(coin ?? 'RATIO', now), line || undefined, coin ? `/price/${coin}` : '/price', share || undefined)
 }
 
 function readCoin(segments: string[] | undefined): Coin | null {

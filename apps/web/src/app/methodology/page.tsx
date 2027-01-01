@@ -1,12 +1,9 @@
 import type { Metadata } from 'next'
+import { buildStaticMetadata } from '@/lib/metadata'
 import Link from 'next/link'
 import { PageShell } from '@/components/browse/page-shell'
 
-export const metadata: Metadata = {
-  title: 'Our data',
-  description:
-    'How XCP DEX calculates prices and volumes: completed Counterparty order-book settlements, AMM pool fills, and payment-capped dispenser executions.',
-}
+export const metadata: Metadata = buildStaticMetadata('Our data', 'How prices and volumes are counted.', '/methodology')
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (

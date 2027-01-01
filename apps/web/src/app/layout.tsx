@@ -23,7 +23,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL("https://xcpdex.com"),
   title: { default: "Trade XCP on Bitcoin | XCP DEX", template: "%s | XCP DEX" },
-  description: "Buy and sell XCP, Rare Pepes and every other Counterparty token on Bitcoin, through orders, dispensers and pools.",
+  description: "Buy and sell XCP, Rare Pepes and every other Counterparty token.",
   openGraph: {
     siteName: "XCP DEX",
     type: "website",

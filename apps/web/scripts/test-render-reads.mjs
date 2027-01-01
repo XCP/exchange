@@ -37,13 +37,14 @@ await build({
         loader: 'tsx', resolveDir: path.dirname(filename),
       }))
       builder.onResolve({ filter: /^(server-only|@opennextjs\/cloudflare|next\/navigation)$/ }, ({ path: name }) => ({ path: name, namespace: 'fixture' }))
-      builder.onResolve({ filter: /^(\.\/page\.client|@\/components\/pool\/pool-detail)$/ }, ({ path: name }) => ({ path: name, namespace: 'fixture' }))
+      builder.onResolve({ filter: /^(@\/components\/home\/asset-home|@\/components\/asset-facts|@\/components\/pool\/pool-detail)$/ }, ({ path: name }) => ({ path: name, namespace: 'fixture' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: name }) => {
         if (name === 'server-only') return { contents: '', loader: 'js' }
         if (name === '@opennextjs/cloudflare') return { contents: 'export const getCloudflareContext = async () => globalThis.__renderReadFixture.context;', loader: 'js' }
-        if (name === 'next/navigation') return { contents: 'export function notFound() { throw new Error("NEXT_HTTP_ERROR_FALLBACK;404"); }', loader: 'js' }
+        if (name === 'next/navigation') return { contents: 'export function notFound() { throw new Error("NEXT_HTTP_ERROR_FALLBACK;404"); } export function redirect(to) { throw new Error("NEXT_REDIRECT;" + to); } export const usePathname = () => "/"; export const useSearchParams = () => new URLSearchParams();', loader: 'js' }
+        if (name.endsWith('asset-facts')) return { contents: 'export const AssetFacts = ({ children }) => children', loader: 'js' }
         const kind = name.includes('pool-detail') ? 'pool' : 'asset'
-        return { contents: `import React from 'react'; export default function View() { return React.createElement('main', {'data-view': '${kind}'}); }`, loader: 'js' }
+        return { contents: `import React from 'react'; export { View as AssetHome }; export default function View() { return React.createElement('main', {'data-view': '${kind}'}); }`, loader: 'js' }
       })
     },
   }],

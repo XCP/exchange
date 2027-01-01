@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { accessOf } from '@/lib/hooks/useFullHistory'
-import { buildAssetMetadata, floorOf } from '@/lib/metadata'
+import { buildAssetMetadata, floorOf, headline, latestSale } from '@/lib/metadata'
 
 vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: vi.fn() }))
 
@@ -33,8 +33,22 @@ describe('what a shared asset says', () => {
     expect(floorOf(null, 0, prices)).toBeNull()
   })
   it('leads with what one costs, or else what it went for', () => {
-    expect(buildAssetMetadata('A', { floor: floorOf(57, null, prices), supply: '109' })).toMatchObject({ title: 'A · 57 XCP', description: 'Floor 57 XCP ($153.90) · Supply 109' })
-    expect(buildAssetMetadata('A', { last: 35 })).toMatchObject({ title: 'A', description: 'Last sold for 35 XCP' })
+    expect(buildAssetMetadata('A', { floor: floorOf(57, null, prices), supply: '109' })).toMatchObject({ title: 'A · 57 XCP', description: 'Floor price $153.90 · Supply 109' })
+    expect(buildAssetMetadata('A', { last: { amount: 35, unit: 'XCP', time: 1647903726 }, supply: '16' })).toMatchObject({ title: 'A', description: 'Last sale 35 XCP, Mar 2022 · Supply 16' })
     expect(buildAssetMetadata('A')).toMatchObject({ description: 'Buy and sell A on Bitcoin.' })
+  })
+  it('has something to say of one nobody is selling', () => {
+    const last = latestSale({ amount: 5, unit: 'XCP', time: 100 }, { amount: 16, unit: 'BTC', time: 1643568707 })
+    const mint = { price: 0.5, minted: 2, cap: 100 }
+    const rest = { supply: '1000', issued: 1798675200 }
+    expect(headline({ floor: floorOf(1, null, null), mint, last, ...rest })?.label).toBe('Floor price')
+    expect(headline({ mint, last, ...rest })).toEqual({ label: 'Minting now', figure: '0.5 XCP', note: '2 of 100 minted' })
+    expect(headline({ mint: { price: 0, minted: null, cap: null } })).toEqual({ label: 'Minting now', figure: 'Free', note: null })
+    expect(headline({ last, ...rest })).toEqual({ label: 'Last sale', figure: '16 BTC', note: 'Jan 2022' })
+    expect(headline(rest)).toEqual({ label: 'Supply', figure: '1,000', note: 'Issued Dec 2026' })
+    expect(headline({ supply: '0' })).toBeNull()
+    expect(buildAssetMetadata('A', rest)).toMatchObject({ description: 'Supply 1,000 · Issued Dec 2026' })
+    expect(buildAssetMetadata('A', { mint, ...rest })).toMatchObject({ title: 'A · Minting now', description: '0.5 XCP · 2 of 100 minted' })
+    expect(buildAssetMetadata('XCP', { floor: floorOf(null, 0.000055, prices) })).toMatchObject({ title: 'XCP · $2.70', description: '0.000055 BTC' })
   })
 })

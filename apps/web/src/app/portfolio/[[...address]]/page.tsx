@@ -9,10 +9,9 @@ type Params = { params: Promise<{ address?: string[] }> }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const address = (await params).address?.[0]
-  const about = 'Balances, open orders, dispensers and pools of any address.'
-  if (!address) return buildStaticMetadata('Portfolio', about, '/portfolio')
+  if (!address) return buildStaticMetadata('Portfolio', 'What any Counterparty address holds, and what it sells for.', '/portfolio')
   // Anyone's can be opened, but nobody's should be found by searching the web for it.
-  return { ...buildStaticMetadata(formatAddress(address), about, `/portfolio/${address}`), robots: { index: false } }
+  return { ...buildStaticMetadata(formatAddress(address), 'What it holds, and what it sells for.', `/portfolio/${address}`, `Portfolio ${formatAddress(address)}`), robots: { index: false } }
 }
 
 export default async function Page({ params }: Params) {
