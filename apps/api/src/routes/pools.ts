@@ -1,5 +1,6 @@
 import { isValidAssetParam } from "../lib/crawlers";
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 import { orientPoolDisplay } from "../lib/pools";
 import { calculateFeeApy, calculatePoolFeePeriodReturnInQuote } from "../lib/pool-math";
 
@@ -185,14 +186,8 @@ export async function handlePools(request: Request, db: D1Database): Promise<Res
     ? url.searchParams.get("status")!
     : null;
   const includeHidden = url.searchParams.get("include_hidden") === "1";
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    500
-  );
-  const offset = Math.max(
-    parseInt(url.searchParams.get("offset") ?? "0", 10) || 0,
-    0
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 500);
+  const offset = parseOffset(url.searchParams.get("offset"));
   const now = Math.floor(Date.now() / 1000);
   const dayAgo = now - 24 * 60 * 60;
   const yearAgo = now - 365 * 24 * 60 * 60;
@@ -527,14 +522,8 @@ export async function handlePool(
     return Response.json({ error: "Invalid asset" }, { status: 400 });
   }
   const asset = lpAsset.toUpperCase();
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    100
-  );
-  const holdersLimit = Math.min(
-    parseInt(url.searchParams.get("holders_limit") ?? "25", 10) || 25,
-    100
-  );
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 100);
+  const holdersLimit = parseLimit(url.searchParams.get("holders_limit"), 25, 100);
 
   const pool = await db
     .prepare(

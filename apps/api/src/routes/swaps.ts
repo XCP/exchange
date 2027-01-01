@@ -1,5 +1,6 @@
 // Historical Exchange PSBT listings remain readable. Trading mutations are retired.
 import { Hono } from 'hono';
+import { parseLimit, parseOffset } from '../utils/params';
 
 const LISTING_COLS = `id, seller_address, asset, asset_longname, asset_quantity,
   utxo_txid, utxo_vout, price_sats, status, broadcast_txid,
@@ -17,11 +18,8 @@ export async function handleGetSwaps(
   const asset = url.searchParams.get("asset");
   const seller = url.searchParams.get("seller");
   const status = url.searchParams.get("status") ?? "active";
-  const limit = Math.min(
-    Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1),
-    200
-  );
-  const offset = Math.max(parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 200);
+  const offset = parseOffset(url.searchParams.get("offset"));
   const sort = url.searchParams.get("sort") ?? "created_at_desc";
 
   // When querying "active", also include "pending_fill" so the UI can show them

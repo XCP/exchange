@@ -1,4 +1,5 @@
 import { cacheControl, listCacheControl } from "../utils/cache";
+import { cachedCount } from "../lib/d1-cache";
 import { parseLimit, parseOffset } from "../utils/params";
 import { collectionColumns } from "../utils/collection";
 
@@ -111,6 +112,7 @@ export async function handleOrdersLatest(
   }
 
   const tag = url.searchParams.get("tag");
+  let tagId: number | null = null;
   if (tag) {
     const tagType = url.searchParams.get("tag_type") ?? "collection";
     const tagRow = await db
@@ -124,6 +126,7 @@ export async function handleOrdersLatest(
         `o.base_asset IN (SELECT asset FROM tag_assets WHERE tag_id = ?)`
       );
       binds.push(tagRow.id);
+      tagId = tagRow.id;
     } else {
       return Response.json(
         { orders: [], total: 0, limit, offset },
@@ -215,9 +218,18 @@ export async function handleOrdersLatest(
     const countStmt = binds.length > 0
       ? db.prepare(countQuery).bind(...binds)
       : db.prepare(countQuery);
-    const [data, countResult] = await db.batch([dataStmt, countStmt]);
-    dataResult = data;
-    total = (countResult.results[0] as { total: number })?.total ?? 0;
+    if (asset || baseAsset || quoteAsset || source) {
+      const [data, countResult] = await db.batch([dataStmt, countStmt]);
+      dataResult = data;
+      total = (countResult.results[0] as { total: number })?.total ?? 0;
+    } else {
+      // The same total for every page of the list, so it is counted once.
+      const sideKey = side === "buy" || side === "sell" ? side : "all";
+      [dataResult, total] = await Promise.all([
+        dataStmt.all(),
+        cachedCount(db, `orders/${status || "all"}/${sideKey}/${fillable ? 1 : 0}/${includeHidden ? 1 : 0}/${tagId ?? "-"}`, countStmt),
+      ]);
+    }
   } else {
     dataResult = await dataStmt.all();
   }

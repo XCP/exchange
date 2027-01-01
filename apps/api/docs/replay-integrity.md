@@ -68,6 +68,14 @@ stops before deleting branch data; rebuild from a verified baseline is required.
 they establish a new baseline and must reset the undo journal/floor to that verified checkpoint.
 Keep the generated trigger column lists in sync when changing these tables.
 
+A snapshot run while a checkpoint exists keeps that checkpoint and sets the undo floor to it. The
+snapshot covers orders and dispensers; trades, pool events, sends and dispenses after the checkpoint
+arrive only by replay, which is idempotent over the snapshot because history rows ignore duplicates
+and order and dispenser events carry absolute amounts. `/indexer/start` on an empty database records
+the tip before the first page of history is read, for the same reason. Until replay passes the
+snapshot height, a reorg inside that range can leave an order or dispenser as the snapshot had it if
+the new branch never touches it again; `/indexer/full-sync` settles those.
+
 Every Counterparty indexer read uses a fresh URL, including continuation pages and retry attempts.
 A repeated scalar `verbose` parameter preserves Core's first-value semantics while changing its
 URL cache key. Block acceptance also compares the new header's actual `previous_block_hash` with

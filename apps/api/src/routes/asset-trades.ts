@@ -1,4 +1,5 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit, parseOffset } from "../utils/params";
 
 /**
  * Everything that has traded an asset, regardless of pair or venue.
@@ -56,11 +57,8 @@ export async function handleAssetTrades(
 ): Promise<Response> {
   const url = new URL(request.url);
   const asset = name.toUpperCase();
-  const limit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "50", 10) || 50,
-    200
-  );
-  const offset = Math.max(parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
+  const limit = parseLimit(url.searchParams.get("limit"), 50, 200);
+  const offset = parseOffset(url.searchParams.get("offset"));
   // `venue=dex` or `venue=dispensers` narrows the feed; omitted means all.
   // Validated explicitly rather than inferred: deriving the two flags from
   // `!== "dex"` / `!== "dispensers"` quietly treats any unrecognised value as

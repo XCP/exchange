@@ -1,14 +1,12 @@
 import { cacheControl } from "../utils/cache";
+import { parseLimit } from "../utils/params";
 
 export async function handleTrending(
   request: Request,
   db: D1Database
 ): Promise<Response> {
   const url = new URL(request.url);
-  const resultLimit = Math.min(
-    parseInt(url.searchParams.get("limit") ?? "10", 10) || 10,
-    50
-  );
+  const resultLimit = parseLimit(url.searchParams.get("limit"), 10, 50);
   // This route predates pair_stats.hidden being populated (migration 0032) and never picked up the
   // filter every other market read has, so a wash market could trend on trade count alone.
   const includeHidden = url.searchParams.get("include_hidden") === "1";

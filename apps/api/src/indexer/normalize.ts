@@ -23,6 +23,22 @@ export interface NormalizedTrade {
   order_tx_hash: string | null;
 }
 
+/**
+ * What a fill is worth, from the two quantities that changed hands.
+ *
+ * Volume is the quote quantity itself. Working it out again from a rounded
+ * price loses it: 1,000,000 units for 0.004 BTC is 0.000000004 BTC each, which
+ * is nothing at eight decimals. The unit price keeps the 15 significant digits
+ * a double holds exactly, because prices below one satoshi are real here.
+ */
+function fillValue(baseQty: number, quoteQty: number): { price: number; amount: number; volume: number } {
+  return {
+    price: baseQty > 0 ? parseFloat((quoteQty / baseQty).toPrecision(15)) : 0,
+    amount: parseFloat(baseQty.toFixed(8)),
+    volume: parseFloat(quoteQty.toFixed(8)),
+  };
+}
+
 export function normalizeOrderMatch(match: OrderMatch): NormalizedTrade {
   const { base, quote } = determineBaseQuote(
     match.forward_asset,
@@ -33,24 +49,11 @@ export function normalizeOrderMatch(match: OrderMatch): NormalizedTrade {
   const forwardQty = parseFloat(match.forward_quantity_normalized);
   const backwardQty = parseFloat(match.backward_quantity_normalized);
 
-  let price: number;
-  let amount: number;
-  let side: "buy" | "sell";
-
-  if (match.forward_asset === base) {
-    // tx0 gives base, tx1 gives quote; price = quote_qty / base_qty.
-    amount = forwardQty;
-    price = forwardQty > 0 ? backwardQty / forwardQty : 0;
-    side = "buy";
-  } else {
-    // tx0 gives quote, tx1 gives base; price = quote_qty / base_qty.
-    amount = backwardQty;
-    price = backwardQty > 0 ? forwardQty / backwardQty : 0;
-    side = "sell";
-  }
-
-  price = parseFloat(price.toFixed(8));
-  amount = parseFloat(amount.toFixed(8));
+  // tx0 gives base and tx1 gives quote on a buy; the other way round on a sell.
+  const side = match.forward_asset === base ? "buy" : "sell";
+  const { price, amount, volume } = side === "buy"
+    ? fillValue(forwardQty, backwardQty)
+    : fillValue(backwardQty, forwardQty);
 
   return {
     match_id: match.id,
@@ -61,7 +64,7 @@ export function normalizeOrderMatch(match: OrderMatch): NormalizedTrade {
     block_time: match.block_time,
     price,
     amount,
-    volume: parseFloat((price * amount).toFixed(8)),
+    volume,
     side,
     maker: match.tx0_address,
     taker: match.tx1_address,
@@ -97,22 +100,10 @@ export function normalizePoolMatch(match: PoolTradeInput): NormalizedTrade {
   const forwardQty = parseFloat(match.forward_quantity_normalized);
   const backwardQty = parseFloat(match.backward_quantity_normalized);
 
-  let price: number;
-  let amount: number;
-  let side: "buy" | "sell";
-
-  if (match.forward_asset === base) {
-    amount = forwardQty;
-    price = forwardQty > 0 ? backwardQty / forwardQty : 0;
-    side = "buy";
-  } else {
-    amount = backwardQty;
-    price = backwardQty > 0 ? forwardQty / backwardQty : 0;
-    side = "sell";
-  }
-
-  price = parseFloat(price.toFixed(8));
-  amount = parseFloat(amount.toFixed(8));
+  const side = match.forward_asset === base ? "buy" : "sell";
+  const { price, amount, volume } = side === "buy"
+    ? fillValue(forwardQty, backwardQty)
+    : fillValue(backwardQty, forwardQty);
 
   return {
     match_id: `pool:${match.event_index}`,
@@ -123,7 +114,7 @@ export function normalizePoolMatch(match: PoolTradeInput): NormalizedTrade {
     block_time: match.block_time,
     price,
     amount,
-    volume: parseFloat((price * amount).toFixed(8)),
+    volume,
     side,
     maker: match.source,
     taker: match.source,

@@ -53,6 +53,28 @@ export async function writeD1Cache(
   }
 }
 
+const COUNT_TTL_SECONDS = 600;
+
+/**
+ * An exact total that reads every matching row, counted once per filter rather
+ * than once per page of it. `key` must be built from validated filter values
+ * only, never from a raw query string, so the number of entries stays bounded.
+ */
+export async function cachedCount(
+  db: D1Database,
+  key: string,
+  count: D1PreparedStatement,
+  now: () => number = () => Math.floor(Date.now() / 1000),
+): Promise<number> {
+  const cacheKey = `count/v1/${key}`;
+  const hit = await readD1Cache(db, cacheKey, now);
+  if (hit) return Number(hit.body);
+  const startedAt = now();
+  const total = (await count.first<{ total: number }>())?.total ?? 0;
+  await writeD1Cache(db, cacheKey, String(total), startedAt + COUNT_TTL_SECONDS);
+  return total;
+}
+
 /** Bounded deletion of expired rows from analytics_response_cache.
  * Uses idx_analytics_response_cache_expires so each cron sweep touches only
  * expired entries up to `batchLimit`. */
