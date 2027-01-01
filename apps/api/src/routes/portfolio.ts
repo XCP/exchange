@@ -140,6 +140,61 @@ export async function handlePortfolioBids(
   );
 }
 
+/** Names bound per statement, as one JSON array: a wallet can hold well over a thousand. */
+const VALUES_CHUNK = 500;
+
+/**
+ * What everything an address holds last went for, and the cheapest it can be
+ * had for now. Looked up by key for each thing held, so a wallet costs a few
+ * rows per token rather than a pass over every market.
+ */
+export async function handlePortfolioValues(
+  request: Request,
+  db: D1Database,
+  apiBase: string,
+  address: string
+): Promise<Response> {
+  if (!isValidBitcoinAddress(address)) {
+    return Response.json({ error: "Invalid Bitcoin address" }, { status: 400 });
+  }
+
+  let assets: string[];
+  try {
+    assets = [...new Set(await fetchBalances(apiBase, address))];
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logError("BALANCE_FETCH_FAILED", { error: msg });
+    return Response.json({ error: `Failed to fetch balances: ${msg}` }, { status: 502 });
+  }
+
+  const values: Record<string, unknown>[] = [];
+  for (let i = 0; i < assets.length; i += VALUES_CHUNK) {
+    const result = await db
+      .prepare(
+        `SELECT held.value AS asset,
+                x.last_price AS xcp_price, x.last_trade_time AS xcp_time,
+                b.last_price AS btc_price, b.last_trade_time AS btc_time,
+                d.last_dispense_price AS dispense_price, d.last_dispense_time AS dispense_time,
+                CASE WHEN d.active_dispensers > 0 THEN d.cheapest_price END AS dispenser_floor,
+                (SELECT MIN(o.price) FROM orders o
+                  WHERE o.pair = held.value || '_XCP' AND o.status = 'open' AND o.side = 'ask') AS order_floor,
+                MAX(COALESCE(x.hidden, 0), COALESCE(d.hidden, 0)) AS hidden
+         FROM json_each(?) held
+         LEFT JOIN pair_stats x ON x.pair = held.value || '_XCP'
+         LEFT JOIN pair_stats b ON b.pair = held.value || '_BTC'
+         LEFT JOIN dispenser_stats d ON d.asset = held.value`
+      )
+      .bind(JSON.stringify(assets.slice(i, i + VALUES_CHUNK)))
+      .all<Record<string, unknown>>();
+    values.push(...result.results.filter((r) => r.xcp_price ?? r.btc_price ?? r.dispense_price ?? r.dispenser_floor ?? r.order_floor));
+  }
+
+  return Response.json(
+    { address, asset_count: assets.length, values },
+    { headers: { "Cache-Control": cacheControl(new URL(request.url), 60) } }
+  );
+}
+
 export async function handlePortfolioDispensers(
   request: Request,
   db: D1Database,

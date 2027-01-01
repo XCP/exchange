@@ -15,7 +15,8 @@ export interface LatestOrder {
   give_remaining: number
   get_remaining: number
   remaining: number
-  expire_index: number
+  /** Null for one placed to stay open until cancelled. */
+  expire_index: number | null
   block_index: number
   block_time: number
   status: string
@@ -73,6 +74,9 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   if (filters?.quoteAsset) {
     params.set('quote_asset', filters.quoteAsset)
   }
+  if (filters?.asset || filters?.baseAsset || filters?.quoteAsset) {
+    params.set('exact', '1')
+  }
   if (filters?.source) {
     params.set('source', filters.source)
   }
@@ -88,7 +92,8 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   if (filters?.offset) {
     params.set('offset', String(filters.offset))
   }
-  if (filters?.includeHidden) {
+  // Hidden is for lists to browse. Asked about one asset by name, its orders are the answer.
+  if (filters?.includeHidden || filters?.asset || filters?.baseAsset) {
     params.set('include_hidden', '1')
   }
   if (filters?.includeTotal === false) {
@@ -99,9 +104,10 @@ function buildUrl(tab: OrderTab, filters?: OrderFilters): string {
   return dexUrl(`/orders/latest${qs ? `?${qs}` : ''}`)
 }
 
-export function useLatestOrders(tab: OrderTab, filters?: OrderFilters) {
+/** Null filters ask for nothing at all. */
+export function useLatestOrders(tab: OrderTab, filters?: OrderFilters | null) {
   const { data, error, isLoading } = useDexSWR<LatestOrdersResponse>(
-    buildUrl(tab, filters)
+    filters === null ? null : buildUrl(tab, filters)
   )
 
   return {

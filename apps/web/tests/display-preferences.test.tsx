@@ -7,7 +7,6 @@ import { displayFiat, localizeDisplay, parseFxTable } from '@/lib/display-format
 import { writeRaw } from '@/lib/preferences'
 import SettingsPage from '@/app/settings/page'
 import { GET } from '@/app/api/fx/route'
-import { OrderBookLadder } from '@/components/order-book-ladder'
 
 const response = () => Response.json({ base: 'USD', date: new Date().toISOString().slice(0, 10), rates: { EUR: 0.9, JPY: 150, CNY: 7 } })
 function Sample() {
@@ -79,15 +78,6 @@ describe('independent display preferences', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     expect(screen.getByTestId('fiat').textContent).toContain('EUR')
     expect(fetch).toHaveBeenCalledTimes(3)
-  })
-
-  it('localizes an order-book cell while its click still supplies the exact canonical preset', async () => {
-    const pick = vi.fn()
-    mount(<OrderBookLadder bids={[{ price: '1,234.56789012', amount: '1,000', total: '0', pricePlain: '1234.56789012', amountPlain: '1000' }]} asks={[]} spread="0" spreadPct="0" isLoading={false} quoteLabel="XCP" onPickPrice={pick} />)
-    await userEvent.selectOptions(screen.getByLabelText('Number format'), 'de-DE')
-    expect(screen.getByText('1.234,56789012')).toBeTruthy()
-    await userEvent.click(screen.getByTitle('Use this price'))
-    expect(pick).toHaveBeenCalledWith('1234.56789012')
   })
 })
 

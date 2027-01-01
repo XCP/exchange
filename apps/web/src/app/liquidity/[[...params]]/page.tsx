@@ -20,7 +20,7 @@ export async function generateMetadata({
   const title =
     verb === 'withdrawal' || verb === 'withdraw' ? 'Withdraw liquidity' : verb === 'deposit' ? 'Add liquidity' : 'Liquidity'
   // The path is always the bare /liquidity, whichever verb is in the URL.
-  return buildStaticMetadata(title, undefined, '/liquidity')
+  return buildStaticMetadata(title, verb?.startsWith('withdraw') ? 'Take your tokens out of a pool.' : 'Add to a pool and earn its fees.', '/liquidity')
 }
 
 export default function Page() {

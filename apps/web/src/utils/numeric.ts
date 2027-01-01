@@ -68,6 +68,7 @@ export function isPositive(value: string | number | BigNumber | null | undefined
 
 /** Re-exported so callers never import BigNumber just for a rounding mode. */
 export const ROUND_DOWN = BigNumber.ROUND_DOWN
+export const ROUND_UP = BigNumber.ROUND_UP
 
 export const DIVISIBLE_DECIMALS = 8
 
@@ -81,10 +82,6 @@ export const DIVISIBLE_DECIMALS = 8
  */
 export function fromSats(sats: string | number | null | undefined): number {
   return num(big(sats).shiftedBy(-DIVISIBLE_DECIMALS))
-}
-
-export function toSats(btc: string | number | null | undefined): number {
-  return num(big(btc).shiftedBy(DIVISIBLE_DECIMALS))
 }
 
 /**
@@ -227,18 +224,23 @@ export function totalToBase(
 export function rawErrorMessage(error: RawError, asset: string): string {
   switch (error) {
     case 'unknown-divisibility':
-      return `Still loading ${asset}'s details — one moment.`
+      return `Loading ${asset}…`
     case 'fractional-indivisible':
-      return `${asset} is indivisible: whole units only, no decimals.`
+      return 'Whole ones only'
     case 'too-many-decimals':
-      return `${asset} supports at most ${DIVISIBLE_DECIMALS} decimal places.`
+      return `${DIVISIBLE_DECIMALS} decimals at most`
     case 'above-max-int':
-      return `That amount is larger than Counterparty can represent — the ceiling is 2^63-1 base units.`
+      return 'Too large'
     case 'negative':
-      return 'Enter a positive amount.'
+      return 'Must be above zero'
     case 'not-a-number':
-      return 'Enter a complete amount using digits and a period. Do not use commas, spaces, signs, or exponent notation.'
+      return 'Digits and a dot only'
   }
+}
+
+/** The same under a field, where an asset still loading is nothing the person typing got wrong. */
+export function fieldError(error: RawError, asset: string): string | null {
+  return error === 'unknown-divisibility' ? null : rawErrorMessage(error, asset)
 }
 
 /**

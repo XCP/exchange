@@ -72,24 +72,27 @@ export async function handleAssetTrades(
   const parts: string[] = [];
   const binds: (string | number)[] = [];
 
+  // Each source gives up only its own newest rows, which its index has in order.
+  // Merged first and sorted after, all 200,000 XCP trades were read for a page of them.
+  const newest = "ORDER BY block_time DESC, block_index DESC, kind ASC, id DESC LIMIT ?";
+  const reach = limit + offset;
+
   if (wantTrades) {
-    // `side` is stored relative to base_asset; flip it when the asset is the
-    // quote so the feed always reads from this asset's side of the trade.
     parts.push(
       `SELECT source_type AS kind, block_time, block_index, tx0_hash AS tx_hash,
-              CASE WHEN base_asset = ?
-                   THEN side
-                   ELSE (CASE side WHEN 'buy' THEN 'sell' ELSE 'buy' END) END AS side,
-              CASE WHEN base_asset = ? THEN amount ELSE volume END AS amount,
-              CASE WHEN base_asset = ?
-                   THEN price
-                   ELSE (CASE WHEN price > 0 THEN 1.0 / price ELSE 0 END) END AS price,
-              CASE WHEN base_asset = ? THEN quote_asset ELSE base_asset END AS quote_asset,
-              taker AS counterparty, id
+              side, amount, price, quote_asset, taker AS counterparty, id
        FROM trades
-       WHERE base_asset = ? OR quote_asset = ?`
+       WHERE base_asset = ? ${newest}`,
+      // `side` is stored relative to base_asset; flip it when the asset is the
+      // quote so the feed always reads from this asset's side of the trade.
+      `SELECT source_type AS kind, block_time, block_index, tx0_hash AS tx_hash,
+              CASE side WHEN 'buy' THEN 'sell' ELSE 'buy' END AS side, volume AS amount,
+              CASE WHEN price > 0 THEN 1.0 / price ELSE 0 END AS price,
+              base_asset AS quote_asset, taker AS counterparty, id
+       FROM trades
+       WHERE quote_asset = ? ${newest}`
     );
-    binds.push(asset, asset, asset, asset, asset, asset);
+    binds.push(asset, reach, asset, reach);
   }
 
   if (wantDispenses) {
@@ -100,9 +103,9 @@ export async function handleAssetTrades(
               execution_price AS price,
               'BTC' AS quote_asset, destination AS counterparty, id
        FROM dispenses
-       WHERE asset = ?`
+       WHERE asset = ? ${newest}`
     );
-    binds.push(asset);
+    binds.push(asset, reach);
   }
 
   // (kind, id) makes the sort a TOTAL order. Every fill in a block shares
@@ -112,7 +115,7 @@ export async function handleAssetTrades(
   // across the boundary. `id` also gives clients a stable row key.
   const rows = await db
     .prepare(
-      `${parts.join(" UNION ALL ")}
+      `${parts.map((part) => `SELECT * FROM (${part})`).join(" UNION ALL ")}
        ORDER BY block_time DESC, block_index DESC, kind ASC, id DESC
        LIMIT ? OFFSET ?`
     )

@@ -1,5 +1,6 @@
 import useSWR from 'swr'
-import { counterpartyUrl, fetcher } from '@/lib/api/client'
+import { factsFetcher } from '@/lib/api/asset-facts'
+import { assetInfoUrl } from '@/lib/api/counterparty'
 
 /** Asset facts that transaction forms must know before converting to base units. */
 export interface AssetInfo {
@@ -31,8 +32,8 @@ interface CounterpartyAssetResponse {
  */
 export function useAssetInfo(asset: string | null | undefined) {
   const { data, error, isLoading, mutate } = useSWR<CounterpartyAssetResponse>(
-    asset ? counterpartyUrl(`/assets/${encodeURIComponent(asset)}?verbose=true`) : null,
-    fetcher,
+    asset ? assetInfoUrl(asset) : null,
+    factsFetcher(asset ?? '', 'info'),
     { keepPreviousData: false },
   )
   const result = data?.result

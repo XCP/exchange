@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { permanentRedirect } from 'next/navigation'
 import { buildStaticMetadata } from '@/lib/metadata'
 import { fetchCoinPrices } from '@/lib/api/server'
+import { priceTitle } from '@/lib/price-title'
 import PriceClient from './page.client'
 
 /**
@@ -17,7 +18,7 @@ interface Props {
 }
 
 const usd = (v: number | null | undefined) =>
-  v == null ? null : `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : 0 })}`
+  v == null ? null : `$${v.toLocaleString('en-US', v < 1000 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const coin = readCoin((await params).asset)
@@ -29,22 +30,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
    * thing, which is what someone pasting the link is actually sharing.
    */
   const cap = prices?.xcp != null && prices.supply ? prices.xcp * prices.supply : null
+  const ratio = prices?.xcp && prices.btc ? (prices.xcp / prices.btc) * 1e8 : null
+  const sats = ratio && Math.round(ratio).toLocaleString('en-US')
   const facts =
     coin === 'XCP'
-      ? [usd(prices?.xcp), cap ? `$${(cap / 1e6).toFixed(2)}M cap` : null]
+      ? [sats ? `${sats} sats` : null, cap ? `$${(cap / 1e6).toFixed(2)}M market cap` : null]
       : coin === 'BTC'
-        ? [usd(prices?.btc)]
+        ? [sats ? `1 XCP = ${sats} sats` : null]
         : [prices?.xcp != null ? `XCP ${usd(prices.xcp)}` : null, prices?.btc != null ? `BTC ${usd(prices.btc)}` : null]
   const line = facts.filter(Boolean).join(' · ')
 
-  const meta = buildStaticMetadata(
-    coin ? `${coin} Price and Market Cap` : 'BTC and XCP Price History',
-    line || undefined,
-    '/price',
-  )
-  // The segment picks a tab and adds no content of its own, so both spellings
-  // consolidate onto /price rather than competing with it.
-  return { ...meta, alternates: { canonical: '/price' } }
+  const now = coin === 'BTC' ? prices?.btc : coin === 'XCP' ? prices?.xcp : ratio
+  // Each is its own answer to its own search, so each is its own address.
+  // A search asks for the price today; a message only needs the answer.
+  const share = coin ? now && `${coin} · ${usd(now)}` : sats && `1 XCP = ${sats} sats`
+  return buildStaticMetadata(priceTitle(coin ?? 'RATIO', now), line || undefined, coin ? `/price/${coin}` : '/price', share || undefined)
 }
 
 function readCoin(segments: string[] | undefined): Coin | null {

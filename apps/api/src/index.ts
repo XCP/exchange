@@ -28,11 +28,12 @@ import { handleAssets } from "./routes/assets";
 import { handleAssetActivity } from "./routes/asset-activity";
 import { handleAssetTrades } from "./routes/asset-trades";
 import { handleAssetRankings } from "./routes/asset-rankings";
-import { handlePortfolioBids, handlePortfolioDispensers, handlePortfolioOrders } from "./routes/portfolio";
+import { handlePortfolioBids, handlePortfolioValues, handlePortfolioDispensers, handlePortfolioOrders } from "./routes/portfolio";
 import { handleDispenserStats, handleDispenserStatsList } from "./routes/dispenser-stats";
 import { handleTradeSummary } from "./routes/trade-summary";
 import { handleAnalytics } from "./routes/analytics";
 import { handleOrdersLatest } from "./routes/orders-latest";
+import { handleTradesLatest } from "./routes/trades-latest";
 import { handleSearch } from "./routes/search";
 import { handleBlock } from "./routes/block";
 import { handleStatus } from "./routes/status";
@@ -225,6 +226,8 @@ app.get('/ohlc/:pair', (c) =>
   new URL(c.req.raw.url).searchParams.get('venue') === 'all'
     ? handleCombinedOhlc(c.req.raw, c.env.DB, c.req.param('pair'))
     : handleOhlc(c.req.raw, c.env.DB, c.req.param('pair')));
+// Every fill on the book and in pools, across all markets — see trades-latest.ts. Before the route below, which would read "latest" as a pair.
+app.get('/trades/latest', (c) => handleTradesLatest(c.req.raw, c.env.DB));
 app.get('/trades/:pair', (c) => handleTrades(c.req.raw, c.env.DB, c.req.param('pair')));
 app.get('/book/:pair', (c) => handleBook(c.req.raw, c.env.DB, c.req.param('pair')));
 app.get('/pair/:pair', (c) => handlePair(new URL(c.req.url), c.env.DB, c.req.param('pair')));
@@ -239,6 +242,7 @@ app.get('/asset/:name/trades', (c) => handleAssetTrades(c.req.raw, c.env.DB, c.r
 app.get('/asset/:name/activity', (c) => handleAssetActivity(c.req.raw, c.env.DB, c.req.param('name')));
 app.get('/asset/:name/rankings', (c) => handleAssetRankings(c.req.raw, c.env.DB, c.req.param('name')));
 app.get('/portfolio/:address/bids', (c) => handlePortfolioBids(c.req.raw, c.env.DB, c.env.CP_API_BASE, c.req.param('address')));
+app.get('/portfolio/:address/values', (c) => handlePortfolioValues(c.req.raw, c.env.DB, c.env.CP_API_BASE, c.req.param('address')));
 app.get('/portfolio/:address/orders', (c) => handlePortfolioOrders(c.req.raw, c.env.DB, c.req.param('address')));
 app.get('/portfolio/:address/dispensers', (c) => handlePortfolioDispensers(c.req.raw, c.env.DB, c.req.param('address')));
 app.get('/dispenser-stats', (c) => handleDispenserStatsList(c.req.raw, c.env.DB));

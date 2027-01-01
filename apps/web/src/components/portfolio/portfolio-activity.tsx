@@ -1,12 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import Image from 'next/image'
 import Link from 'next/link'
+import { Choices, Controls } from '@/components/browse/page-shell'
+import { AssetArt } from '@/components/home/live-table'
+import { Empty, useStretch, Waiting } from '@/components/list-parts'
+import { age } from '@/lib/age'
 import { useAddressActivity, type ActivityKind } from '@/lib/hooks/useAddressActivity'
-import { DataTable, Thead, Tbody, Th, Tr, Td, TableMessage } from '@/components/ui/data-table'
-import { formatTimeAgo } from '@/utils/format-time-ago'
-import { XCP_IMG_BASE } from '@/utils/constants'
+import { useNow } from '@/lib/hooks/useNow'
 
 /**
  * Everything this wallet has done, newest first.
@@ -64,97 +65,31 @@ const LABEL: Record<ActivityKind, string> = {
 
 export function PortfolioActivity({ address }: { address: string }) {
   const { activity, isLoading, error } = useAddressActivity(address)
+  const now = useNow()
   const [filter, setFilter] = useState('all')
-
   const active = FILTERS.find((f) => f.key === filter) ?? FILTERS[0]
-  const rows = active.kinds.length === 0 ? activity : activity.filter((r) => active.kinds.includes(r.kind))
-
+  const of = (kinds: ActivityKind[]) => (kinds.length ? activity.filter((r) => kinds.includes(r.kind)) : activity)
+  const [rows, more] = useStretch(of(active.kinds), 25)
+  if (isLoading && !activity.length) return <Waiting rows={12} />
+  if (!activity.length) return <Empty>{error ? 'Could not load activity' : 'No activity yet'}</Empty>
   return (
     <>
-      <div className="flex flex-wrap gap-1.5 border-b border-zinc-800 px-3 py-2">
-        {FILTERS.map((f) => {
-          const count = f.kinds.length === 0 ? activity.length : activity.filter((r) => f.kinds.includes(r.kind)).length
-          // A filter with nothing behind it is a dead control.
-          if (count === 0 && f.key !== 'all') return null
-          return (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setFilter(f.key)}
-              className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
-                filter === f.key
-                  ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                  : 'border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
-              }`}
-            >
-              {f.label}
-              <span className="ml-1.5 font-mono text-zinc-600">{count}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <DataTable className="border-0 bg-transparent">
-        <Thead>
-          <Th align="left">Action</Th>
-          <Th align="left">Detail</Th>
-          <Th className="max-sm:hidden">When</Th>
-        </Thead>
-        <Tbody>
-          {rows.map((r) => (
-            <Tr key={r.key}>
-              <Td>
-                <span className={`text-[11px] uppercase tracking-wide ${TONE[r.kind] ?? 'text-zinc-400'}`}>
-                  {LABEL[r.kind]}
-                </span>
-                {r.status && r.status !== 'open' && (
-                  <span className="ml-1.5 rounded-sm border border-zinc-800 px-1 text-[10px] text-zinc-500">
-                    {r.status}
-                  </span>
-                )}
-              </Td>
-              <Td>
-                <span className="flex items-center gap-1.5">
-                  {r.asset && (
-                    <Image
-                      src={`${XCP_IMG_BASE}/icon/${r.asset}`}
-                      alt=""
-                      width={14}
-                      height={14}
-                      className="size-3.5 shrink-0 rounded-sm object-cover"
-                      unoptimized
-                    />
-                  )}
-                  {r.href ? (
-                    <Link href={r.href} className="text-zinc-300 hover:text-green-400">
-                      {r.summary}
-                    </Link>
-                  ) : (
-                    <span className="text-zinc-300">{r.summary}</span>
-                  )}
-                </span>
-              </Td>
-              <Td num muted className="max-sm:hidden">
-                {/* The timestamp is the link out — every row is a real
-                    transaction, and this is the one place to see it whole. */}
-                <a
-                  href={`https://www.xcp.io/tx/${r.txHash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-300"
-                >
-                  {r.time ? formatTimeAgo(r.time) : '—'}
-                </a>
-              </Td>
-            </Tr>
-          ))}
-          {isLoading && rows.length === 0 && <TableMessage cols={3}>Loading activity…</TableMessage>}
-          {!isLoading && error && <TableMessage cols={3}>Could not load activity.</TableMessage>}
-          {!isLoading && !error && rows.length === 0 && (
-            <TableMessage cols={3}>No activity for this wallet.</TableMessage>
-          )}
-        </Tbody>
-      </DataTable>
+      {/* A filter with nothing behind it is a dead control. */}
+      <Controls><Choices label="Show" options={FILTERS.filter((f) => f.key === 'all' || of(f.kinds).length).map((f) => [f.key, f.label] as const)} value={filter} onChange={setFilter} /></Controls>
+      <ul className="mt-2 tabular-nums">
+        {rows.map((r) => (
+          <li key={r.key} className="relative flex min-h-12 items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-zinc-800/60 lg:gap-4">
+            <span className={`w-16 shrink-0 sm:w-24 font-semibold ${TONE[r.kind] ?? 'text-zinc-300'}`}>{LABEL[r.kind]}</span>
+            {r.asset ? <AssetArt asset={r.asset} className="hidden size-7 rounded-md sm:flex" size={28} /> : <span className="hidden w-7 shrink-0 sm:block" />}
+            <span className="min-w-0 flex-1 text-pretty text-zinc-100">
+              {r.href ? <Link href={r.href} prefetch={false}><span aria-hidden className="absolute inset-0" />{r.summary}</Link> : r.summary}
+              {r.status && r.status !== 'open' && <span className="text-zinc-500">, {r.status}</span>}
+            </span>
+            <a href={`https://www.xcp.io/tx/${r.txHash}`} target="_blank" rel="noopener noreferrer" title="View on XCP.io" className="relative shrink-0 py-1 text-sm text-zinc-500 underline-offset-4 hover:text-zinc-100 hover:underline">{r.time && now > 0 ? age(r.time, now) : '–'}</a>
+          </li>
+        ))}
+      </ul>
+      {more}
     </>
   )
 }

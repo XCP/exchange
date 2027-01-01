@@ -8,6 +8,8 @@ interface Tag {
   assets_count: number
   open_orders_count: number
   open_dispensers_count: number
+  /** The asset whose picture stands for it. */
+  icon_asset?: string | null
 }
 
 export function useTags(type = 'collection') {

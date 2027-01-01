@@ -94,6 +94,21 @@ export function trackTx(
 }
 
 /**
+ * Something that happened on this visit, counted the first time and no more:
+ * how many visitors did it is the question, not how often.
+ *
+ *   trade started    chose an offer or changed the form
+ *   trade declined   said no in the wallet
+ *   trade failed     could not be made, signed or sent
+ *   wallet install   followed a link to get a wallet
+ *   chat opened      opened the Trollbox
+ */
+export function trackOnce(name: 'trade started' | 'trade declined' | 'trade failed' | 'wallet install' | 'chat opened'): void {
+  if (typeof window === 'undefined' || !remember(name)) return
+  trackEvent(name)
+}
+
+/**
  * The wallet funnel, which is the part of this site most worth measuring.
  *
  * Every trade needs a signature, so the wallet is the gate everything else is

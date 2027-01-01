@@ -5,7 +5,7 @@ export interface UtxoBalance {
   utxo: string          // "txid:vout"
   asset: string
   asset_longname: string | null
-  quantity: number
+  quantity_normalized: string
   address: string
 }
 
@@ -17,7 +17,7 @@ interface UtxoBalancesResponse {
 
 export function useUtxoBalances(address: string | null) {
   const { data, error, isLoading, mutate } = useSWR<UtxoBalancesResponse>(
-    address ? counterpartyUrl(`/addresses/${address}/balances?type=utxo`) : null,
+    address ? counterpartyUrl(`/addresses/${address}/balances?type=utxo&verbose=true&limit=1000`) : null,
     fetcher,
     { refreshInterval: 30_000 }
   )

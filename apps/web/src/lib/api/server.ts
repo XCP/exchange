@@ -1,9 +1,13 @@
 import 'server-only'
+import { cache } from 'react'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 
 import type { PairStats } from '@/lib/hooks/usePairStats'
 import type { DispenserStats } from '@/lib/hooks/useDispenserStats'
+import { assetInfoUrl, holdersUrl } from '@/lib/api/counterparty'
+import { floorOf, latestSale, type AssetState, type Traded } from '@/lib/metadata'
 import { discard } from '@/lib/net'
+import { poolOffers } from '@/lib/pool-offers'
 
 /**
  * Deadline for server-side fetches.
@@ -34,6 +38,8 @@ interface InternalApiEnv extends CloudflareEnv {
  * so callers must not rely on `next: { revalidate }` here — freshness is
  * governed by the upstream Worker's own edge `caches.default` TTL. */
 async function internalFetch(url: string, init: RequestInit): Promise<Response> {
+  // The binding exists while developing too, but nothing is listening behind it.
+  if (process.env.NODE_ENV === 'development') return fetch(url, init)
   try {
     const { env, cf } = await getCloudflareContext({ async: true })
     if (cf) {
@@ -98,6 +104,17 @@ export async function fetchPool(lpAsset: string): Promise<PoolMetaResult | null>
     return null
   }
 }
+
+/** Every collection there is, once per request. Null when they could not be had. */
+export const fetchCollections = cache(async (): Promise<{ slug: string; name: string }[] | null> => {
+  try {
+    const res = await internalFetch(`${DEX_API_BASE}/tags`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS) })
+    if (!res.ok) return discard(res).then(() => null)
+    return (await res.json()).tags ?? null
+  } catch {
+    return null
+  }
+})
 
 export interface CoinPrices {
   xcp: number | null
@@ -181,6 +198,62 @@ export async function fetchDispenserStats(asset: string): Promise<DispenserStats
   }
 }
 
+async function fetchXcpPool(asset: string): Promise<{ asset_reserve: number; counter_reserve: number } | null> {
+  try {
+    const res = await internalFetch(`${DEX_API_BASE}/assets/${encodeURIComponent(asset)}/pool-venue`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS) })
+    if (!res.ok) return discard(res).then(() => null)
+    const { preferred } = await res.json()
+    return preferred?.counter_asset === 'XCP' ? preferred : null
+  } catch {
+    return null
+  }
+}
+
+async function fetchOpenMint(asset: string): Promise<AssetState['mint']> {
+  try {
+    const res = await fetch(`${COUNTERPARTY_API_BASE}/assets/${encodeURIComponent(asset)}/fairminters?status=open&limit=1&verbose=true`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS), next: { revalidate: 3600 } })
+    if (!res.ok) return discard(res).then(() => null)
+    const mint = (await res.json())?.result?.[0]
+    if (mint?.status !== 'open') return null
+    const price = Number(mint.price_normalized)
+    return Number.isFinite(price) ? { price, minted: Number(mint.earned_quantity_normalized) || 0, cap: Number(mint.hard_cap_normalized) || null } : null
+  } catch {
+    return null
+  }
+}
+
+/** What the market has to say about an asset, for a title or a share. */
+export async function fetchAssetState(asset: string): Promise<AssetState> {
+  // XCP in XCP is always one, so there only dispensers have anything to say.
+  const market = asset !== 'XCP'
+  const [pair, dispensers, prices, pool] = await Promise.all([market ? fetchPairStats(`${asset}_XCP`) : null, fetchDispenserStats(asset), fetchCoinPrices(), market ? fetchXcpPool(asset) : null])
+  // A pool sells too, for what its two sides come to and its fee.
+  const [sells] = pool ? poolOffers(asset, asset, pool, true) : []
+  const pooled = sells?.paid && sells.amount ? sells.paid.amount / sells.amount : null
+  const ask = pooled && pair?.best_ask ? Math.min(pooled, pair.best_ask) : pooled ?? pair?.best_ask
+  const floor = floorOf(ask, dispensers?.active_dispensers ? dispensers.cheapest_price : null, prices)
+  // Something traded mostly with itself has no volume or worth to speak of.
+  const honest = !pair?.hidden && !dispensers?.hidden
+  const volume: Traded[] = [
+    { amount: pair?.total_volume ?? 0, unit: 'XCP' as const, usd: (pair?.total_volume ?? 0) * (prices?.xcp ?? 0), sales: pair?.total_trade_count ?? 0 },
+    { amount: dispensers?.total_btc_spent ?? 0, unit: 'BTC' as const, usd: (dispensers?.total_btc_spent ?? 0) * (prices?.btc ?? 0), sales: dispensers?.total_dispense_count ?? 0 },
+  ].filter((t) => t.usd > 0).sort((a, b) => b.usd - a.usd)
+  // A pool deep enough to mean it, or a price several people have paid this month.
+  const going = pool && pool.counter_reserve >= 100 ? pool.counter_reserve / pool.asset_reserve : (pair?.trade_count_30d ?? 0) >= 3 ? pair?.last_price : null
+  return {
+    floor,
+    traded: honest ? volume[0] ?? null : null,
+    // The price page's own count, so that both come to the same.
+    supply: market || !prices?.supply ? undefined : String(prices.supply),
+    rate: !market ? floor?.usd : honest && going && prices?.xcp ? going * prices.xcp : null,
+    mint: floor || !market ? null : await fetchOpenMint(asset),
+    last: latestSale(
+      pair?.last_price ? { amount: pair.last_price, unit: 'XCP', time: pair.last_trade_time } : null,
+      dispensers?.last_dispense_price ? { amount: dispensers.last_dispense_price, unit: 'BTC', time: dispensers.last_dispense_time } : null,
+    ),
+  }
+}
+
 export interface AssetInfoResult {
   asset: string
   asset_longname: string | null
@@ -191,6 +264,7 @@ export interface AssetInfoResult {
   supply: number
   supply_normalized: string
   owner: string | null
+  first_issuance_block_time?: number | null
 }
 
 /**
@@ -220,6 +294,25 @@ export async function assetExists(asset: string): Promise<'yes' | 'no' | 'unknow
   } catch {
     return 'unknown'
   }
+}
+
+/**
+ * The node's own words about an asset and its holders, to send with the page.
+ * As text: quantities too large for a JSON number have to reach the browser's
+ * own parser unread. Never waits long, since the page can ask again itself.
+ */
+export async function fetchAssetFacts(asset: string): Promise<{ info: string | null; holders: string | null }> {
+  const read = async (url: string) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2_500), next: { revalidate: 300 } })
+      if (!res.ok) return discard(res).then(() => null)
+      return await res.text()
+    } catch {
+      return null
+    }
+  }
+  const [info, holders] = await Promise.all([read(assetInfoUrl(asset)), read(holdersUrl(asset))])
+  return { info, holders }
 }
 
 export async function fetchAssetInfo(asset: string): Promise<AssetInfoResult | null> {

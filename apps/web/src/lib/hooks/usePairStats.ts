@@ -39,6 +39,8 @@ export interface PairStats {
   base_volume_1y: number | null
   base_volume_30d: number | null
   total_trade_count: number | null
+  /** Left out of lists for trading mostly with itself. */
+  hidden?: number
   unique_traders: number | null
   all_time_high: number | null
   all_time_low: number | null

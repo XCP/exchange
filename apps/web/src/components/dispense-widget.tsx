@@ -1,23 +1,24 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { useState } from 'react'
-import Link from 'next/link'
 import { AssetSelect } from '@/components/asset-select'
-import { Panel, PanelSection, AmountField, AssetChip, MiniChip } from '@/components/ui/form-kit'
-import { FormNotice, TxBroadcast } from '@/components/ui/form-notice'
+import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, BalancePresets, FlipButton, MiniChip, PriceLine, DetailRow, PriceRow } from '@/components/ui/form-kit'
+import { FormNotice } from '@/components/ui/form-notice'
 import { ConnectCTA } from '@/components/connect-cta'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useBalance } from '@/lib/hooks/useBalance'
 import { useCompose } from '@/lib/wallet/useCompose'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import { useAddressDispensers } from '@/lib/hooks/useAssetDispensers'
-import { useMempoolDispenses } from '@/lib/hooks/useMempool'
+import { useDispensersInFlight } from '@/lib/hooks/useMempool'
 import { useBtcBalance } from '@/lib/hooks/useBtcBalance'
-import { useBtcPrice } from '@/lib/hooks/useNetworkInfo'
+import { useBtcPrice, useFeeRate } from '@/lib/hooks/useNetworkInfo'
 import { useSatsMode } from '@/lib/sats-context'
 import { useDisplayPreferences } from '@/lib/display-preferences'
-import { formatBtcAmount, formatPrice } from '@/utils/format-price'
-import { toBase, fromBase, sanitizeAmountInput, rawErrorMessage, big, num, fromSats, ROUND_DOWN } from '@/utils/numeric'
+import { formatBtcAmount } from '@/utils/format-price'
+import { lotsLeft, mostForSats } from '@/lib/dispenser-route'
+import { toBase, fromBase, sanitizeAmountInput, fieldError, big, num, fromSats, isPositive, ROUND_DOWN } from '@/utils/numeric'
 import { validFeeRate } from '@/utils/form-settings'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import type { Dispenser } from '@/types/trading'
@@ -28,27 +29,19 @@ const FEE_HEADROOM_SATS = 2000
 /** Exact, as a string — this divides prices, so a float literal won't do. */
 const SATS_PER_BTC = '100000000'
 
-/**
- * How many tokens a dispenser can actually hand over, in whole lots.
- *
- * `give_remaining` alone overstates it whenever the remainder is smaller than
- * a lot: a dispenser holding 150 of a 100-token lot can only ever vend 100.
- */
-function capacityTokens(d: Dispenser) {
-  return big(d.give_remaining)
-    .dividedBy(big(d.give_quantity))
-    .integerValue(ROUND_DOWN)
-    .times(big(d.give_quantity_normalized))
-}
+/** How many tokens a dispenser can actually hand over, in whole lots. */
+const capacityTokens = (d: Dispenser) => big(d.give_quantity_normalized).times(lotsLeft(d))
+
+/** A dispenser payment: an input or two, the payment, a marker and change. */
+const DISPENSE_VBYTES = 250
 
 /**
  * Buying from a dispenser.
  *
- * You type how many tokens you want; the bitcoin cost and the dispenser it
- * comes from are both derived. Which dispenser is not a choice the buyer has
- * to make — a payment can only ever reach one, so the form takes the cheapest
- * that holds the whole amount. The list beside it shows that decision rather
- * than asking for it.
+ * You type how many tokens you want, or how much bitcoin to spend; the other
+ * side and the dispenser it comes from are both derived. Which dispenser is not
+ * a choice the buyer has to make: a payment can only ever reach one, so the
+ * form takes the cheapest that holds the whole amount.
  */
 export function DispenseWidget({
   asset,
@@ -56,11 +49,16 @@ export function DispenseWidget({
   onAssetChange,
   dispensers,
   dispensersLoading,
-  showLadder,
+  onRetry,
   pinnedAddress,
+  pickGone,
+  onMoney,
+  onFlip,
   mode,
   feeRate,
   lotOnly,
+  seedAmount,
+  onNamePrice,
 }: {
   asset: string
   /** The route's canonical name — a subasset's longname where it has one. */
@@ -69,29 +67,38 @@ export function DispenseWidget({
   /** Price-sorted, cheapest first. */
   dispensers: Dispenser[]
   dispensersLoading: boolean
-  /**
-   * The ask ladder beside the form. Dropped while the price chart is open —
-   * chart, form and ladder at once is three columns of reference material
-   * competing for the same glance.
-   */
-  showLadder: boolean
+  /** The list could not be read, so it says nothing about what is for sale. */
+  onRetry?: () => void
+  /** Opens the choice of what to pay with, or be paid in. */
+  onMoney?: () => void
+  /** Turns the trade round. */
+  onFlip?: () => void
   /** From ?address= — a link into one specific dispenser overrides routing. */
   pinnedAddress: string | null
+  /** The seller that was chosen has closed or sold out, so the form chooses again. */
+  pickGone?: boolean
   mode: 'buy' | 'sell'
   /** 0 means the network median at compose time. */
   feeRate: number
   /** True when this asset has no single-unit dispensers to offer. */
   lotOnly?: boolean
+  /** Tokens to open with. A starting value: the form owns it from there. */
+  seedAmount?: string
+  /** Moves on to naming a price, where the form has that to offer. */
+  onNamePrice?: () => void
 }) {
-  const { formatAmount, fiat, displayText } = useDisplayPreferences()
+  const { formatAmount, money, displayText } = useDisplayPreferences()
   const { address } = useWallet()
-  const { status: txStatus, txid, error: txError, composeDispense, composeDispenser, reset } = useCompose()
+  const { status: txStatus, error: txError, composeDispense, composeDispenser, describe } = useCompose()
   const { satsMode } = useSatsMode()
   const btcPrice = useBtcPrice()
-  // Typed in TOKENS, because that is what a buyer is actually choosing. A
-  // dispenser only sells whole lots, so this snaps DOWN to a lot boundary
-  // and the sub-line says so when the two differ.
-  const [tokensInput, setTokensInput] = useState('')
+  // A dispenser only sells whole lots, so an amount wanted that falls between
+  // two is pointed out, and an amount to spend buys as many as it covers.
+  /** Null until it is touched: what to open with is known only once the sellers are. */
+  const [draftWanted, setWanted] = useState<string | null>(null)
+  const wanted = draftWanted ?? seedAmount ?? ''
+  /** Bitcoin to spend, when that is the side that was typed. Null while the amount wanted is. */
+  const [spend, setSpend] = useState<string | null>(null)
   const [selectorOpen, setSelectorOpen] = useState(false)
 
   const {
@@ -113,15 +120,25 @@ export function DispenseWidget({
    * With nothing typed the cheapest one is shown, which is also what someone
    * buying a single unit will get.
    */
+  const { buying, closing } = useDispensersInFlight()
+  /** Dispensers a payment might reach too late: someone is already buying, or the seller is closing. */
+  const contested = new Set([...buying, ...closing])
+  const pinnedIndex = pinnedAddress ? dispensers.findIndex((d) => d.source === pinnedAddress) : -1
+  const spendResult = toBase(spend ?? '', !satsMode)
+  const spending = spend !== null && spendResult.ok && spendResult.base !== '0'
+  const forSpend = !spending ? null : pinnedIndex >= 0
+    ? (() => { const one = mostForSats([dispensers[pinnedIndex]], spendResult.base); return one && { index: pinnedIndex, lots: one.lots } })()
+    : mostForSats(dispensers, spendResult.base, contested)
+  const tokensInput = spend === null ? wanted : forSpend ? big(dispensers[forSpend.index].give_quantity_normalized).times(forSpend.lots).toFixed() : ''
+  /** Types an amount wanted, which takes over from any amount to spend. */
+  const setTokensInput = (v: string) => { setWanted(v); setSpend(null) }
   const requested = big(tokensInput)
   const requestedResult = toBase(tokensInput, divisible)
   const typed = requestedResult.ok && requestedResult.base !== '0'
-  const pinnedIndex = pinnedAddress ? dispensers.findIndex((d) => d.source === pinnedAddress) : -1
-  /** Dispensers somebody is already buying from, unconfirmed. */
-  const contested = useMempoolDispenses()
   const routedIndex = (() => {
     if (dispensers.length === 0) return -1
     if (pinnedIndex >= 0) return pinnedIndex
+    if (forSpend) return forSpend.index
     // Nothing typed, nothing routed. Highlighting the cheapest row before the
     // buyer has said what they want reads as a choice already made on their
     // behalf, and the quote underneath it is for an amount they never entered.
@@ -144,34 +161,15 @@ export function DispenseWidget({
   })()
   const selected = routedIndex >= 0 ? dispensers[routedIndex] : undefined
 
-  // core: remaining = floor(give_remaining / give_quantity). Exact, because
-  // both are raw base units and either can exceed 2^53.
-  const maxDispenses = selected
-    ? num(big(selected.give_remaining).dividedBy(big(selected.give_quantity)).integerValue(ROUND_DOWN))
-    : 0
+  const maxDispenses = selected ? lotsLeft(selected) : 0
 
-  /**
-   * The most lots this buyer could actually take: whichever runs out first,
-   * their bitcoin or the dispenser's stock.
-   *
-   * Presets are a percentage of THIS rather than fixed multiples. Launchpad
-   * could offer 1/5/10 because it only ever sold XCP; here a lot might be one
-   * card or fifty thousand tokens, so a fixed count means nothing. A
-   * percentage of what you can afford means the same thing on every asset.
-   *
-   * FEE_HEADROOM_SATS is held back because the miner fee comes out of the same
-   * coins — a "max" that spent the entire balance would compose and then fail
-   * for want of a fee.
-   */
-  const { sats: btcSats } = useBtcBalance(address)
-  const affordableLots =
-    selected && btcSats > 0
-      ? num(
-          big(Math.max(0, btcSats - FEE_HEADROOM_SATS))
-            .dividedBy(big(selected.satoshirate))
-            .integerValue(ROUND_DOWN),
-        )
-      : 0
+  // FEE_HEADROOM_SATS is held back because the miner fee comes out of the same
+  // coins: a "max" that spent the entire balance would compose and then fail
+  // for want of a fee.
+  const { sats: btcSats, isLoading: btcLoading, error: btcError } = useBtcBalance(address)
+  const spendable = Math.max(0, btcSats - FEE_HEADROOM_SATS)
+  const btcKnown = !btcLoading && !btcError
+  const affordableLots = selected && btcSats > 0 ? num(big(spendable).dividedBy(big(selected.satoshirate)).integerValue(ROUND_DOWN)) : 0
   // Without a connected wallet the dispenser's stock is the only known limit.
   const maxLots = address ? Math.min(maxDispenses, affordableLots) : maxDispenses
 
@@ -179,7 +177,7 @@ export function DispenseWidget({
   // Whole lots only, and never more than the dispenser still holds.
   const n =
     selected && perLot.isGreaterThan(0) && requested.isFinite()
-      ? Math.min(maxLots, num(requested.dividedBy(perLot).integerValue(ROUND_DOWN)))
+      ? Math.min(Math.max(0, maxLots), num(requested.dividedBy(perLot).integerValue(ROUND_DOWN)))
       : 0
   const tokens = num(perLot.times(n))
 
@@ -214,7 +212,6 @@ export function DispenseWidget({
   // (messages/dispense.py: must_give = floor(btc_amount / satoshirate)).
   // satoshi_price is a convenience mirror and is NOT what consensus uses.
   const satsOwed = selected ? big(selected.satoshirate).times(n) : big(0)
-  const btc = selected ? fromSats(satsOwed.toFixed(0)) : 0
 
   /**
    * An oracle dispenser prices in fiat and settles at the rate when the
@@ -252,7 +249,24 @@ export function DispenseWidget({
     })
     .filter((x): x is { asset: string; amount: ReturnType<typeof big> } => x !== null)
 
-  const btcUsd = btcPrice ? btc * btcPrice : null
+
+  /** What the whole amount asked for costs, whether or not this wallet covers it. */
+  const asked = selected ? big(selected.satoshirate).times(Math.min(wantedLots, maxDispenses)) : big(0)
+  /**
+   * How much dearer this seller is than the cheapest. One payment reaches one
+   * dispenser, so a big order can go straight past a cheap small one to
+   * something far more expensive, and that has to be said.
+   */
+  const cheapest = dispensers.find((d) => lotsLeft(d) > 0 && !contested.has(d.tx_hash))
+  const over = selected && cheapest && isPositive(cheapest.price_normalized) ? num(big(selected.price_normalized).dividedBy(big(cheapest.price_normalized)).minus(1).times(100)) : 0
+  const inField = (sats: string) => satsMode ? sats : fromBase(sats, true)
+  const each = selected ?? cheapest ?? dispensers[0]
+  const eachBtc = each?.price_normalized && isPositive(each.price_normalized) ? each.price_normalized : null
+  const medianFeeRate = useFeeRate()
+  const effectiveFeeRate = feeRate || medianFeeRate
+  const feeUsd = effectiveFeeRate != null && btcPrice ? ((effectiveFeeRate * DISPENSE_VBYTES) / 1e8) * btcPrice : null
+  /** What one payment can buy: from the seller it would go to, or the cheapest before an amount says otherwise. */
+  const available = each ? capacityTokens(each).toFixed() : ''
 
   const busy = txStatus === 'composing' || txStatus === 'signing' || txStatus === 'broadcasting'
   const ready = typed && !!selected && n > 0 && Number.isSafeInteger(n) && !busy && !oraclePriced &&
@@ -260,6 +274,7 @@ export function DispenseWidget({
 
   const submit = () => {
     if (!ready || !selected) return
+    describe({ kind: 'buy', through: 'dispenser', asset, label: assetLabel, amount: tokens, money: { amount: num(satsOwed) / 1e8, label: 'BTC' } })
     composeDispense({
       dispenser: selected.source,
       quantity: satsOwed.toFixed(0),
@@ -276,27 +291,62 @@ export function DispenseWidget({
         detailsUnavailable={!!assetInfoError || assetInfoNotFound}
         onAssetChange={onAssetChange}
         dispensers={dispensers}
-        dispensersLoading={dispensersLoading}
-        showLadder={showLadder}
+        onMoney={onMoney}
+        onFlip={onFlip}
+        onNamePrice={asset === 'XCP' ? undefined : onNamePrice}
         compose={composeDispenser}
         feeRate={feeRate}
         txStatus={txStatus}
-        txid={txid}
         txError={txError}
-        reset={reset}
+        describe={describe}
+        seedAmount={seedAmount}
       />
     )
   }
 
+  /** Settles both sides on what will really be bought and paid. */
+  const settle = () => { if (forSpend) setTokensInput(tokensInput) }
+  const shown = big(spend === null ? asked.toFixed(0) : satsOwed.toFixed(0))
+  const shownUsd = btcPrice && shown.isGreaterThan(0) ? fromSats(shown.toFixed(0)) * btcPrice : null
+
   return (
-    <div className="contents">
-      <div className="min-w-0">
+    <>
         <Panel>
           <PanelSection>
             <AmountField
-              label="You receive"
+              label="You pay"
+              value={spend ?? (asked.isGreaterThan(0) ? satsMode ? asked.toFixed(0) : asked.shiftedBy(-8).toFixed(8) : '')}
+              onChange={(v) => setSpend(sanitizeAmountInput(v))}
+              onBlur={settle}
+              error={spend?.trim() && !spendResult.ok ? fieldError(spendResult.error, 'BTC') : null}
+              chip={<AssetChip asset="BTC" onClick={onMoney} />}
+              meta={address && spendable > 0 && dispensers.length > 0 ? (
+                <BalancePresets onPick={(pct) => {
+                  const sats = big(spendable).times(pct).dividedBy(100).integerValue(ROUND_DOWN).toFixed(0)
+                  const most = mostForSats(pinnedIndex >= 0 ? [dispensers[pinnedIndex]] : dispensers, sats, contested)
+                  const from = most && (pinnedIndex >= 0 ? dispensers[pinnedIndex] : dispensers[most.index])
+                  if (most && from) setTokensInput(big(from.give_quantity_normalized).times(most.lots).toFixed())
+                  else setSpend(inField(sats))
+                }} />
+              ) : undefined}
+              sub={
+                <AmountFoot
+                  left={shownUsd != null ? money(shownUsd) : ''}
+                  right={spending && forSpend && !satsOwed.isEqualTo(spendResult.ok ? spendResult.base : 0) && satsOwed.isGreaterThan(0)
+                    ? <span className="text-zinc-300">Uses {inField(satsOwed.toFixed(0))} {satsMode ? 'sats' : 'BTC'}</span>
+                    : address ? <span className={shortOfBalance ? 'text-red-400' : undefined}>Balance {btcKnown ? displayText(formatBtcAmount(fromSats(btcSats), satsMode, false)) : btcLoading ? 'loading…' : 'unavailable'}</span> : null}
+                />
+              }
+            />
+          </PanelSection>
+
+          <FlipButton onClick={() => onFlip?.()} />
+
+          <PanelSection>
+            <AmountField
+              label="You get"
               value={tokensInput}
-              error={tokensInput && !requestedResult.ok ? rawErrorMessage(requestedResult.error, asset) : null}
+              error={spend === null && tokensInput && !requestedResult.ok ? fieldError(requestedResult.error, asset) : null}
               onChange={(v) => setTokensInput(sanitizeAmountInput(v))}
               chip={
                 <AssetChip
@@ -305,185 +355,100 @@ export function DispenseWidget({
                   onClick={onAssetChange ? () => setSelectorOpen(true) : undefined}
                 />
               }
-              meta={
-                <div className="flex items-center gap-1">
-                  {/* A share of what you can take, not a fixed count — see
-                      affordableLots. Each still lands on a whole lot. */}
-                  {maxLots > 0 &&
-                    [25, 50].map((pct) => {
-                      const lots = Math.max(
-                        1,
-                        num(big(maxLots).times(pct).dividedBy(100).integerValue(ROUND_DOWN)),
-                      )
-                      return (
-                        <MiniChip
-                          key={pct}
-                          active={n === lots}
-                          onClick={() => setTokensInput(perLot.times(lots).toFixed())}
-                        >
-                          {pct}%
-                        </MiniChip>
-                      )
-                    })}
-                  {maxLots > 0 && (
-                    <MiniChip
-                      active={n === maxLots}
-                      onClick={() => setTokensInput(perLot.times(maxLots).toFixed())}
-                    >
-                      Max
-                    </MiniChip>
-                  )}
-                </div>
-              }
               sub={
-                selected ? (
-                  <>
-                    {rounded
-                      ? `Choose a whole-lot amount: ${n} × ${formatAmount(selected.give_quantity_normalized)} = ${formatAmount(tokens)} ${asset}`
-                      : `${n} dispense${n === 1 ? '' : 's'} × ${formatAmount(selected.give_quantity_normalized)} each`}
-                    {/* Most dispensers vend a single unit, so only an unusual lot
-                        size needs calling out — that is when "why can't I buy 7?"
-                        comes up. */}
-                    {lotOnly && !perLot.isEqualTo(1) && (
-                      <span className="ml-1 text-amber-400/80">
-                        · only sold in lots of {formatAmount(selected.give_quantity_normalized)}
-                      </span>
-                    )}
-                  </>
-                ) : undefined
+                <AmountFoot
+                  left={lotOnly && each ? `Lots of ${formatAmount(each.give_quantity_normalized)}` : ''}
+                  right={dispensers.length > 0 ? (
+                    <button type="button" onClick={() => setTokensInput(available)} className="underline-offset-2 transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 focus-visible:underline focus-visible:outline-none">
+                      {formatAmount(available)} available
+                    </button>
+                  ) : ''}
+                />
               }
             />
           </PanelSection>
 
-          <PanelSection>
-            <AmountField
-              label="You send"
-              value={btc > 0 ? displayText(formatBtcAmount(btc, satsMode, false)) : ''}
-              readOnly
-              placeholder={satsMode ? '0' : '0.00000000'}
-              chip={<AssetChip asset="BTC" />}
-              sub={btcUsd != null && btc > 0 ? `≈ ${fiat(btcUsd)}` : undefined}
-              meta={
-                /**
-                 * What is available, in the units being bought. "170
-                 * dispenses" made the reader do the multiplication to find out
-                 * how much of the asset that was, and on a dispenser vending
-                 * lots of 10 the two numbers differ by an order of magnitude.
-                 */
-                selected && maxDispenses > 0 ? (
-                  <span className="text-xs text-zinc-500">
-                    {formatAmount(perLot.times(maxDispenses).toFixed())} {assetLabel} available
-                  </span>
-                ) : undefined
-              }
-            />
-          </PanelSection>
+          {(eachBtc || dispensersLoading) && (
+            <PriceLine
+              details={selected && wantedLots > 0 ? (
+                <>
+                  <DetailRow label="Dispenser">
+                    <span className="text-zinc-400">{pinnedIndex >= 0 ? 'Your pick' : routedIndex === 0 ? 'Cheapest' : 'Best match'}</span>{' '}
+                    <AddressLink address={selected.source} />
+                  </DetailRow>
+                  {effectiveFeeRate != null && (
+                    <DetailRow label="Network fee">
+                      {feeUsd != null ? <>{money(feeUsd)} <span className="text-zinc-400">at {effectiveFeeRate} sat/vB</span></> : `${effectiveFeeRate} sat/vB`}
+                    </DetailRow>
+                  )}
+                </>
+              ) : undefined}
+            >
+              {eachBtc && <>{assetLabel.length > 13 ? 'Each' : `1 ${assetLabel} =`} {displayText(big(eachBtc).toFixed(8))} BTC{btcPrice && <span className="text-zinc-400"> ({money(num(eachBtc) * btcPrice, true)})</span>}</>}
+            </PriceLine>
+          )}
 
-          <PanelSection className="space-y-2">
-            {!validFeeRate(feeRate) && <FormNotice tone="error">Correct the fee rate in Settings before submitting.</FormNotice>}
-            {typed && n > 0 && <p className="break-all text-xs text-zinc-300">Pay {satsOwed.toFixed(0)} sats ({fromBase(satsOwed.toFixed(0), true)} BTC) for {perLot.times(n).toFixed()} {assetLabel}.</p>}
-            {(shortOfStock || shortOfBalance || rounded) && n > 0 && <button type="button" onClick={() => setTokensInput(perLot.times(n).toFixed())} className="text-xs text-amber-400 underline">Use {perLot.times(n).toFixed()} {assetLabel} ({n} whole lots)</button>}
+          <PanelSection bare className="space-y-2">
+            {!validFeeRate(feeRate) && <FormNotice tone="error">Check settings</FormNotice>}
+            {(shortOfStock || (shortOfBalance && btcKnown && n > 0) || (rounded && selected)) && (
+              <FormNotice tone="warn" action={n > 0 && { label: `Buy ${formatAmount(tokens)}`, onClick: () => setTokensInput(perLot.times(n).toFixed()) }}>{shortOfBalance ? 'Not enough BTC' : shortOfStock ? 'One dispenser per payment' : `Lots of ${formatAmount(selected?.give_quantity_normalized)}`}</FormNotice>
+            )}
+            {cheapest && pinnedIndex < 0 && over >= 10 && !shortOfBalance && !shortOfStock && (
+              <FormNotice tone="warn" action={{ label: `Buy ${formatAmount(capacityTokens(cheapest).toFixed())}`, onClick: () => setTokensInput(capacityTokens(cheapest).toFixed()) }}>{over >= 100 ? `${formatAmount(Math.round(over / 10 + 10) / 10)}x the cheapest price` : `${over.toFixed(0)}% above the cheapest`}</FormNotice>
+            )}
+            {spending && !forSpend && dispensers.length > 0 && (
+              <FormNotice tone="info">Min {fromBase(String(Math.min(...dispensers.map((d) => Number(d.satoshirate)))), true)} BTC</FormNotice>
+            )}
             {/* Keyed on the LIST, not on the routed pick. Nothing is routed
                 until an amount is typed, and "no open dispensers" beside a
                 full list of them is the worst kind of wrong. */}
-            {dispensers.length === 0 && !dispensersLoading && (
-              <FormNotice tone="error">No open dispensers for {assetLabel}.</FormNotice>
+            {onRetry ? (
+              <FormNotice tone="warn" action={{ label: 'Retry', onClick: onRetry }}>Couldn’t load what’s for sale</FormNotice>
+            ) : dispensers.length === 0 && !dispensersLoading && (
+              <FormNotice tone="info" action={onNamePrice && asset !== 'XCP' && { label: 'Offer XCP', onClick: onNamePrice }}>None for sale</FormNotice>
             )}
-            {selected && contested.has(selected.tx_hash) && (
-              <FormNotice tone="warn">
-                Someone is already buying from this dispenser and their payment has not confirmed
-                yet. A dispenser pays in transaction order, so if it empties first your BTC is
-                spent and nothing is sent back. Wait a block, or pick another price.
-              </FormNotice>
+            {pickGone && dispensers.length > 0 && <FormNotice tone="info">Your pick is gone. Showing the rest.</FormNotice>}
+            {selected && closing.has(selected.tx_hash) && (
+              <FormNotice tone="warn">Seller is closing. A slow payment gets nothing.</FormNotice>
+            )}
+            {selected && buying.has(selected.tx_hash) && (
+              <FormNotice tone="warn">Another buyer is ahead. You could pay and get nothing.</FormNotice>
             )}
             {oraclePriced && (
-              <FormNotice tone="error">
-                This dispenser is priced by an oracle and settles at the rate when your payment
-                confirms, so the amount you receive can&apos;t be fixed here. Pick another dispenser.
-              </FormNotice>
-            )}
-            {/* Keep the requested draft until the user explicitly accepts a
-                whole-lot amount that fits the balance and available stock. */}
-            {shortOfBalance && (
-              <FormNotice tone="warn">
-                Your bitcoin covers {formatAmount(perLot.times(affordableLots).toNumber())}{' '}
-                {assetLabel}. Choose a smaller whole-lot amount before buying.
-              </FormNotice>
-            )}
-            {shortOfStock && !shortOfBalance && (
-              <FormNotice tone="warn">
-                The cheapest dispenser holds {formatAmount(perLot.times(maxDispenses).toNumber())}{' '}
-                {assetLabel}. Choose a smaller whole-lot amount before buying.
-              </FormNotice>
+              <FormNotice tone="error">Price not fixed, pick another</FormNotice>
             )}
             {alsoPays.length > 0 && (
-              <FormNotice tone="warn">
-                This payment also triggers {alsoPays.length} other dispenser
-                {alsoPays.length === 1 ? '' : 's'} at the same address, so you will additionally
-                receive{' '}
-                {alsoPays
-                  .map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`)
-                  .join(', ')}
-                . Dispensers priced above what you send are not triggered.
-              </FormNotice>
+              <FormNotice tone="warn">Also buys {alsoPays.map((d) => `${formatAmount(d.amount.toFixed())} ${d.asset}`).join(', ')}</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
             <ConnectCTA onClick={submit} disabled={!ready}>
-              {busy ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…' : `Buy ${asset}`}
+              {busy
+                ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
+                : dispensers.length === 0 && !dispensersLoading
+                  ? onRetry ? 'Not loaded' : 'None for sale'
+                  : !typed && !(spending && !forSpend)
+                    ? 'Enter an amount'
+                    : address && !btcKnown
+                      ? btcLoading ? 'Checking balance…' : 'Balance unavailable'
+                      : shortOfBalance
+                        ? 'Not enough BTC'
+                        : `Buy ${assetLabel}`}
             </ConnectCTA>
-            <p className="text-center text-[11px] text-zinc-500">
-              Tokens arrive automatically once your bitcoin confirms. Purchases are final.
-            </p>
           </PanelSection>
         </Panel>
 
         {onAssetChange && (
           <AssetSelect
+            bitcoin
             open={selectorOpen}
             onOpenChange={setSelectorOpen}
             onSelect={(next, longname) => {
               setTokensInput('')
               onAssetChange(next, longname)
             }}
-            source="dispensers"
           />
         )}
-      </div>
-
-      {showLadder && (
-      <DispenserList
-        mode="buy"
-        dispensers={dispensers}
-        isLoading={dispensersLoading}
-        activeIndex={routedIndex}
-        takingTokens={tokens}
-        contested={contested}
-        pinned={pinnedIndex >= 0}
-        /**
-         * Exception to "the buy ladder is read-only".
-         *
-         * Prices are normally not clickable here because clicking one implies
-         * a choice the router does not actually offer: the form routes by the
-         * amount you want, not by the row you point at, so a click that looked
-         * like it picked a dispenser would be a lie whenever a cheaper one
-         * could not fill the order.
-         *
-         * With exactly one dispenser there is no routing decision left to get
-         * wrong -- that row is where the purchase goes no matter what. The
-         * only thing still missing is an amount, so clicking fills in one lot
-         * and the quote appears. Nothing is highlighted before the buyer says
-         * what they want, which made the single-dispenser case look inert.
-         */
-        onPickDispenser={
-          dispensers.length === 1
-            ? () => setTokensInput(big(dispensers[0].give_quantity_normalized).toFixed())
-            : undefined
-        }
-      />
-      )}
-    </div>
+    </>
   )
 }
 
@@ -533,13 +498,14 @@ function CreateDispenser({
   feeRate,
   onAssetChange,
   dispensers,
-  dispensersLoading,
-  showLadder,
+  onMoney,
+  onFlip,
+  onNamePrice,
+  seedAmount,
   compose,
   txStatus,
-  txid,
   txError,
-  reset,
+  describe,
 }: {
   asset: string
   assetLabel: string
@@ -547,20 +513,26 @@ function CreateDispenser({
   detailsUnavailable: boolean
   onAssetChange?: (asset: string, longname: string | null) => void
   dispensers: Dispenser[]
-  dispensersLoading: boolean
-  showLadder: boolean
+  onMoney?: () => void
+  onFlip?: () => void
+  onNamePrice?: () => void
+  /** Tokens to open with. */
+  seedAmount?: string
   compose: ReturnType<typeof useCompose>['composeDispenser']
   feeRate: number
   txStatus: string
-  txid: string | null
   txError: string | null
-  reset: () => void
+  describe: ReturnType<typeof useCompose>['describe']
 }) {
-  const { formatAmount, fiat } = useDisplayPreferences()
+  const { formatAmount, money } = useDisplayPreferences()
   const { address } = useWallet()
   const btcPrice = useBtcPrice()
   const [price, setPrice] = useState('')
-  const [escrow, setEscrow] = useState('')
+  /** Null until it is touched, when things that come whole start at one. */
+  const [draftEscrow, setEscrow] = useState<string | null>(null)
+  const escrow = draftEscrow ?? seedAmount ?? (divisible === false ? '1' : '')
+  /** One of a thing that comes whole: its price is the whole trade, so it is asked for once. */
+  const single = divisible === false && escrow.trim() === '1'
   const [selectorOpen, setSelectorOpen] = useState(false)
   const {
     balance,
@@ -645,6 +617,10 @@ function CreateDispenser({
     setPrice(sats.dividedBy(SATS_PER_BTC).toFixed(8).replace(/0+$/, '').replace(/\.$/, ''))
   }
 
+  /** How the price compares with what is already on sale. */
+  const standing = !cheapestSats ? '' : !(priceNum > 0) ? `Floor ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
+    : big(price).times(SATS_PER_BTC).isLessThan(cheapestSats) ? 'New floor' : big(price).times(SATS_PER_BTC).isEqualTo(cheapestSats) ? 'Ties floor' : `Floor ${cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8)}`
+
   const busy = txStatus === 'composing' || txStatus === 'signing' || txStatus === 'broadcasting'
   const overBalance = balanceKnown && big(escrow).isGreaterThan(big(balanceNormalized))
   const ready =
@@ -662,6 +638,7 @@ function CreateDispenser({
 
   const submit = () => {
     if (!ready || !lotResult.ok || !escrowResult.ok || !rateResult.ok) return
+    describe({ kind: 'sell', through: 'listing', asset, label: assetLabel, amount: escrowNum, money: { amount: priceNum, label: 'BTC', each: !single } })
     compose({
       asset,
       give_quantity: lotResult.base,
@@ -672,56 +649,14 @@ function CreateDispenser({
   }
 
   return (
-    <div className="contents">
-      <div className="min-w-0">
+    <>
         <Panel>
-          {/* Price leads, because with the lot pinned it is now the only
-              thing being decided. The asset picker rides on this field's
-              chip — it was on the lot field, which no longer exists. */}
           <PanelSection>
             <AmountField
-              label={`Price per ${assetLabel}`}
-              value={price}
-              onChange={(v) => setPrice(sanitizeAmountInput(v))}
-              error={price && !rateResult.ok ? rawErrorMessage(rateResult.error, 'BTC') : null}
-              chip={<AssetChip asset="BTC" />}
-              // Tapping a ladder row already MATCHES a price, so these are the
-              // two moves the ladder can't express: sit above the best ask, or
-              // go under it. Floor is on the right, furthest-to-nearest like
-              // the limit form's ±10%/Market — the most aggressive option
-              // under the thumb.
-              //
-              // The whole row is absent with no open dispensers: both offsets
-              // are derived FROM the cheapest ask, so with nothing to price
-              // against they would be dead buttons.
-              meta={
-                cheapestSats ? (
-                  <div className="flex items-center gap-1">
-                    <MiniChip onClick={() => setSats(aboveFloorSats)}>+10%</MiniChip>
-                    {floorSats && <MiniChip onClick={() => setSats(floorSats)}>Floor</MiniChip>}
-                  </div>
-                ) : undefined
-              }
-              // The USD gloss only — matching the swap and limit forms, whose
-              // sub rows are `≈ $N` under the field they price. Restating the
-              // BTC figure was left over from when a dispense could be
-              // several tokens and the two numbers genuinely differed.
-              sub={
-                priceNum > 0
-                  ? usdPerToken != null
-                    ? `≈ ${fiat(usdPerToken)}`
-                    : undefined
-                  : 'Each payment releases one token.'
-              }
-            />
-          </PanelSection>
-
-          <PanelSection>
-            <AmountField
-              label="Amount to escrow"
+              label="You sell"
               value={escrow}
               onChange={(v) => setEscrow(sanitizeAmountInput(v))}
-              error={escrow && !escrowResult.ok ? rawErrorMessage(escrowResult.error, asset) : null}
+              error={escrow && !escrowResult.ok ? fieldError(escrowResult.error, asset) : null}
               chip={
                 <AssetChip
                   asset={asset}
@@ -729,87 +664,96 @@ function CreateDispenser({
                   onClick={onAssetChange ? () => setSelectorOpen(true) : undefined}
                 />
               }
-              meta={
-                address && balanceKnown ? (
-                  <button
-                    onClick={() => setEscrow(balanceNormalized)}
-                    className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
-                  >
-                    Available: {formatAmount(balance)}
-                  </button>
-                ) : address ? (
-                  <span className="text-xs text-zinc-500">
-                    Available: {balanceLoading ? 'loading…' : 'unavailable'}
-                  </span>
-                ) : undefined
+              meta={address && divisible !== undefined && isPositive(balanceNormalized) ? (
+                <BalancePresets onPick={(pct) => {
+                  // Whole ones only: a dispenser hands over one at a time.
+                  setEscrow(big(balanceNormalized).times(pct).dividedBy(100).integerValue(ROUND_DOWN).toFixed(0))
+                }} />
+              ) : undefined}
+              sub={
+                <AmountFoot
+                  right={address ? balanceKnown ? (
+                    <button type="button" onClick={() => setEscrow(balanceNormalized)} className={`transition-colors hover:text-zinc-100 ${overBalance ? 'text-red-400' : ''}`}>
+                      Balance {formatAmount(balance)}
+                    </button>
+                  ) : `Balance ${balanceLoading ? 'loading…' : 'unavailable'}` : ''}
+                />
               }
-              sub={dispenses > 0 ? `${dispenses} dispense${dispenses === 1 ? '' : 's'}` : undefined}
             />
           </PanelSection>
 
-          <PanelSection className="space-y-2">
-            {inputError && (
-              <FormNotice tone="error">
-                {inputError === 'unknown-divisibility' && detailsUnavailable
-                  ? `Couldn't load ${asset}'s details. Check the asset name or try again.`
-                  : rawErrorMessage(inputError, asset)}
-              </FormNotice>
+          <FlipButton onClick={() => onFlip?.()} />
+
+          <PanelSection>
+            <AmountField
+              label="You get"
+              value={single ? price : rateSats > 0 && dispenses > 0 ? big(rateSats).times(dispenses).dividedBy(SATS_PER_BTC).toFixed(8) : ''}
+              onChange={(v) => setPrice(sanitizeAmountInput(v))}
+              readOnly={!single}
+              error={single && price && !rateResult.ok ? fieldError(rateResult.error, 'BTC') : null}
+              placeholder={single && cheapestSats ? cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8) : '0'}
+              chip={<AssetChip asset="BTC" onClick={onMoney} />}
+              sub={<AmountFoot left={dispenses > 0 && usdPerToken ? money(usdPerToken * dispenses) : ''} right={dispenses > 1 ? 'If all sell' : ''} />}
+            />
+          </PanelSection>
+
+          <PriceRow
+            value={price}
+            onChange={(v) => setPrice(sanitizeAmountInput(v))}
+            unit="BTC"
+            placeholder={cheapestSats ? cheapestSats.dividedBy(SATS_PER_BTC).toFixed(8) : '0'}
+            error={price && !rateResult.ok ? fieldError(rateResult.error, 'BTC') : null}
+            single={single}
+            // Sit above the cheapest, or go just under it. With nothing on sale there is nothing to step from.
+            chips={cheapestSats ? (
+              <>
+                <MiniChip className={single ? '' : 'max-sm:hidden'} onClick={() => setSats(aboveFloorSats)}>+10%</MiniChip>
+                {floorSats && <MiniChip onClick={() => setSats(floorSats)}>Floor</MiniChip>}
+              </>
+            ) : undefined}
+            hint={single ? standing : <AmountFoot left={usdPerToken ? money(usdPerToken, true) : ''} right={standing} />}
+          />
+
+          <PanelSection bare className="space-y-2">
+            {inputError === 'unknown-divisibility' && detailsUnavailable && (
+              <FormNotice tone="error">{assetLabel} didn’t load</FormNotice>
             )}
             {balanceError && (
-              <FormNotice tone="error">
-                Couldn&apos;t load your spendable {assetLabel} balance.{' '}
-                <button className="underline" onClick={() => void refreshBalance()}>
-                  Retry
-                </button>
-                .
-              </FormNotice>
-            )}
-            {overBalance && (
-              <FormNotice tone="error">
-                Not enough {assetLabel} — you have {formatAmount(balance)}.
-              </FormNotice>
+              <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void refreshBalance() }}>Balance didn’t load</FormNotice>
             )}
             {/* Both of these are consequences of the price, not mistakes in
                 it — the dispenser works either way — so they warn. */}
             {minPurchase > 1 && !overBalance && (
-              <FormNotice tone="warn">
-                Below Bitcoin&apos;s dust limit, so buyers can&apos;t take one at a time — the
-                smallest purchase will be {minPurchase} {assetLabel}. Raise the price, or sell on
-                the <Link href={`/limit/${encodeURIComponent(assetLabel)}`} className="underline">order book</Link> instead.
-              </FormNotice>
+              <FormNotice tone="warn" action={onNamePrice && { label: 'Sell for XCP', onClick: onNamePrice }}>Buyers must take {minPurchase}+</FormNotice>
             )}
             {escrowBelowOneLot && !overBalance && (
-              <FormNotice tone="error">
-                Escrow at least 1 {assetLabel} — a dispenser vends one whole token per payment, so
-                this one would have nothing to give.
-              </FormNotice>
+              <FormNotice tone="error">Min 1</FormNotice>
             )}
             {strandedRemainder > 0 && !escrowBelowOneLot && !overBalance && (
-              <FormNotice tone="warn">
-                Dispensers vend whole tokens, so {formatAmount(strandedRemainder)} {assetLabel} will
-                sit in escrow undispensable. Closing the dispenser returns it.
-              </FormNotice>
+              <FormNotice tone="warn">Whole ones only, {formatAmount(strandedRemainder)} won’t sell</FormNotice>
             )}
             {txError && <FormNotice tone="error">{txError}</FormNotice>}
-            {txStatus === 'confirmed' && txid && <TxBroadcast txid={txid} onReset={reset} />}
-
             <ConnectCTA onClick={submit} disabled={!ready} tone="sell">
               {busy
                 ? COMPOSE_STATUS_LABELS[txStatus] ?? 'Working…'
-                : address && !balanceKnown
-                  ? balanceError
-                    ? 'Balance unavailable'
-                    : 'Checking balance…'
-                  : 'Open dispenser'}
+                : priceNum <= 0
+                  ? 'Enter a price'
+                  : escrowNum <= 0
+                    ? 'Enter an amount'
+                    : address && !balanceKnown
+                      ? balanceError
+                        ? 'Balance unavailable'
+                        : 'Checking balance…'
+                      : overBalance
+                        ? `Not enough ${assetLabel}`
+                        : 'Open dispenser'}
             </ConnectCTA>
-            <p className="text-center text-[11px] text-zinc-500">
-              Escrowed tokens leave your balance until the dispenser is emptied or closed.
-            </p>
           </PanelSection>
         </Panel>
 
         {onAssetChange && (
           <AssetSelect
+            bitcoin
             open={selectorOpen}
             onOpenChange={setSelectorOpen}
             onSelect={(next, longname) => {
@@ -824,231 +768,6 @@ function CreateDispenser({
             source="holdings"
           />
         )}
-      </div>
-
-      {showLadder && (
-      <DispenserList
-        mode="sell"
-        dispensers={dispensers}
-        isLoading={dispensersLoading}
-        yourPrice={price}
-        yourEscrow={escrow}
-        onPickPrice={setPrice}
-      />
-      )}
-    </div>
-  )
-}
-
-/** A dispenser's own page on the explorer. */
-function ExplorerLink({ txHash }: { txHash: string }) {
-  return (
-    <a
-      href={`https://xcp.io/tx/${txHash}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="View dispenser on xcp.io"
-      onClick={(e) => e.stopPropagation()}
-      className="relative z-10 shrink-0 text-zinc-600 transition-colors hover:text-zinc-300"
-    >
-      <svg
-        viewBox="0 0 12 12"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="size-3"
-      >
-        <path d="M5 2H2.5A.5.5 0 0 0 2 2.5v7a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5V7M7 2h3v3M10 2 5.5 6.5" />
-      </svg>
-    </a>
-  )
-}
-
-const ROWS = 10
-
-/**
- * The ask ladder that sits beside the form — the same rows on both sides,
- * doing opposite jobs.
- *
- * Buying, it is a readout: the form has already picked which dispenser the
- * payment goes to, so the list highlights that one and shows what it is
- * taking. There is nothing to click, because a dispense pays one address and
- * choosing a dearer one is not a decision worth offering.
- *
- * Selling, it is the competition, and every row IS clickable — tapping one
- * copies its price into the form, which is how you match or undercut it.
- * Prices are per token so rows compare even when their lot sizes differ.
- */
-export function DispenserList({
-  dispensers,
-  isLoading,
-  mode,
-  activeIndex = -1,
-  takingTokens = 0,
-  contested,
-  pinned = false,
-  yourPrice = '',
-  yourEscrow = '',
-  onPickPrice,
-  onPickDispenser,
-}: {
-  dispensers: Dispenser[]
-  isLoading: boolean
-  mode: 'buy' | 'sell'
-  /** buy: the dispenser the form routed to. */
-  activeIndex?: number
-  /** Dispenser tx hashes with an unconfirmed buy against them. */
-  contested?: Set<string>
-  /** buy: tokens coming out of that dispenser. */
-  takingTokens?: number
-  /** buy: the route came from ?address= rather than from price. */
-  pinned?: boolean
-  /** sell: your price per token, in BTC. */
-  yourPrice?: string
-  /** sell: how much you're escrowing, for the marker row. */
-  yourEscrow?: string
-  onPickPrice?: (price: string) => void
-  /**
-   * buy: only supplied when there is exactly ONE dispenser, where there is no
-   * routing decision left for a click to misrepresent. See the call site.
-   */
-  onPickDispenser?: () => void
-}) {
-  const { formatAmount, displayText } = useDisplayPreferences()
-  const { satsMode } = useSatsMode()
-  const rows = dispensers.slice(0, ROWS)
-  const depths = rows.map((d) => big(d.give_remaining_normalized))
-  const maxDepth = depths.reduce((a, b) => (b.isGreaterThan(a) ? b : a), big(0))
-  const bar = (i: number) =>
-    maxDepth.isGreaterThan(0) ? Math.max(6, num(depths[i].dividedBy(maxDepth).times(100))) : 6
-
-  // Where your ask would land. Equal prices are shown above yours: they were
-  // there first, and a buyer comparing two identical asks has no reason to
-  // take the newer one.
-  const yours = big(yourPrice)
-  const priced = mode === 'sell' && yours.isFinite() && yours.isGreaterThan(0)
-  const rank = priced
-    ? dispensers.filter((d) => big(d.price_normalized).isLessThanOrEqualTo(yours)).length
-    : 0
-  const markerAt = Math.min(rank, rows.length)
-
-  const row = (d: Dispenser, i: number) => {
-    const active = mode === 'buy' && i === activeIndex
-    const busy = mode === 'buy' && !!contested?.has(d.tx_hash)
-    // Below a satoshi per token there is nothing to copy into an 8-decimal
-    // BTC field, so those rows stay read-only rather than setting a zero.
-    const pick = big(d.price_normalized).toFixed(8, ROUND_DOWN)
-    const pickable = mode === 'sell' && !!onPickPrice && big(pick).isGreaterThan(0)
-    /**
-     * Buy rows are clickable only in the single-dispenser case, and only while
-     * the row is still worth taking — a contested or empty one would set an
-     * amount the purchase cannot fill.
-     */
-    const takeable =
-      mode === 'buy' && !!onPickDispenser && !busy && big(d.give_remaining_normalized).isGreaterThan(0)
-    const activate = pickable ? () => onPickPrice!(pick) : takeable ? onPickDispenser : undefined
-    const body = (
-      <>
-        <span
-          aria-hidden
-          className={`absolute inset-y-0 left-0 rounded-lg ${active ? 'bg-green-500/15' : 'bg-zinc-800/60'}`}
-          style={{ width: `${bar(i)}%` }}
-        />
-        <span className="relative z-10 flex w-full items-baseline justify-between gap-2">
-          <span
-            className={`font-medium tabular-nums ${
-              active ? 'text-zinc-100' : busy ? 'text-zinc-600 line-through' : 'text-zinc-300'
-            }`}
-            // Struck through rather than removed: an unconfirmed dispense can
-            // be replaced or dropped, and a row that silently disappears is a
-            // worse lie than one that says it is being drained.
-            title={busy ? 'Unconfirmed buy in flight — may be empty next block' : undefined}
-          >
-            {displayText(formatPrice(d.price_normalized, satsMode))}
-          </span>
-          <span className="flex items-baseline gap-1.5">
-            <span className="tabular-nums text-zinc-500">
-              {active && takingTokens > 0 && (
-                <span className="font-medium text-green-400">{formatAmount(takingTokens)} of </span>
-              )}
-              {formatAmount(d.give_remaining_normalized)}
-            </span>
-            <ExplorerLink txHash={d.tx_hash} />
-          </span>
-        </span>
-      </>
-    )
-    const shell = `relative flex w-full overflow-hidden rounded-lg border px-2 py-1.5 text-left text-xs transition-colors ${
-      active ? 'border-green-500/40' : 'border-transparent'
-    }`
-    return (
-      <li key={d.tx_hash}>
-        {activate ? (
-          <button
-            type="button"
-            onClick={activate}
-            title={takeable ? 'Buy from this dispenser' : undefined}
-            className={`${shell} hover:border-zinc-700 hover:bg-zinc-800/30`}
-          >
-            {body}
-          </button>
-        ) : (
-          <div className={shell}>{body}</div>
-        )}
-      </li>
-    )
-  }
-
-  return (
-    <aside className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3">
-      <div className="mb-2 flex items-baseline justify-between px-2">
-        <h2 className="text-xs text-zinc-400">
-          {mode === 'buy' ? 'Dispensers' : 'Open asks'} · cheapest first
-        </h2>
-        <span className="text-[10px] uppercase tracking-wide text-zinc-600">
-          {satsMode ? 'sats' : 'BTC'}/unit
-        </span>
-      </div>
-      {isLoading ? (
-        <p className="py-6 text-center text-xs text-zinc-500">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="py-6 text-center text-xs text-zinc-500">None open</p>
-      ) : (
-        <ul className="space-y-0.5">
-          {rows.slice(0, markerAt).map((d, i) => row(d, i))}
-          {priced && (
-            <li>
-              <div className="relative flex w-full overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs">
-                <span className="flex w-full items-baseline justify-between gap-2">
-                  <span className="font-medium tabular-nums text-amber-300">
-                    {displayText(formatPrice(yourPrice, satsMode))}
-                  </span>
-                  <span className="tabular-nums text-amber-400/80">
-                    {num(yourEscrow) > 0 ? `you · ${formatAmount(yourEscrow)}` : 'you'}
-                  </span>
-                </span>
-              </div>
-            </li>
-          )}
-          {rows.slice(markerAt).map((d, i) => row(d, i + markerAt))}
-        </ul>
-      )}
-      <p className="mt-2 px-2 text-[11px] leading-snug text-zinc-500">
-        {mode === 'buy' ? (
-          pinned ? (
-            <>You followed a link to this dispenser. Clear the link to buy from the cheapest instead.</>
-          ) : (
-            <>One payment reaches one dispenser, so your order goes to the cheapest that holds all of it.</>
-          )
-        ) : (
-          <>
-            Buyers can pay whichever dispenser they like, so a lower ask doesn&apos;t jump a queue — it
-            just makes yours the one most of them take. Tap a row to match its price.
-          </>
-        )}
-      </p>
-    </aside>
+    </>
   )
 }

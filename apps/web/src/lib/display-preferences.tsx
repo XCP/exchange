@@ -3,6 +3,8 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import useSWR from 'swr'
 import { usePreference } from '@/lib/preferences'
+import { useSatsMode } from '@/lib/sats-context'
+import { readMoney, readPrice, readQuantity } from '@/lib/read-number'
 import { displayAmount, displayFiat, isCurrency, isNumberPreference, localizeDisplay, parseFxTable, type Currency, type NumberLocale, type NumberPreference } from '@/lib/display-format'
 
 export async function fetchDisplayFx() {
@@ -12,11 +14,14 @@ export async function fetchDisplayFx() {
   } catch { return null }
 }
 
-function formatters(locale: NumberLocale, currency: Currency, rate: number) {
+function formatters(locale: NumberLocale, currency: Currency, rate: number, sats = false) {
   return {
     formatAmount: (value: Parameters<typeof displayAmount>[0], usd = false, pct = false) => displayAmount(value, locale, usd, pct),
     displayText: (value: string) => localizeDisplay(value, locale),
     fiat: (usd: number) => displayFiat(usd, currency, rate, locale),
+    quantity: (value: Parameters<typeof readQuantity>[0]) => readQuantity(value, locale),
+    price: (value: Parameters<typeof readPrice>[0], quote: string) => readPrice(value, quote, locale, sats),
+    money: (usd: Parameters<typeof readMoney>[0], each = false) => readMoney(usd, currency, rate, locale, each),
   }
 }
 
@@ -39,12 +44,13 @@ export function DisplayPreferencesProvider({ children }: { children: ReactNode }
   const numberLocale = numberPreference === 'auto' ? 'en-US' : numberPreference
   const rate = currency === 'USD' ? 1 : data?.rates[currency]
   const displayedCurrency = rate == null ? 'USD' : currency
+  const { satsMode } = useSatsMode()
   const value = useMemo(() => ({
     numberPreference, numberLocale, currency, displayedCurrency,
     fxDate: displayedCurrency === 'USD' ? null : data?.date ?? null,
     setNumberPreference, setCurrency,
-    ...formatters(numberLocale, displayedCurrency, rate ?? 1),
-  }), [numberPreference, numberLocale, currency, displayedCurrency, data?.date, setNumberPreference, setCurrency, rate])
+    ...formatters(numberLocale, displayedCurrency, rate ?? 1, satsMode),
+  }), [satsMode, numberPreference, numberLocale, currency, displayedCurrency, data?.date, setNumberPreference, setCurrency, rate])
   return <DisplayContext value={value}>{children}</DisplayContext>
 }
 

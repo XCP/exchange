@@ -1,5 +1,6 @@
-import { cacheControl } from "../utils/cache";
+import { cacheControl, listCacheControl } from "../utils/cache";
 import { parseLimit, parseOffset } from "../utils/params";
+import { collectionColumns } from "../utils/collection";
 
 export async function handleOrdersLatest(
   request: Request,
@@ -24,8 +25,11 @@ export async function handleOrdersLatest(
                     o.give_quantity, o.get_quantity, o.give_remaining, o.get_remaining, o.remaining,
                     o.expire_index, o.block_index, o.block_time, o.status,
                     ps.base_asset_longname, ps.quote_asset_longname,
-                    base_tag.slug AS collection_slug, base_tag.name AS collection_name`;
+                    ${collectionColumns("o.base_asset")}`;
 
+  // Names are matched loosely when nothing goes by the one given, for searching.
+  // `exact=1` is a page about one asset, where another's orders are wrong.
+  const byName = url.searchParams.get("exact") === "1";
   const conditions: string[] = [];
   const binds: (string | number)[] = [];
 
@@ -39,7 +43,7 @@ export async function handleOrdersLatest(
 
   if (asset) {
     const upper = asset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE base_asset = ? OR quote_asset = ? LIMIT 1`)
       .bind(upper, upper)
       .first();
@@ -54,7 +58,7 @@ export async function handleOrdersLatest(
 
   if (baseAsset) {
     const upper = baseAsset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE base_asset = ? LIMIT 1`)
       .bind(upper)
       .first();
@@ -69,7 +73,7 @@ export async function handleOrdersLatest(
 
   if (quoteAsset) {
     const upper = quoteAsset.toUpperCase();
-    const exactCheck = await db
+    const exactCheck = byName || await db
       .prepare(`SELECT 1 FROM orders WHERE quote_asset = ? LIMIT 1`)
       .bind(upper)
       .first();
@@ -93,6 +97,14 @@ export async function handleOrdersLatest(
     binds.push(side === "buy" ? "bid" : "ask");
   }
 
+  // Leaves out what a site trading without BTCPay cannot fill: orders with
+  // bitcoin on a side, and those with a rounding crumb left. Asked for here so
+  // that pages come back full and the total counts what is shown.
+  const fillable = url.searchParams.get("fillable") === "1";
+  if (fillable) {
+    conditions.push(`o.base_asset != 'BTC' AND o.quote_asset != 'BTC' AND o.remaining > o.amount * 0.01`);
+  }
+
   const includeHidden = url.searchParams.get("include_hidden");
   if (!includeHidden) {
     conditions.push(`(ps.hidden IS NULL OR ps.hidden = 0)`);
@@ -107,9 +119,11 @@ export async function handleOrdersLatest(
       .first<{ id: number }>();
     if (tagRow) {
       conditions.push(
-        `(o.base_asset IN (SELECT asset FROM tag_assets WHERE tag_id = ?) OR o.quote_asset IN (SELECT asset FROM tag_assets WHERE tag_id = ?))`
+        // What the order is about, not what it is priced in: PEPECASH is a Rare
+        // Pepe, and everything priced in it is not.
+        `o.base_asset IN (SELECT asset FROM tag_assets WHERE tag_id = ?)`
       );
-      binds.push(tagRow.id, tagRow.id);
+      binds.push(tagRow.id);
     } else {
       return Response.json(
         { orders: [], total: 0, limit, offset },
@@ -120,17 +134,22 @@ export async function handleOrdersLatest(
 
   const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
   const orderBy = sort === "expire_index:asc"
-    ? ` ORDER BY o.expire_index IS NULL ASC, o.expire_index ASC`
+    ? ` ORDER BY o.expire_index IS NULL ASC, o.expire_index ASC, o.rowid DESC`
     : sort === "expire_index:desc"
-      ? ` ORDER BY o.expire_index IS NULL ASC, o.expire_index DESC`
+      // Orders that never expire sort last by themselves here, and saying so again would cost the index.
+      ? ` ORDER BY o.expire_index DESC, o.rowid DESC`
       : sort === "price:asc"
-        ? ` ORDER BY o.price ASC`
+        ? ` ORDER BY o.price ASC, o.rowid DESC`
         : sort === "price:desc"
-          ? ` ORDER BY o.price DESC`
-          : ` ORDER BY o.block_index DESC`;
+          ? ` ORDER BY o.price DESC, o.rowid DESC`
+          // Many orders share a block, so the row settles which page each is on.
+          : ` ORDER BY o.block_index DESC, o.rowid DESC`;
 
-  const tagJoin = ` LEFT JOIN tag_assets base_ta ON o.base_asset = base_ta.asset LEFT JOIN tags base_tag ON base_ta.tag_id = base_tag.id AND base_tag.tag_type = 'collection'`;
-  const dataQuery = `SELECT ${columns} FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${tagJoin}${whereClause}${orderBy} LIMIT ? OFFSET ?`;
+  // The page is settled first and only its rows are filled in. Asked for in one
+  // go, every matching row has its columns and collection looked up to be sorted.
+  const dataQuery = `SELECT ${columns}
+    FROM (SELECT o.rowid AS id FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${whereClause}${orderBy} LIMIT ? OFFSET ?) page
+    CROSS JOIN orders o ON o.rowid = page.id LEFT JOIN pair_stats ps ON o.pair = ps.pair${orderBy}`;
   const countQuery = `SELECT COUNT(*) as total FROM orders o LEFT JOIN pair_stats ps ON o.pair = ps.pair${whereClause}`;
 
   const dataStmt = db.prepare(dataQuery).bind(...binds, limit, offset);
@@ -149,7 +168,7 @@ export async function handleOrdersLatest(
   // stays the default and the caller that does not want it says so.
   const wantTotal = url.searchParams.get("count") !== "0";
   const canUseStatusCounts =
-    !asset && !baseAsset && !quoteAsset && !source && side !== "buy" && side !== "sell" && !tag;
+    !fillable && !asset && !baseAsset && !quoteAsset && !source && side !== "buy" && side !== "sell" && !tag;
 
   let dataResult: D1Result;
   let total: number | null = null;
@@ -205,6 +224,6 @@ export async function handleOrdersLatest(
 
   return Response.json(
     { orders: dataResult.results, total, limit, offset },
-    { headers: { "Cache-Control": cacheControl(url, 60) } }
+    { headers: { "Cache-Control": listCacheControl(url, 60) } }
   );
 }

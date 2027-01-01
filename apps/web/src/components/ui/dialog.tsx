@@ -30,19 +30,19 @@ export function Dialog({
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
+        <D.Overlay className="fixed inset-0 z-50 bg-black/75" />
         <D.Content
-          className={`fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-2rem)] ${className} -translate-x-1/2 rounded-sm border border-zinc-700 bg-zinc-950 shadow-xl shadow-black/50 focus:outline-none`}
+          className={`fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-2rem)] ${className} -translate-x-1/2 overflow-hidden rounded-3xl bg-zinc-900 text-zinc-100 focus:outline-none`}
         >
-          <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
-            <D.Title className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+          <div className="flex items-center justify-between px-5 pb-1 pt-4">
+            <D.Title className="text-lg font-semibold tracking-[-0.01em] text-zinc-50">
               {title}
             </D.Title>
             <D.Close
               aria-label="Close"
-              className="flex size-6 items-center justify-center rounded-sm text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300"
+              className="-mr-2 flex size-11 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-50"
             >
-              ✕
+              <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M3.5 3.5l9 9m0-9l-9 9" /></svg>
             </D.Close>
           </div>
           {description ? (
