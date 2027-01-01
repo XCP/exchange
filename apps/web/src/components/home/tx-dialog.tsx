@@ -1,5 +1,6 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { CardArt } from '@/components/home/card-art'
@@ -210,7 +211,7 @@ function Party({ role, address, pool, loading, asset, wide }: { role: string; ad
   return (
     <div className={`min-w-0 ${TILE} ${wide ? 'flex items-baseline justify-between gap-4' : ''}`}>
       <p className="truncate"><span className={`text-sm text-zinc-400 ${wide ? 'mr-3' : 'block'}`}>{role}</span>{' '}
-        {address ? <a href={`https://www.xcp.io/address/${address}`} target="_blank" rel="noopener noreferrer" title={address} className={`font-medium ${LINK}`}>{formatAddress(address)}</a>
+        {address ? <AddressLink address={address} className={`font-medium ${LINK}`} />
           : <span className="font-medium text-zinc-300">{pool ? 'Liquidity Pool' : loading ? 'Looking…' : 'Not known'}</span>}
       </p>
       <p className="min-h-5 truncate text-sm text-zinc-400" title="In that wallet itself, not counting any it has up for sale">{today}</p>

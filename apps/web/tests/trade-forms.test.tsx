@@ -11,7 +11,7 @@ import { SwapWidget } from '@/components/swap-widget'
 import { PoolManagePanel } from '@/components/pool/pool-manage-panel'
 import { TradeForm } from '@/components/trade-form'
 import { DispenseWidget } from '@/components/dispense-widget'
-import { PortfolioUtxos } from '@/components/portfolio/portfolio-utxos'
+import { PortfolioAttached } from '@/components/portfolio/portfolio-attached'
 import type { Dispenser } from '@/types/trading'
 import type { PoolSummary, PoolAddressPosition } from '@/lib/hooks/usePools'
 
@@ -20,11 +20,11 @@ const mocks = vi.hoisted(() => ({
   balance: '1000000000', output: '100', quoteFailure: false, closing: new Set<string>(),
   asks: [] as unknown[], bids: [] as unknown[],
 }));
-vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', describe: mocks.describe, composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, reset: vi.fn() }) }))
+vi.mock('@/lib/wallet/useCompose', () => ({ useCompose: () => ({ status: 'idle', describe: mocks.describe, composeOrder: mocks.compose, composePoolDeposit: mocks.compose, composePoolWithdraw: mocks.compose, composeDispense: mocks.compose, composeDispenser: mocks.compose, composeAttach: mocks.compose, composeDetach: mocks.compose, reset: vi.fn() }) }))
 vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: () => ({ address: 'wallet', status: 'connected' }) }))
 vi.mock('@/lib/wallet/useConnectFlow', () => ({ useConnectFlow: () => ({ start: vi.fn(), connecting: false }) }))
 vi.mock('@/components/connect-cta', () => ({ ConnectCTA: (props: ComponentProps<'button'>) => <button {...props} /> }))
-vi.mock('@/components/asset-select', () => ({ AssetSelect: () => null }))
+vi.mock('@/components/asset-select', () => ({ AssetSelect: ({ open, source, onSelect }: { open: boolean; source?: string; onSelect: (asset: string, longname: null) => void }) => open && source === 'holdings' ? <button onClick={() => onSelect('ASSET', null)}>Pick ASSET</button> : null }))
 vi.mock('@/components/order-book-ladder', () => ({ OrderBookLadder: () => null }))
 vi.mock('@/lib/hooks/useAssetInfo', () => ({ useAssetInfo: (asset: string) => ({ info: asset ? { divisible: asset === 'XCP' ? true : mocks.divisible } : null }) }))
 vi.mock('@/lib/hooks/useBalance', () => ({ useBalance: () => ({ balance: Number(mocks.balance), balanceNormalized: mocks.balance }) }))
@@ -316,6 +316,24 @@ describe('production trading forms', () => {
     await userEvent.click(submit)
     await waitFor(() => expect(mocks.compose).toHaveBeenCalledWith(expect.objectContaining({ quantity_a: '10000000000000001', quantity_b: '1', min_lp_quantity: '0', fee_rate: 1.56 })))
   })
+  it('works a deposit out from either side, and from what both balances can match', async () => {
+    mocks.divisible = false
+    mocks.balance = '50'
+    const pool = { lp_asset: 'A1', asset_a: 'ASSET', asset_b: 'XCP', reserve_a_raw: 100, reserve_b_raw: 30_000_000_000 } as unknown as PoolSummary
+    mocks.fetcher.mockResolvedValue({ result: { first_deposit: false, asset_a: 'ASSET', asset_b: 'XCP', quantity_a_required: '4', quantity_b_required: '1200000000', quantity_minted_estimate: '1000' } })
+    mount(<PoolManagePanel pool={pool} position={null} walletStatus="connected" address="wallet" slippagePercent={1} feeRate={1.56} legA="XCP" legB="ASSET" />)
+    const [xcp, token] = screen.getAllByRole('textbox') as HTMLInputElement[]
+    await userEvent.type(token, '4')
+    expect(xcp.value).toBe('12')
+    await userEvent.clear(token)
+    await userEvent.type(token, '1.5')
+    expect(xcp.value).toBe('')
+    await userEvent.clear(xcp)
+    await userEvent.type(xcp, '60')
+    await userEvent.click(screen.getByRole('button', { name: 'Use the most' }))
+    expect(xcp.value).toBe('50')
+    expect(token.value).toBe('16')
+  })
   it('the legacy TradeForm submit path no longer round-trips through Number', async () => {
     function Legacy() {
       const [amount, setAmount] = useState('100000000.00000001')
@@ -407,10 +425,11 @@ describe('production trading forms', () => {
     expect((screen.getByRole('textbox', { name: 'You pay' }) as HTMLInputElement).value).toBe('0.60000000')
   })
   it('retains a malformed Attach draft and sends an exact corrected quantity', async () => {
-    mount(<PortfolioUtxos address="wallet" />)
-    await userEvent.click(screen.getByRole('button', { name: /attach/i }))
-    await userEvent.type(screen.getByPlaceholderText('e.g. PEPECASH'), 'ASSET')
-    const input = screen.getByRole('textbox', { name: 'Quantity to attach' })
+    mount(<PortfolioAttached address="wallet" mine />)
+    await userEvent.click(screen.getByRole('button', { name: 'Attach a token' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Select\s*▾/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Pick ASSET' }))
+    const input = screen.getByRole('textbox', { name: 'Amount' })
     await userEvent.type(input, '-5')
     const submit = screen.getByRole('button', { name: 'Attach' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)

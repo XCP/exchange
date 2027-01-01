@@ -6,7 +6,9 @@ import { Dialog as D } from 'radix-ui'
 import { AssetArt } from '@/components/home/live-table'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useMarkets } from '@/lib/hooks/useMarkets'
+import { isAddress, readAddress } from '@/lib/address'
 import { useSearch } from '@/lib/hooks/useSearch'
+import { formatAddress } from '@/utils/format-address'
 import { searchRows, type FoundAsset } from '@/lib/search-rows'
 
 /** Find any asset by name, from anywhere: click it, press `/`, or Ctrl/Cmd-K. */
@@ -20,7 +22,9 @@ export function SearchPalette() {
   const { price } = useDisplayPreferences()
   // No asset has a space in its name, though people type them.
   const wanted = query.replace(/\s+/g, '')
-  const { data, isLoading } = useSearch(wanted)
+  const typed = readAddress(query)
+  const address = isAddress(typed) ? typed : null
+  const { data, isLoading } = useSearch(address ? '' : wanted)
   // With an empty box, offer what is trading rather than a blank panel.
   const { markets } = useMarkets({ timeframe: '24h', limit: 8 })
   const browsing = wanted.length < 2
@@ -60,6 +64,11 @@ export function SearchPalette() {
     router.push(`/${encodeURIComponent(row.name)}`)
   }
   const pick = () => {
+    if (address) {
+      change(false)
+      router.push(`/portfolio/${address}`)
+      return
+    }
     if (rows[cursor]) go(rows[cursor])
     // Not everything with a page can be searched for, so a full name goes straight to it.
     else if (/\.|^A\d+$/i.test(wanted)) go({ asset: wanted, name: wanted, note: '', last: null })
@@ -78,7 +87,7 @@ export function SearchPalette() {
       if (rows.length) setCursor((c) => (c + step + rows.length) % rows.length)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (isLoading && !browsing) setEntered(wanted)
+      if (isLoading && !browsing && !address) setEntered(wanted)
       else pick()
     }
   }
@@ -104,8 +113,8 @@ export function SearchPalette() {
               value={query}
               onChange={(e) => { setQuery(e.target.value); setCursor(0) }}
               onKeyDown={onKeyDown}
-              placeholder="Search any asset"
-              aria-label="Search any asset"
+              placeholder="Asset or address"
+              aria-label="Search any asset or address"
               className="min-w-0 flex-1 bg-transparent text-lg text-zinc-100 outline-none placeholder:text-zinc-500"
             />
           </div>
@@ -128,7 +137,8 @@ export function SearchPalette() {
                 )
               })}
             </ul>
-            {!rows.length && <p className="px-2 py-10 text-center text-zinc-500">{isLoading || browsing ? 'Searching…' : `Nothing matches “${query.trim()}”`}</p>}
+            {address && <button type="button" onClick={pick} className="flex h-14 w-full items-center justify-between gap-3 rounded-xl bg-zinc-800 px-4 text-left"><span className="font-medium text-zinc-100">{formatAddress(address)}</span><span className="text-zinc-400">Portfolio</span></button>}
+            {!rows.length && !address && <p className="px-2 py-10 text-center text-zinc-500">{isLoading || browsing ? 'Searching…' : `Nothing matches “${query.trim()}”`}</p>}
           </div>
         </D.Content>
       </D.Portal>

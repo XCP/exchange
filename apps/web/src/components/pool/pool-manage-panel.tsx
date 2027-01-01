@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useBalance } from '@/lib/hooks/useBalance'
 import { useCompose } from '@/lib/wallet/useCompose'
 import { useConnectFlow } from '@/lib/wallet/useConnectFlow'
@@ -18,7 +18,7 @@ import { Receipts } from '@/components/receipt'
 import { useDisplayPreferences } from '@/lib/display-preferences'
 import { poolFeeLabel } from '@/utils/pool-fee'
 import { useXcpPrice } from '@/lib/hooks/useNetworkInfo'
-import { toBase, fromBase, slippageMinimum, sanitizeAmountInput, rawErrorMessage, big, num, ROUND_DOWN } from '@/utils/numeric'
+import { toBase, fromBase, slippageMinimum, sanitizeAmountInput, rawErrorMessage, fieldError, big, num, ROUND_DOWN } from '@/utils/numeric'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import { parseRawInteger } from '@xcp/wallet-sdk/amounts'
 import { validFeeRate, validSlippage } from '@/utils/form-settings'
@@ -76,6 +76,7 @@ function ManagePanel({
   legA,
   legB,
   onSelectAsset,
+  settings,
 }: {
   /**
    * Null while the pair is still being chosen, or when the chosen pair has no
@@ -111,6 +112,8 @@ function ManagePanel({
    */
   legA?: string
   legB?: string | null
+  /** Stands beside the Deposit and Withdraw switch. */
+  settings?: ReactNode
   /** Makes the leg chips clickable. Without it they are labels, as before. */
   onSelectAsset?: (which: 'a' | 'b') => void
 }) {
@@ -121,6 +124,8 @@ function ManagePanel({
   const setTab = onTabChange ?? setOwnTab
   const [depositA, setDepositA] = useState('')
   const [depositB, setDepositB] = useState('')
+  /** The second amount while it is being typed; what goes in is always what the pool's ratio makes of the first. */
+  const [typedB, setTypedB] = useState<string | null>(null)
   /**
    * Withdrawals are a SHARE, not a typed LP quantity.
    *
@@ -130,7 +135,7 @@ function ManagePanel({
    * amount behind a "Detailed" toggle. Launchpad does the same. We were the
    * outlier, asking for the abstraction instead of the intent.
    */
-  const [withdrawPct, setWithdrawPct] = useState(0)
+  const [withdrawPct, setWithdrawPct] = useState(100)
   /**
    * The legs are shown in the order they were PICKED, not the pool's.
    *
@@ -257,7 +262,6 @@ function ManagePanel({
   const isBusy = status === 'composing' || status === 'signing' || status === 'broadcasting'
 
   const quotedB = requiredForB != null ? fromRawAmount(requiredForB, assetBDivisible) : ''
-  const lpBalance = position?.balance.balance ?? 0
   const hasLpPosition = lpBalanceRaw > 0
 
   /**
@@ -276,6 +280,15 @@ function ManagePanel({
   const isFirstDeposit = depositQuote?.first_deposit === true
   const depositBValue = isFirstDeposit ? depositB : fit ? fit.other.toString() : fit === null ? '' : quotedB
   const validationB = toBase(depositBValue, assetBDivisible)
+  const ratio = reserves && reserves[0] > 0n && reserves[1] > 0n ? reserves : null
+  const typedBResult = typedB == null ? null : toBase(typedB, assetBDivisible)
+  /** Starting from the second side: the first is whatever it takes. */
+  const typeB = (text: string) => {
+    if (!ratio) return setDepositB(text)
+    setTypedB(text)
+    const b = toBase(text, assetBDivisible)
+    setDepositA(b.ok && b.raw > 0 ? fromBase(((BigInt(b.base) * ratio[0] + ratio[1] - 1n) / ratio[1]).toString(), assetADivisible) : '')
+  }
   const depositBResult = validationB.ok ? validationB : null
   const depositBRaw = depositBResult?.raw ?? 0
 
@@ -316,6 +329,18 @@ function ManagePanel({
   const balanceBReady = balanceB !== null && balanceBNormalized !== null
   const depositAOverBalance = balanceAReady && big(depositA).isGreaterThan(big(balanceANormalized))
   const depositBOverBalance = balanceBReady && big(depositBValue).isGreaterThan(big(balanceBNormalized))
+  /** As much of the first as both balances can match. */
+  const mostA = (() => {
+    if (!ratio || balanceANormalized === null || balanceBNormalized === null) return null
+    const [a, b] = [toBase(balanceANormalized, assetADivisible), toBase(balanceBNormalized, assetBDivisible)]
+    if (!a.ok || !b.ok) return null
+    const matched = (BigInt(b.base) * ratio[0]) / ratio[1]
+    const most = matched < BigInt(a.base) ? matched : BigInt(a.base)
+    return most > 0n ? fromBase(most.toString(), assetADivisible) : null
+  })()
+  const sharePart = ratio && depositARaw > 0 ? depositARaw / Number(ratio[0]) : null
+  const owned = position?.ownership ?? 0
+  const shareAfter = sharePart == null ? null : (owned + sharePart) / (1 + sharePart)
   const [preparing, setPreparing] = useState(false)
   const [quoteChanged, setQuoteChanged] = useState(false)
   const intentVersion = useRef(0)
@@ -396,7 +421,7 @@ function ManagePanel({
     })
   }
 
-  const cta = (label: string, disabled: boolean) => {
+  const cta = (label: string, disabled: boolean, empty = false) => {
     /**
      * The button says what is missing before it says what it does. An unpicked
      * leg and a pair with no pool are different problems, and "Deposit
@@ -448,7 +473,7 @@ function ManagePanel({
             ? 'Try again'
             : isBusy
               ? (COMPOSE_STATUS_LABELS[status] ?? 'Working…')
-              : label}
+              : empty ? 'Enter an amount' : label}
       </CTA>
     )
   }
@@ -492,8 +517,9 @@ function ManagePanel({
           which read as page furniture and made the card start mid-thought.
           Slippage went behind the gear where the other settings already are.
         */}
-        <div className="p-2 pb-0">
+        <div className="mb-3 flex items-center gap-1">
           <Tabs
+            className="min-w-0 flex-1"
             value={tab}
             onValueChange={(v) => {
               setTab(v as 'deposit' | 'withdraw')
@@ -511,6 +537,7 @@ function ManagePanel({
               </SegmentedTrigger>
             </SegmentedList>
           </Tabs>
+          {settings}
         </div>
 
         {tab === 'deposit' ? (
@@ -519,13 +546,13 @@ function ManagePanel({
               <AmountField
                 label="You put in"
                 value={depositA}
-                onChange={(v) => setDepositA(sanitizeAmountInput(v))}
+                onChange={(v) => { setTypedB(null); setDepositA(sanitizeAmountInput(v)) }}
                 onBlur={() => { if (fit) setDepositA(fromBase(fit.give.toString(), assetADivisible)) }}
                 error={depositA && !validationA.ok ? rawErrorMessage(validationA.error, assetA) : null}
                 chip={<AssetChip asset={assetA} onClick={onSelectAsset && (() => onSelectAsset('a'))} />}
                 sub={balanceLine(
                   balanceA,
-                  balanceANormalized === null ? null : () => setDepositA(balanceANormalized),
+                  balanceANormalized === null ? null : () => { setTypedB(null); setDepositA(balanceANormalized) },
                   usdText('a'),
                   '',
                   balanceALoading,
@@ -539,17 +566,16 @@ function ManagePanel({
                 // have one. Before that it describes a rule nothing is
                 // enforcing yet.
                 label={pool && !isFirstDeposit ? 'And the same worth of' : 'And'}
-                value={depositBValue}
-                error={depositBValue && !validationB.ok ? rawErrorMessage(validationB.error, assetB ?? 'asset') : null}
-                onChange={
-                  isFirstDeposit
-                    ? (v) => setDepositB(sanitizeAmountInput(v))
-                    : undefined
-                }
-                readOnly={!isFirstDeposit}
+                value={typedB ?? (ratio ? depositBValue : depositB)}
+                // The ratio leaves a speck over, worth nothing and hard to read past.
+                shown={ratio && depositBValue ? big(depositBValue).decimalPlaces(Math.max(0, 8 - depositBValue.split('.')[0].length)).toFixed() : undefined}
+                error={typedB ? (typedBResult && !typedBResult.ok ? fieldError(typedBResult.error, assetB ?? 'asset') : null) : depositBValue && !validationB.ok ? rawErrorMessage(validationB.error, assetB ?? 'asset') : null}
+                onChange={(v) => typeB(sanitizeAmountInput(v))}
+                onBlur={() => setTypedB(null)}
+                readOnly={!assetB}
                 // Greyed while a fresh quote is in flight: the old number is
                 // still readable as a reference but is visibly not the answer.
-                dim={!isFirstDeposit && depositQuoteLoading}
+                dim={typedB == null && !isFirstDeposit && depositQuoteLoading}
                 chip={
                   assetB ? (
                     <AssetChip asset={assetB} onClick={onSelectAsset && (() => onSelectAsset('b'))} />
@@ -560,16 +586,7 @@ function ManagePanel({
                   )
                 }
                 sub={
-                  isFirstDeposit
-                    ? balanceLine(
-                        balanceB,
-                        balanceBNormalized === null ? null : () => setDepositB(balanceBNormalized),
-                        usdText('b'),
-                        assetB,
-                        balanceBLoading,
-                      )
-                    : // Not click-to-fill: the ratio owns this field.
-                      balanceLine(balanceB, null, usdText('b'), assetB, balanceBLoading)
+                  balanceLine(balanceB, balanceBNormalized === null ? null : () => { typeB(balanceBNormalized); if (ratio) setTypedB(null) }, usdText('b'), assetB, balanceBLoading)
                 }
               />
             </PanelSection>
@@ -585,12 +602,9 @@ function ManagePanel({
                     {/* "Pairs with" lived here when the second leg was an
                         empty field. It now fills itself, so the row was the
                         same number printed twice. */}
-                    <PoolRow label="Pool tokens">
-                      {formatAmount(fromRawAmount(depositQuote?.quantity_minted_estimate, true) || 0)}
-                    </PoolRow>
-                    <PoolRow label={`At least, with ${slippagePercent}% slippage`}>
-                      {fromRawAmount(minLpQuantity, true) || '—'}
-                    </PoolRow>
+                    {shareAfter != null && <PoolRow label="Your share of the pool">{owned > 0 && <span className="text-zinc-400">{percent(owned)} → </span>}{percent(shareAfter)}</PoolRow>}
+                    {pool?.implied_fee_apy_30d != null && <PoolRow label="Pays a year, going by 30 days">{percent(pool.implied_fee_apy_30d)}</PoolRow>}
+                    <PoolRow label="Max slippage">{slippagePercent}%</PoolRow>
                     {/* What the pool charges swappers, which is what an LP
                         earns. Shown instead of an APR: with this few pool
                         matches a yield figure would be noise dressed as a
@@ -612,12 +626,12 @@ function ManagePanel({
                 <FormNotice tone="error" action={{ label: 'Retry', onClick: () => void (balanceAError ? refreshBalanceA() : refreshBalanceB()) }}>Balance didn’t load</FormNotice>
               )}
               {(depositAOverBalance || depositBOverBalance) && (
-                <FormNotice tone="error">
+                <FormNotice tone="error" action={mostA !== null && { label: 'Use the most', onClick: () => { setTypedB(null); setDepositA(mostA) } }}>
                   Not enough {depositAOverBalance ? assetA : assetB}
                 </FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
-              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid)}
+              {cta(pool ? 'Deposit liquidity' : 'Create pool & deposit', !depositValid, !depositA && !depositB)}
             </PanelSection>
           </>
         ) : (
@@ -628,7 +642,7 @@ function ManagePanel({
                 value={`${withdrawPct}%`}
                 readOnly
                 // Reachable only with a pool, so the LP token always exists.
-                chip={<AssetChip asset={pool?.lp_asset ?? ''} label="LP" />}
+                chip={null}
                 meta={
                   hasLpPosition ? (
                     <div className="flex items-center gap-1">
@@ -648,29 +662,29 @@ function ManagePanel({
                   <div className="flex items-center justify-between gap-2">
                     {/* The LP figure still shows — it is what gets signed —
                         but as a consequence of the share, not the question. */}
-                    <span>
-                      {withdrawRaw > 0
-                        ? `${fromRawAmount(withdrawBase, true)} LP`
-                        : ''}
-                    </span>
-                    {address && <span>Your share: {formatAmount(lpBalance)} LP</span>}
+                    <span>{withdrawRaw > 0 ? `${fromRawAmount(withdrawBase, true)} pool tokens` : ''}</span>
+                    {hasLpPosition && <span>You own {percent(owned)} of the pool</span>}
                   </div>
                 }
               />
             </PanelSection>
 
             {(withdrawQuote || withdrawQuoteLoading) && (
-              <PanelSection className="space-y-1.5 text-sm">
+              <PanelSection className="min-h-44 space-y-1.5 text-sm">
                 {withdrawQuoteLoading ? (
                   <PoolRow label="Underlying">fetching…</PoolRow>
                 ) : withdrawQuote?.pool_exists && withdrawQuote.quantity_a_estimate != null ? (
                   <>
-                    <PoolRow label="You get">
-                      {formatAmount(fromRawAmount(withdrawEstA, assetADivisible) || 0)}{' '}
-                      {assetA} +{' '}
-                      {formatAmount(fromRawAmount(withdrawEstB, assetBDivisible) || 0)}{' '}
-                      {assetB}
-                    </PoolRow>
+                    <p className="text-base text-zinc-400">You get</p>
+                    {([[assetA, withdrawEstA, assetADivisible], [assetB ?? '', withdrawEstB, assetBDivisible]] as const).map(([asset, raw, divisible]) => {
+                      const amount = fromRawAmount(raw, divisible)
+                      return (
+                        <div key={asset} className="flex items-center justify-between gap-3 py-1">
+                          <span className="min-w-0 truncate text-2xl font-medium tracking-[-0.02em] tabular-nums text-zinc-100">{formatAmount(amount || 0)}{asset === 'XCP' && xcpUsd && amount ? <span className="ml-2 text-sm font-normal tracking-normal text-zinc-400">{money(num(amount) * xcpUsd)}</span> : null}</span>
+                          <AssetChip asset={asset} />
+                        </div>
+                      )
+                    })}
                     <PoolRow label={`At least, with ${slippagePercent}% slippage`}>
                       {fromRawAmount(minQuantityA, assetADivisible) || '—'} {assetA} +{' '}
                       {fromRawAmount(minQuantityB, assetBDivisible) || '—'} {assetB}
@@ -683,10 +697,10 @@ function ManagePanel({
             )}
 
             <PanelSection bare className="space-y-2">
-              {!validSettings && <FormNotice tone="error">Correct the fee rate or slippage in Settings before submitting.</FormNotice>}
-              {quoteChanged && <FormNotice tone="warn">The quote changed or could not be reconfirmed. Review it and submit again.</FormNotice>}
+              {!validSettings && <FormNotice tone="error">Check settings</FormNotice>}
+              {quoteChanged && <FormNotice tone="warn">Amounts changed, check again</FormNotice>}
               {address && !hasLpPosition && (
-                <FormNotice tone="error">You hold no LP tokens for this pool.</FormNotice>
+                <FormNotice tone="info">None of this pool is yours</FormNotice>
               )}
               {status === 'error' && error && <FormNotice tone="error">{error}</FormNotice>}
               {cta('Withdraw liquidity', !withdrawValid)}
@@ -697,6 +711,9 @@ function ManagePanel({
     </>
   )
 }
+
+/** A share of a pool, which can be very small. */
+const percent = (part: number) => (part > 0 && part < 0.0001 ? 'Under 0.01%' : `${(part * 100).toFixed(2)}%`)
 
 /** A receipt line, matching the swap form's rows. */
 function PoolRow({ label, children }: { label: string; children: React.ReactNode }) {

@@ -1,5 +1,6 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { useState } from 'react'
 import Link from 'next/link'
 import { Fact, PageShell } from '@/components/browse/page-shell'
@@ -15,7 +16,6 @@ import { useFormSettings } from '@/lib/hooks/useFormSettings'
 import { usePool, usePools, usePoolAddressPosition, type PoolAddressPosition, type PoolHolder, type PoolSummary } from '@/lib/hooks/usePools'
 import { tradeHref } from '@/lib/trade-link'
 import { useWallet } from '@/lib/wallet/wallet-context'
-import { formatAddress } from '@/utils/format-address'
 import { poolFeeBps, poolFeeLabel } from '@/utils/pool-fee'
 
 const TABS = [{ id: 'history', label: 'History' }, { id: 'owners', label: 'Owners' }]
@@ -134,7 +134,7 @@ function Owners({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSu
           const address = h.owner_address ?? h.address
           return (
             <li key={h.holder} className="flex h-12 items-center gap-4 rounded-xl px-2">
-              <a href={`https://www.xcp.io/address/${address}`} target="_blank" rel="noopener noreferrer" title={address} className="flex-1 text-zinc-300 underline-offset-4 hover:underline">{formatAddress(address)}</a>
+              <AddressLink address={address} className="flex-1 text-zinc-300 underline-offset-4 hover:underline" />
               <span className="hidden text-zinc-400 sm:block">{quantity(pool.reserve_a * share)} {pool.asset_a} and {quantity(pool.reserve_b * share)} {pool.asset_b}</span>
               <span className="w-20 text-right text-zinc-100">{(share * 100).toFixed(2)}%</span>
             </li>

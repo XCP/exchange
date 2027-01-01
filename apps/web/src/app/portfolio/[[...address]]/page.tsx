@@ -1,0 +1,21 @@
+import { Suspense } from 'react'
+import type { Metadata } from 'next'
+import { PageShell } from '@/components/browse/page-shell'
+import { Portfolio } from '@/components/portfolio/portfolio'
+import { buildStaticMetadata } from '@/lib/metadata'
+import { formatAddress } from '@/utils/format-address'
+
+type Params = { params: Promise<{ address?: string[] }> }
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const address = (await params).address?.[0]
+  const about = 'Balances, open orders, dispensers and pools of any address.'
+  if (!address) return buildStaticMetadata('Portfolio', about, '/portfolio')
+  // Anyone's can be opened, but nobody's should be found by searching the web for it.
+  return { ...buildStaticMetadata(formatAddress(address), about, `/portfolio/${address}`), robots: { index: false } }
+}
+
+export default async function Page({ params }: Params) {
+  const address = (await params).address?.[0]
+  return <Suspense fallback={<PageShell title="Portfolio">{null}</PageShell>}><Portfolio of={address && decodeURIComponent(address)} /></Suspense>
+}

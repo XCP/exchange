@@ -8,14 +8,14 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 import { useAddressPools, type AddressPoolSummary } from '@/lib/hooks/usePools'
 
 /** What an address has in pools, and the way to put in more or take it out. */
-export function YourPools({ address }: { address: string }) {
+export function YourPools({ address, mine = true }: { address: string; mine?: boolean }) {
   const { pools, isLoading, error } = useAddressPools(address)
   if (isLoading && !pools.length) return <Waiting rows={2} />
-  if (!pools.length) return error ? <Empty>Could not load your pools</Empty> : <Empty action={<Link href="/liquidity/deposit" className={MORE_BUTTON}>Add liquidity</Link>}>No pools yet</Empty>
-  return <ul className="space-y-2">{pools.map((p) => <Share key={p.lp_asset} pool={p} />)}</ul>
+  if (!pools.length) return error ? <Empty>Could not load pools</Empty> : <Empty action={mine && <Link href="/liquidity/deposit" className={MORE_BUTTON}>Add liquidity</Link>}>No pools</Empty>
+  return <ul className="space-y-2">{pools.map((p) => <Share key={p.lp_asset} pool={p} mine={mine} />)}</ul>
 }
 
-function Share({ pool: p }: { pool: AddressPoolSummary }) {
+function Share({ pool: p, mine }: { pool: AddressPoolSummary; mine: boolean }) {
   const { quantity, money } = useDisplayPreferences()
   const usdPer = useUsdPer()
   const share = p.total_lp_supply_raw > 0 ? p.balance_raw / p.total_lp_supply_raw : 0
@@ -34,10 +34,10 @@ function Share({ pool: p }: { pool: AddressPoolSummary }) {
         <p className="font-semibold text-zinc-50">{money(worth)}</p>
         <p className="text-sm text-zinc-400">{share > 0 && share < 0.0001 ? 'under 0.01' : (share * 100).toFixed(2)}% of the pool{!!xcpFees && usdPer.XCP != null && `, about ${money(xcpFees * 2 * usdPer.XCP)} earned`}</p>
       </div>
-      <div className="flex w-full gap-2 sm:w-auto">
+      {mine && <div className="flex w-full gap-2 sm:w-auto">
         <Link href={`/liquidity/deposit/${pair}`} className={button}>Add</Link>
         <Link href={`/liquidity/withdrawal/${pair}`} className={button}>Take out</Link>
-      </div>
+      </div>}
     </li>
   )
 }

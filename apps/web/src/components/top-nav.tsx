@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useWallet } from '@/lib/wallet/wallet-context'
 
 /**
  * The header's navigation: the lists people come back for. Trading itself is on
@@ -12,6 +11,7 @@ const NAV = [
   { label: 'Orders', href: '/explore/orders', match: ['/explore/orders'] },
   { label: 'Dispensers', href: '/explore/dispensers', match: ['/explore/dispensers'] },
   { label: 'Pools', href: '/explore/pools', match: ['/explore/pools', '/pool', '/liquidity'] },
+  { label: 'Stats', href: '/stats', match: ['/stats'] },
 ] as const
 
 /** Exact match, or a child route — never a bare prefix, so /dispense would
@@ -22,7 +22,6 @@ function isActive(pathname: string, href: string): boolean {
 
 export function TopNav() {
   const pathname = usePathname()
-  const { status } = useWallet()
 
   const link = (active: boolean) =>
     `flex h-11 shrink-0 items-center gap-1.5 text-[15px] font-medium transition-colors hover:text-zinc-100 ${active ? 'text-zinc-100' : 'text-zinc-400'}`
@@ -34,7 +33,6 @@ export function TopNav() {
           {entry.label}
         </Link>
       ))}
-      {status === 'connected' && <Link href="/portfolio" className={link(isActive(pathname, '/portfolio'))}>Portfolio</Link>}
     </nav>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { AddressLink } from '@/components/address-link'
 import { PANEL } from '@/components/home/live-table'
 import { ListFoot, MORE_BUTTON, ShowMore } from '@/components/list-parts'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
@@ -34,11 +35,11 @@ export function HoldersCard({ asset, brief = false }: { asset: string; brief?: b
           <ol>
             {top.map((h) => (
               <li key={h.address}>
-                <a href={`https://www.xcp.io/address/${h.address}`} target="_blank" rel="noopener noreferrer" title={h.address} className="flex h-10 items-center rounded-xl px-2 transition-colors hover:bg-zinc-800/60">
+                <AddressLink address={h.address} className="flex h-10 items-center rounded-xl px-2 transition-colors hover:bg-zinc-800/60">
                   <span className="min-w-0 flex-1 truncate text-zinc-300">{h.tag || h.addressShort}</span>
                   <span className="w-20 truncate text-right text-zinc-100">{quantity(h.balance.replaceAll(',', ''))}</span>
                   <span className="w-16 text-right text-zinc-400">{share(h.percentage)}</span>
-                </a>
+                </AddressLink>
               </li>
             ))}
           </ol>

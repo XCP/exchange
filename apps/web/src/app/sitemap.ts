@@ -8,7 +8,7 @@ const SITE = 'https://xcpdex.com'
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const collections = (await fetchCollections()) ?? []
   return [
-    '', '/XCP', '/PEPECASH', '/explore/orders', '/explore/dispensers', '/explore/pools', '/price', '/price/XCP', '/price/BTC', '/methodology',
+    '', '/XCP', '/PEPECASH', '/explore/orders', '/explore/dispensers', '/explore/pools', '/stats', '/price', '/price/XCP', '/price/BTC', '/methodology',
     ...['orders', 'dispensers'].flatMap((list) => collections.map((c) => `/explore/${list}/${c.slug}`)),
   ].map((path) => ({ url: `${SITE}${path}` }))
 }

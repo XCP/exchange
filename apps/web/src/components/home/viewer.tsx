@@ -1,5 +1,6 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -23,7 +24,6 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 import { age } from '@/lib/age'
 import { plainDescription } from '@/lib/plain-description'
 import { XCP_IMG_BASE } from '@/utils/constants'
-import { formatAddress } from '@/utils/format-address'
 
 interface ViewerProps {
   asset: string
@@ -83,7 +83,7 @@ function Origin({ asset }: { asset: string }) {
             {card.artist && <span title={card.artist} className="min-w-0 truncate">by <span className="font-medium text-zinc-100">{card.artist}</span></span>}
           </>
         ) : !isLoading && info?.issuer && (
-          <>Issued by <a href={`https://www.xcp.io/address/${info.issuer}`} target="_blank" rel="noopener noreferrer" className={`-ml-1 ${link}`}>{formatAddress(info.issuer)}</a></>
+          <>Issued by <AddressLink address={info.issuer} className={`-ml-1 ${link}`} /></>
         )}
       </p>
   )

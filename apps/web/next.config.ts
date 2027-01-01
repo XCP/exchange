@@ -34,7 +34,7 @@ const nextConfig: NextConfig = {
       // — /pool/:lp_asset is a detail page and stays where it is.
       // A collection used to be a query on the list; it has a page of its own now.
       { source: '/explore/:list(orders|dispensers)', has: [{ type: 'query', key: 'v', value: '(?<collection>[\\w-]+)' }], destination: '/explore/:list/:collection', permanent: false },
-      { source: '/address/:address', destination: 'https://www.xcp.io/address/:address', permanent: false },
+      { source: '/address/:address', destination: '/portfolio/:address', permanent: false },
       { source: '/trade', destination: '/explore/orders', permanent: true },
       { source: '/dispensers', destination: '/explore/dispensers', permanent: true },
       { source: '/pool', destination: '/explore/pools', permanent: true },
@@ -48,7 +48,6 @@ const nextConfig: NextConfig = {
       // browser does not hold on to them if one is brought back.
       { source: '/explore/assets', destination: '/', permanent: false },
       { source: '/explore/markets', destination: '/', permanent: false },
-      { source: '/stats', destination: '/', permanent: false },
       { source: '/deals', destination: '/explore/dispensers', permanent: false },
       { source: '/mempool', destination: '/#mempool', permanent: false },
       { source: '/positions', destination: '/portfolio#pools', permanent: false },

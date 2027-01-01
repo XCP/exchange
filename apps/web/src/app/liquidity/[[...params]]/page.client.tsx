@@ -3,12 +3,13 @@
 import { useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { PoolManagePanel, type PoolManageTab } from '@/components/pool/pool-manage-panel'
+import { PoolPicker } from '@/components/pool/pool-picker'
 import { PageShell } from '@/components/browse/page-shell'
 import { PANEL } from '@/components/home/live-table'
 import { AssetSelect } from '@/components/asset-select'
 import { FormSettings, PoolSlippageSetting, FeeRateSetting } from '@/components/form-settings'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
-import { usePoolByPair, usePoolAddressPosition } from '@/lib/hooks/usePools'
+import { usePoolByPair, usePoolAddressPosition, type PoolSummary } from '@/lib/hooks/usePools'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { useFeeRate } from '@/lib/hooks/useNetworkInfo'
 
@@ -67,7 +68,7 @@ export default function LiquidityPage() {
   const { poolSlippage, setPoolSlippage, feeRate, setFeeRate } = useFormSettings()
   const suggestedFee = useFeeRate()
   const { status: walletStatus, address } = useWallet()
-  const { pool } = usePoolByPair(a.name, b?.name ?? null)
+  const { pool, isLoading } = usePoolByPair(a.name, b?.name ?? null)
   const { position } = usePoolAddressPosition(pool?.lp_asset ?? null, address)
 
   /** Both the verb and the pair live in the path, so a form in progress is a
@@ -77,6 +78,17 @@ export default function LiquidityPage() {
     const parts = [TAB_SEGMENT[nextTab]]
     if (nextB) parts.push(encodeURIComponent(nextA.canonical), encodeURIComponent(nextB.canonical))
     router.replace(`/liquidity/${parts.join('/')}`, { scroll: false })
+  }
+
+  /** Someone here to take out is after their own. */
+  const [mine, setMine] = useState(tab === 'withdraw')
+  /** XCP goes first, as the side most people think in. */
+  const pick = (p: PoolSummary) => {
+    const [first, second] = p.asset_b === 'XCP' ? [p.asset_b, p.asset_a] : [p.asset_a, p.asset_b]
+    const [nextA, nextB] = [{ name: first, canonical: first }, { name: second, canonical: second }]
+    setA(nextA)
+    setB(nextB)
+    sync(tab, nextA, nextB)
   }
 
   const select = (which: 'a' | 'b', asset: string, longname: string | null) => {
@@ -92,46 +104,38 @@ export default function LiquidityPage() {
   }
 
   return (
-    <PageShell title="Liquidity" lead="Put both sides of a pair in a pool and earn a share of the fee on every trade through it. Take it out whenever you like.">
-      <div className={`max-w-[32rem] ${PANEL}`}>
-      {/* The gear alone, where the other forms put it. It used to share this
-          row with a pair of chips that duplicated the form's own legs. */}
-      <div className="mb-3 flex items-center justify-end">
-        <FormSettings>
-          <PoolSlippageSetting value={poolSlippage} onChange={setPoolSlippage} />
-          <FeeRateSetting value={feeRate} onChange={setFeeRate} suggested={suggestedFee} />
-        </FormSettings>
-      </div>
-
-      <PoolManagePanel
-        pool={pool}
-        position={position}
-        walletStatus={walletStatus}
-        address={address}
-        slippagePercent={poolSlippage}
+    <PageShell title="Liquidity" lead="Add to a pool and earn from every trade through it.">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_27rem]">
+        <div className={`lg:order-last ${PANEL}`}>
+          <PoolManagePanel
+            pool={pool}
+            position={position}
+            walletStatus={walletStatus}
+            address={address}
+            slippagePercent={poolSlippage}
             feeRate={feeRate}
-        tab={tab}
-        onTabChange={(next) => sync(next, a, b)}
-        legA={a.name}
-        legB={b?.name ?? null}
-        onSelectAsset={setPicking}
-      />
-
-      {/* No separate create step to send anyone to: depositing into a pair
-          that has no pool IS how one gets made, and this form composes that
-          same call. So this says what will happen rather than linking away. */}
-      {b && !pool && (
-        <p className="mt-3 text-pretty px-2 text-zinc-400">
-          There is no {a.canonical} / {b.canonical} pool yet. The first one in opens it, and the two amounts set its price.
-        </p>
-      )}
-
+            tab={tab}
+            onTabChange={(next) => sync(next, a, b)}
+            legA={a.name}
+            legB={b?.name ?? null}
+            onSelectAsset={setPicking}
+            settings={
+              <FormSettings>
+                <PoolSlippageSetting value={poolSlippage} onChange={setPoolSlippage} />
+                <FeeRateSetting value={feeRate} onChange={setFeeRate} suggested={suggestedFee} />
+              </FormSettings>
+            }
+          />
+          {/* Depositing into a pair with no pool is how one is made. */}
+          {b && !pool && !isLoading && <p className="mt-3 px-2 text-sm text-zinc-400">New pool. Your two amounts set its price.</p>}
+        </div>
+        <PoolPicker address={address} chosen={pool?.lp_asset ?? null} mine={mine} onMine={setMine} onPick={pick} />
+      </div>
       <AssetSelect
         open={picking !== null}
         onOpenChange={(open) => !open && setPicking(null)}
         onSelect={(asset, longname) => picking && select(picking, asset, longname)}
       />
-      </div>
     </PageShell>
   )
 }

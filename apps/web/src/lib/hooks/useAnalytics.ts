@@ -140,11 +140,13 @@ function buildParams(timeframe: Timeframe, includeHidden: boolean, section: stri
 const ANALYTICS_SWR_OPTS = {
   dedupingInterval: 5 * 60 * 1000,
   revalidateOnFocus: false,
+  // The last answer stands in, dimmed, until the next is here, so nothing collapses in between.
+  keepPreviousData: true,
 }
 
 export function useAnalyticsSummary(timeframe: Timeframe, includeHidden: boolean, tag?: string | null, quoteAsset?: string | null) {
   const key = dexUrl(`/analytics?${buildParams(timeframe, includeHidden, 'summary', tag, quoteAsset)}`)
-  const { data, isLoading, error } = useSWR<SummaryResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
+  const { data, isValidating: isLoading, error } = useSWR<SummaryResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
   return {
     tradeSummary: data?.trade_summary ?? null,
     dispenseSummary: data?.dispense_summary ?? null,
@@ -160,7 +162,7 @@ export function useAnalyticsSummary(timeframe: Timeframe, includeHidden: boolean
 
 export function useAnalyticsCharts(timeframe: Timeframe, includeHidden: boolean, ready = true) {
   const key = ready ? dexUrl(`/analytics?${buildParams(timeframe, includeHidden, 'charts')}`) : null
-  const { data, isLoading, error } = useSWR<ChartsResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
+  const { data, isValidating: isLoading, error } = useSWR<ChartsResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
   return {
     dailyTradeVolume: data?.daily_trade_volume ?? [],
     dailyDispenseVolume: data?.daily_dispense_volume ?? [],
@@ -172,7 +174,7 @@ export function useAnalyticsCharts(timeframe: Timeframe, includeHidden: boolean,
 
 export function useAnalyticsTraders(timeframe: Timeframe, includeHidden: boolean, ready = true, quoteAsset?: string | null) {
   const key = ready ? dexUrl(`/analytics?${buildParams(timeframe, includeHidden, 'traders', null, quoteAsset)}`) : null
-  const { data, isLoading, error } = useSWR<TradersResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
+  const { data, isValidating: isLoading, error } = useSWR<TradersResponse>(key, fetcher, ANALYTICS_SWR_OPTS)
   return {
     topMakers: data?.top_makers ?? [],
     topTakers: data?.top_takers ?? [],

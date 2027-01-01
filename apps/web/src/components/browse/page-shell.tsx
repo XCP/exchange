@@ -28,7 +28,7 @@ export const QUIET_BUTTON = 'flex h-11 items-center justify-center rounded-full 
 /** A row of choices where exactly one is on. */
 export function Choices<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 rounded-full bg-zinc-950/60 p-1">
+    <div role="group" aria-label={label} data-choices className="flex shrink-0 rounded-full bg-zinc-950/60 p-1">
       {options.map(([id, name]) => (
         <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} className={`h-9 whitespace-nowrap rounded-full px-3.5 font-medium transition-colors ${value === id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-100'}`}>{name}</button>
       ))}

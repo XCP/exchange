@@ -1,5 +1,6 @@
 'use client'
 
+import { AddressLink } from '@/components/address-link'
 import { useState } from 'react'
 import { AssetSelect } from '@/components/asset-select'
 import { Panel, PanelSection, AmountField, AmountFoot, AssetChip, BalancePresets, FlipButton, MiniChip, PriceLine, DetailRow, PriceRow } from '@/components/ui/form-kit'
@@ -18,7 +19,6 @@ import { useDisplayPreferences } from '@/lib/display-preferences'
 import { formatBtcAmount } from '@/utils/format-price'
 import { lotsLeft, mostForSats } from '@/lib/dispenser-route'
 import { toBase, fromBase, sanitizeAmountInput, fieldError, big, num, fromSats, isPositive, ROUND_DOWN } from '@/utils/numeric'
-import { formatAddress } from '@/utils/format-address'
 import { validFeeRate } from '@/utils/form-settings'
 import { COMPOSE_STATUS_LABELS } from '@/utils/constants'
 import type { Dispenser } from '@/types/trading'
@@ -374,7 +374,7 @@ export function DispenseWidget({
                 <>
                   <DetailRow label="Dispenser">
                     <span className="text-zinc-400">{pinnedIndex >= 0 ? 'Your pick' : routedIndex === 0 ? 'Cheapest' : 'Best match'}</span>{' '}
-                    <a href={`https://www.xcp.io/address/${selected.source}`} target="_blank" rel="noopener noreferrer" title={selected.source} className="underline-offset-4 hover:underline">{formatAddress(selected.source)}</a>
+                    <AddressLink address={selected.source} />
                   </DetailRow>
                   {effectiveFeeRate != null && (
                     <DetailRow label="Network fee">

@@ -11,7 +11,7 @@ function listen(heard: () => void) {
 }
 
 /** What lists used to be called in links, from when they were part of the address. */
-const RENAMED: Record<string, string> = { filled: 'matches', trades: 'matches', closed: 'expired' }
+const RENAMED: Record<string, string> = { filled: 'matches', trades: 'matches', closed: 'expired', utxos: 'attached' }
 
 /** The tab a link asks for. */
 function asked(): string | null {
