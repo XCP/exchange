@@ -88,7 +88,7 @@ function Line({ message: m, mine, me, onName, onMute }: { message: ChatMessage; 
       </div>
       <p className="whitespace-pre-wrap text-[15px] leading-snug">
         {pieces(m.text).map((p, i) => p.asset
-          ? <Link key={i} href={p.asset === 'BTC' ? '/price/BTC' : `/${p.asset}`} className="font-medium text-zinc-50 underline decoration-zinc-600 underline-offset-2 hover:decoration-zinc-300">{p.text}</Link>
+          ? <Link key={i} prefetch={false} href={p.asset === 'BTC' ? '/price/BTC' : `/${p.asset}`} className="font-medium text-zinc-50 underline decoration-zinc-600 underline-offset-2 hover:decoration-zinc-300">{p.text}</Link>
           : p.text)}
       </p>
     </li>

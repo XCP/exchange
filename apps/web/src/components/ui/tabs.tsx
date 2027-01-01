@@ -14,7 +14,6 @@ import type { ReactNode } from 'react'
  * semantics, arrow-key navigation, and roving focus.
  */
 export const Tabs = T.Root
-export const TabsContent = T.Content
 
 export function SegmentedList({
   className = '',

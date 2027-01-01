@@ -23,7 +23,7 @@ export function NotFoundSearch() {
         <ul className="mt-2">
           {rows.map((row) => (
             <li key={row.asset}>
-              <Link href={to(row.name)} className="flex h-14 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800">
+              <Link href={to(row.name)} prefetch={false} className="flex h-14 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800">
                 <AssetArt asset={row.asset} className="size-9 rounded-lg" size={36} />
                 <span className="min-w-0 flex-1 truncate font-medium text-zinc-100">{row.name}</span>
                 <span className="text-sm text-zinc-500">{row.note}</span>

@@ -51,7 +51,7 @@ export function PortfolioBalances({ address, mine }: { address: string; mine: bo
           return (
             <li key={h.asset} className="relative flex h-15 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800/60 lg:gap-4">
               <AssetArt asset={h.asset} className="size-9 rounded-lg" size={36} />
-              <Link href={`/${encodeURIComponent(h.label)}`} className="min-w-0 flex-1">
+              <Link href={`/${encodeURIComponent(h.label)}`} prefetch={false} className="min-w-0 flex-1">
                 <span aria-hidden className="absolute inset-0" /><span className="block truncate font-medium text-zinc-100">{h.label}</span>
                 {(h.floor != null || h.last) && <span className="block truncate text-sm text-zinc-400 lg:hidden">{h.floor != null ? `Floor ${money(h.floor, true)}` : `Sold ${money(h.last!.usd, true)}, ${ago}`}</span>}
               </Link>
@@ -59,7 +59,7 @@ export function PortfolioBalances({ address, mine }: { address: string; mine: bo
               <span className="hidden w-40 text-right lg:block">{h.last ? <><span className="text-zinc-100">{money(h.last.usd, true)}</span><span className="ml-2 inline-block w-9 text-zinc-500">{ago}</span></> : none}</span>
               <span className="hidden w-32 text-right text-zinc-100 lg:block">{h.floor != null ? money(h.floor, true) : none}</span>
               <span className="text-right lg:w-32"><span className="block text-zinc-100">{fetches(h) ?? none}</span><span className="block text-sm text-zinc-500 lg:hidden">{quantity(h.held)}</span></span>
-              {mine && <Link href={h.best ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: 'XCP', price: String(h.best.price) }) : h.other ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: h.other.quote_asset, price: String(h.other.price) }) : tradeHref(h.asset, { side: 'sell' })} aria-label={`Sell ${h.asset}`} className="relative flex h-10 w-16 shrink-0 items-center justify-center rounded-full bg-zinc-800 font-medium text-zinc-100 transition-colors hover:bg-zinc-700 sm:w-20">Sell</Link>}
+              {mine && <Link prefetch={false} href={h.best ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: 'XCP', price: String(h.best.price) }) : h.other ? tradeHref(h.asset, { side: 'sell', way: 'limit', against: h.other.quote_asset, price: String(h.other.price) }) : tradeHref(h.asset, { side: 'sell' })} aria-label={`Sell ${h.asset}`} className="relative flex h-10 w-16 shrink-0 items-center justify-center rounded-full bg-zinc-800 font-medium text-zinc-100 transition-colors hover:bg-zinc-700 sm:w-20">Sell</Link>}
             </li>
           )
         })}

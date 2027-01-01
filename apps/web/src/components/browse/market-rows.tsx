@@ -54,7 +54,7 @@ export function MarketRows({ rows, heads, loading, empty, pools = false }: { /**
                 {r.art.map((a, i) => <AssetArt key={a} asset={a} className={`size-9 ${r.art.length > 1 ? 'rounded-full ring-2 ring-[#121215]' : 'rounded-lg'} ${i ? '-ml-2.5' : ''}`} size={36} />)}
               </span>
               <div className="min-w-0 flex-1">
-                <Link href={r.href} className="block truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{r.label}</Link>
+                <Link href={r.href} prefetch={false} className="block truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{r.label}</Link>
                 <span className="block truncate text-sm text-zinc-400 lg:hidden">{readable}</span>
               </div>
               <span className={`hidden shrink-0 justify-end gap-1.5 whitespace-nowrap text-zinc-100 lg:flex ${wide ? 'w-54' : 'w-40'}`}>

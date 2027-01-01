@@ -70,44 +70,6 @@ export interface Dispenser {
   satoshi_price_normalized: string
 }
 
-export interface Dispense {
-  tx_index: number
-  dispense_index: number
-  tx_hash: string
-  block_index: number
-  source: string
-  destination: string
-  asset: string
-  dispense_quantity: number
-  dispenser_tx_hash: string
-  btc_amount: number
-  block_time: number
-  asset_info: AssetInfo & { owner: string | null }
-  dispense_quantity_normalized: string
-  btc_amount_normalized: string
-}
-
-export interface GlobalOrderMatch {
-  id: string
-  tx0_index: number
-  tx0_hash: string
-  tx0_address: string
-  tx1_index: number
-  tx1_hash: string
-  tx1_address: string
-  forward_asset: string
-  forward_quantity: number
-  backward_asset: string
-  backward_quantity: number
-  block_index: number
-  block_time: number
-  status: string
-  forward_asset_info: AssetInfo & { owner: string | null }
-  backward_asset_info: AssetInfo & { owner: string | null }
-  forward_quantity_normalized: string
-  backward_quantity_normalized: string
-}
-
 /** One fill from /trades/latest. */
 export interface MarketTrade {
   id: number

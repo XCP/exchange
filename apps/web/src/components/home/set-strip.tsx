@@ -41,7 +41,7 @@ function Newest({ slug, name, except }: { slug: string; name: string; except: st
           const p = price(l.each, l.unit)
           return (
             <li key={l.asset}>
-              <Link href={`/${encodeURIComponent(l.label)}`} className="group block">
+              <Link href={`/${encodeURIComponent(l.label)}`} prefetch={false} className="group block">
                 <Card asset={l.asset} label={l.label} />
                 <span className="mt-3 block truncate font-medium text-zinc-100">{l.label}</span>
                 <span className="block truncate text-sm text-zinc-400"><span className="text-zinc-200"><Digits>{p.number}</Digits></span> {p.unit}</span>

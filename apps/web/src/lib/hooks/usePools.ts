@@ -1,5 +1,4 @@
 import { quoteQuantity } from '@/utils/quote-quantity'
-import { parseRawInteger } from '@xcp/wallet-sdk/amounts'
 import useSWR from 'swr'
 import { counterpartyUrl, dexUrl, fetcher } from '@/lib/api/client'
 import { useDexSWR } from '@/lib/api/use-dex-swr'
@@ -356,44 +355,6 @@ export function usePoolByPair(baseAsset: string | null, quoteAsset: string | nul
         (p.asset_a === quoteAsset && p.asset_b === baseAsset)
     ) ?? null
   return { pool, error, isLoading }
-}
-
-export interface PoolSwapQuote {
-  estimated_output: number
-  pool_output: number
-  book_output: number
-  book_orders_matched: number
-  give_remaining: number
-  effective_price: number
-  price_impact: number
-  pool_exists: boolean
-  fee_bps?: number
-  fee_amount?: number
-}
-
-/**
- * Best-execution quote for selling `sellQuantityRaw` of `sellAsset` to receive `receiveAsset`,
- * routed across the order book AND the pool (Counterparty's native /quote endpoint).
- */
-export function usePoolSwapQuote(
-  sellAsset: string | null,
-  receiveAsset: string | null,
-  sellQuantityRaw: number | string | null
-) {
-  const quantity = quoteQuantity(sellQuantityRaw)
-  const enabled = !!sellAsset && !!receiveAsset && quantity !== null
-  const { data, error, isLoading, isValidating, mutate } = useSWR<{ result: PoolSwapQuote }>(
-    enabled
-      ? counterpartyUrl(`/pools/${sellAsset}/${receiveAsset}/quote?quantity=${quantity}&verbose=true`)
-      : null,
-    async (url: string) => {
-      const data = await fetcher<{ result: PoolSwapQuote }>(url)
-      for (const value of [data.result.estimated_output, data.result.pool_output, data.result.book_output, data.result.give_remaining]) parseRawInteger(value)
-      return data
-    },
-    { keepPreviousData: false, dedupingInterval: 5000 }
-  )
-  return { quote: data?.result ?? null, isLoading, isValidating, error, refreshQuote: async () => (await mutate())?.result ?? null }
 }
 
 export interface PoolDisplayAmounts {

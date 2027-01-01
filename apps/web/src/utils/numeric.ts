@@ -84,10 +84,6 @@ export function fromSats(sats: string | number | null | undefined): number {
   return num(big(sats).shiftedBy(-DIVISIBLE_DECIMALS))
 }
 
-export function toSats(btc: string | number | null | undefined): number {
-  return num(big(btc).shiftedBy(DIVISIBLE_DECIMALS))
-}
-
 /**
  * Counterparty's largest quantity: 2^63 - 1, the signed 64-bit ceiling
  * (`config.MAX_INT` in counterparty-core). Anything above it is rejected by

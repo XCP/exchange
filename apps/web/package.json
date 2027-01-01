@@ -13,14 +13,13 @@
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run && npm run test:render-reads",
     "test:render-reads": "node --conditions=react-server scripts/test-render-reads.mjs",
-    "lint:amounts": "eslint src/utils/numeric.ts src/utils/quote-quantity.ts src/utils/form-settings.ts src/components/form-settings.tsx src/components/ui/form-kit.tsx src/components/limit-widget.tsx src/components/swap-widget.tsx src/components/trade-form.tsx src/components/dispense-widget.tsx src/components/pool/pool-manage-panel.tsx src/components/portfolio/portfolio-attached.tsx src/lib/hooks/useAssetInfo.ts src/lib/hooks/useFormSettings.ts src/lib/hooks/usePools.ts tests vitest.config.mts \"src/app/api/cp/[...path]/route.ts\" src/components/order-book-ladder.tsx src/utils/trading-pair.ts src/lib/hooks/useOrderBook.ts e2e playwright.config.ts \"src/app/atomic/[[...retired]]/page.tsx\"",
+    "lint:amounts": "eslint src/utils/numeric.ts src/utils/quote-quantity.ts src/utils/form-settings.ts src/components/form-settings.tsx src/components/ui/form-kit.tsx src/components/limit-widget.tsx src/components/swap-widget.tsx src/components/dispense-widget.tsx src/components/pool/pool-manage-panel.tsx src/components/portfolio/portfolio-attached.tsx src/lib/hooks/useAssetInfo.ts src/lib/hooks/useFormSettings.ts src/lib/hooks/usePools.ts tests vitest.config.mts \"src/app/api/cp/[...path]/route.ts\" src/utils/trading-pair.ts src/lib/hooks/useOrderBook.ts e2e playwright.config.ts \"src/app/atomic/[[...retired]]/page.tsx\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@xcp/wallet-sdk": "github:XCP/wallet-sdk#v0.8.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "bignumber.js": "^9.3.1",
-    "date-fns": "^4.1.0",
     "fathom-client": "^3.7.2",
     "lightweight-charts": "^5.1.0",
     "next": "16.5.1",

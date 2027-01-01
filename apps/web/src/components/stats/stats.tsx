@@ -117,7 +117,7 @@ function TopRows({ rows, unit, plain, many, over, loading, failed }: { rows: Row
             <li key={r.key} className="relative flex h-15 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800/60 lg:gap-4">
               <span className="w-5 shrink-0 text-zinc-500 lg:w-6">{i + 1}</span>
               <AssetArt asset={r.art} className="size-9 rounded-lg" size={36} />
-              <Link href={r.href} className="min-w-0 flex-1 truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{r.label}</Link>
+              <Link href={r.href} prefetch={false} className="min-w-0 flex-1 truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{r.label}</Link>
               {!plain && <><span className="hidden w-44 truncate text-right text-zinc-100 lg:block">{last ? <><Digits>{last.number}</Digits> <span className="text-zinc-500">{last.unit}</span></> : '–'}</span><span className="hidden w-20 justify-end lg:flex"><Change value={r.change} /></span></>}
               <span className="text-right text-zinc-100 lg:w-32">{quantity(r.volume)} <span className="text-zinc-500">{unit}</span></span>
               <span className="hidden w-16 text-right text-zinc-400 sm:block">{r.count.toLocaleString('en-US')}</span>

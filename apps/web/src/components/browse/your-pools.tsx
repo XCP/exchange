@@ -27,7 +27,7 @@ function Share({ pool: p, mine }: { pool: AddressPoolSummary; mine: boolean }) {
     <li className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl bg-zinc-800/50 px-4 py-4 tabular-nums">
       <span className="flex">{[p.asset_a, p.asset_b].map((a, i) => <AssetArt key={a} asset={a} size={40} className={`size-10 rounded-full ring-2 ring-zinc-900 ${i ? '-ml-3' : ''}`} />)}</span>
       <div className="min-w-0 flex-1">
-        <Link href={`/${p.lp_asset}`} className="font-semibold text-zinc-50 underline-offset-4 hover:underline">{p.display_pair ?? p.pair}</Link>
+        <Link href={`/${p.lp_asset}`} prefetch={false} className="font-semibold text-zinc-50 underline-offset-4 hover:underline">{p.display_pair ?? p.pair}</Link>
         <p className="text-zinc-400">{quantity(p.reserve_a * share)} {p.asset_a} and {quantity(p.reserve_b * share)} {p.asset_b}</p>
       </div>
       <div className="text-right">

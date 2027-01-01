@@ -250,7 +250,7 @@ function Bundle({ parts, total, usd }: { parts: Part[]; total: string | null; us
       <p className="mt-0.5 text-sm text-zinc-400">One payment for all of these, so none has a price of its own.</p>
       <ul className="mt-3 max-h-60 space-y-1 overflow-y-auto">
         {parts.map((p) => (
-          <li key={p.asset}><Link href={`/${encodeURIComponent(p.label)}`} className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-zinc-800">
+          <li key={p.asset}><Link href={`/${encodeURIComponent(p.label)}`} prefetch={false} className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-zinc-800">
             <AssetArt asset={p.asset} className="size-8 rounded-lg" size={32} />
             <span className="min-w-0 flex-1 truncate font-medium">{p.label}</span><span className="text-zinc-300">{quantity(p.amount)}</span>
           </Link></li>

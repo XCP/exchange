@@ -82,7 +82,7 @@ export function PortfolioActivity({ address }: { address: string }) {
             <span className={`w-16 shrink-0 sm:w-24 font-semibold ${TONE[r.kind] ?? 'text-zinc-300'}`}>{LABEL[r.kind]}</span>
             {r.asset ? <AssetArt asset={r.asset} className="hidden size-7 rounded-md sm:flex" size={28} /> : <span className="hidden w-7 shrink-0 sm:block" />}
             <span className="min-w-0 flex-1 text-pretty text-zinc-100">
-              {r.href ? <Link href={r.href}><span aria-hidden className="absolute inset-0" />{r.summary}</Link> : r.summary}
+              {r.href ? <Link href={r.href} prefetch={false}><span aria-hidden className="absolute inset-0" />{r.summary}</Link> : r.summary}
               {r.status && r.status !== 'open' && <span className="text-zinc-500">, {r.status}</span>}
             </span>
             <a href={`https://www.xcp.io/tx/${r.txHash}`} target="_blank" rel="noopener noreferrer" title="View on XCP.io" className="relative shrink-0 py-1 text-sm text-zinc-500 underline-offset-4 hover:text-zinc-100 hover:underline">{r.time && now > 0 ? age(r.time, now) : '–'}</a>

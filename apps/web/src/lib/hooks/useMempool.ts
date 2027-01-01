@@ -108,18 +108,3 @@ export function useDispensersInFlight(): { buying: Set<string>; closing: Set<str
     return { buying, closing }
   }, [entries])
 }
-
-/**
- * Your own transactions that are broadcast but not yet confirmed.
- *
- * The portfolio tables are built from our indexed database, which by
- * definition only knows about confirmed state — so an order you placed ten
- * seconds ago simply was not there, and the honest reading of an empty table
- * was "it did not work". These fill that gap without pretending the
- * transaction has settled.
- */
-export function useMyPending(address: string | null | undefined, kind?: string) {
-  const { entries } = useMempool(kind)
-  if (!address) return []
-  return entries.filter((e) => e.source === address)
-}

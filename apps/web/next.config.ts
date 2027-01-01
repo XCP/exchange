@@ -34,6 +34,12 @@ const nextConfig: NextConfig = {
       // — /pool/:lp_asset is a detail page and stays where it is.
       // A collection used to be a query on the list; it has a page of its own now.
       { source: '/explore/:list(orders|dispensers)', has: [{ type: 'query', key: 'v', value: '(?<collection>[\\w-]+)' }], destination: '/explore/:list/:collection', permanent: false },
+      // Addresses from earlier versions of the site, still followed from elsewhere.
+      { source: '/asset/:asset', destination: '/:asset', permanent: false },
+      { source: '/market/:base([^_/]+)_:quote', destination: '/:base', permanent: false },
+      { source: '/markets/:asset', destination: '/:asset', permanent: false },
+      // Bitcoin is not an asset of its own here, only what others are paid for with.
+      { source: '/BTC', destination: '/price/BTC', permanent: false },
       { source: '/address/:address', destination: '/portfolio/:address', permanent: false },
       { source: '/trade', destination: '/explore/orders', permanent: true },
       { source: '/dispensers', destination: '/explore/dispensers', permanent: true },

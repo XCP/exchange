@@ -36,8 +36,6 @@ export const EXCHANGE_ADDRESSES: Record<string, string> = {
   '1JqWD56A6uE6xawtKVqYNfm48YAu8VPxKx': 'Zaif.jp',
 }
 
-export const DEFAULT_MARKET = 'XCP'
-
 export const COMPOSE_STATUS_LABELS: Record<string, string> = {
   composing: 'Composing transaction...',
   signing: 'Waiting for signature...',

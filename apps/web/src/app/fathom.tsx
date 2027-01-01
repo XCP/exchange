@@ -17,7 +17,8 @@ export function FathomAnalytics() {
     if (!pathname) return
 
     trackPageview({
-      url: pathname,
+      // Whose portfolio it is stays out of the numbers.
+      url: pathname.replace(/^\/portfolio\/.+/, '/portfolio/address'),
       referrer: document.referrer,
     })
   }, [pathname])

@@ -569,22 +569,6 @@ export function TabRow({ label, tabs, value, onChange }: { label: string; tabs: 
   )
 }
 
-/** Pending transactions, running straight on into the trades that just settled. */
-export function MempoolStream({ limit }: { limit: number }) {
-  const { entries, isLoading, upstreamOk } = useTradingMempool()
-  const { rows: settled, loading } = useSettled()
-  const pending = useMemo(() => mempoolRows(entries), [entries])
-  // A trade can be in both feeds for a moment as its block lands.
-  const waiting = new Set(pending.map((r) => r.txHash))
-  const rows = [...pending, ...settled.filter((r) => !waiting.has(r.txHash))].slice(0, limit)
-  return (
-    <>
-      {!upstreamOk && <p className="px-2 py-3 text-amber-300">Could not reach the Counterparty node just now, so this list may be incomplete.</p>}
-      <Feed rows={rows} loading={isLoading || loading} empty="None" />
-    </>
-  )
-}
-
 /** The pulse that says a number is live. */
 export function LiveDot() {
   return (

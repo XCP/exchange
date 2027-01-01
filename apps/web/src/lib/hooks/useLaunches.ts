@@ -92,61 +92,10 @@ export function useLaunches() {
     isLoading,
   }
 }
-
-/* ------------------------------------------------------------------ *
- * The standard's fixed constants. Mirrored, not imported: xcp.fun is a
- * separate deployment, and these are frozen by consensus — a launch that
- * differs on any of them is not XCP-69 and never appears in this list.
- * ------------------------------------------------------------------ */
-
-/** 69,000,000 tokens — the public sale, and the whole of it. */
-export const XCP69_SOFT_CAP = 6_900_000_000_000_000
-/** 690 XCP raised on a sell-out. Exact: mints are whole 1,000-token lots. */
-export const XCP69_RAISE_XCP = 690
 /** 10 XCP max per address ⇒ at least 69 distinct addresses must take part. */
 export const XCP69_MIN_MINTERS = 69
-
-/** How much of the 69M public sale is spoken for, in [0, 1]. */
-export function launchProgress(l: Launch): number {
-  const earned = Number(l.earned_quantity ?? 0)
-  if (!Number.isFinite(earned) || earned <= 0) return 0
-  return Math.min(1, earned / XCP69_SOFT_CAP)
-}
 
 /** XCP raised so far. */
 export function launchRaised(l: Launch): number {
   return Number(l.paid_quantity ?? 0) / 1e8
-}
-
-/**
- * Site-wide launch activity, from xcp.fun's materialised totals.
- *
- * `minters` here is a DISTINCT address count — the `mint_totals` rollup, not
- * a sum of per-launch figures. That distinction is the whole reason this is a
- * second request: summing `minters` across the launch list double-counts
- * anyone who backed more than one, and the leaderboard at /v2/minters is
- * paginated so its length is a page size rather than a total.
- */
-export interface LaunchStats {
-  counts: Record<LaunchPhase, number>
-  total: number
-  activity: {
-    mints: number
-    /** Distinct addresses that have ever minted. */
-    minters: number
-    /** XCP satoshis committed, all launches, all time. */
-    paid_xcp: number
-    fee_sats: number
-  }
-}
-
-export function useLaunchStats() {
-  const { data, error, isLoading } = useSWR<{ result: LaunchStats }>(
-    `${XCP_FUN_API_BASE}/v2/stats`,
-    fetcher,
-    // Upstream caches this for 300s to match its own cron; polling faster
-    // cannot make it fresher, only re-serve the same answer.
-    { revalidateOnFocus: false, refreshInterval: 300_000, dedupingInterval: 300_000 },
-  )
-  return { stats: data?.result ?? null, error, isLoading }
 }

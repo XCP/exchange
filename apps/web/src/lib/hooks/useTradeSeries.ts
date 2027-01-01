@@ -35,27 +35,6 @@ export const CHART_TIMEFRAMES = ['1D', '1W', '1M', '1Y', 'All'] as const
 export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number]
 
 /**
- * Which window to open on, from a market's last trade.
- *
- * Measured against production: of the top 500 markets by all-time volume,
- * ONE had traded in the last 30 days, 22 within a year, and 477 — 95% — not
- * for over a year. A fixed 1M default therefore renders a flat carried-forward
- * line almost everywhere.
- *
- * Derived rather than detected: `last_trade_time` already rides along on the
- * market data these pages fetch to render anything at all, so this costs no
- * request. Probing the API for density would trade a round-trip for an answer
- * we are already holding.
- */
-export function defaultTimeframe(lastTradeTime: number | null | undefined): ChartTimeframe {
-  if (!lastTradeTime) return 'All'
-  const ageDays = (Date.now() / 1000 - lastTradeTime) / 86400
-  if (ageDays <= 30) return '1M'
-  if (ageDays <= 365) return '1Y'
-  return 'All'
-}
-
-/**
  * A timeframe is a WINDOW, and the bucket size follows from it — roughly
  * 24-52 points each, which is enough to read a shape without turning a
  * quiet market into a row of identical carried-forward candles.

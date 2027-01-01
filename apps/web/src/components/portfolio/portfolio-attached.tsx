@@ -34,7 +34,7 @@ export function PortfolioAttached({ address, mine }: { address: string; mine: bo
             {rows.map((b) => (
               <li key={b.utxo + b.asset} className="relative flex h-15 items-center gap-3 rounded-xl px-2 transition-colors hover:bg-zinc-800/60 lg:gap-4">
                 <AssetArt asset={b.asset} className="size-9 rounded-lg" size={36} />
-                <Link href={`/${encodeURIComponent(b.asset_longname ?? b.asset)}`} className="min-w-0 flex-1 truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{b.asset_longname ?? b.asset}</Link>
+                <Link href={`/${encodeURIComponent(b.asset_longname ?? b.asset)}`} prefetch={false} className="min-w-0 flex-1 truncate font-medium text-zinc-100"><span aria-hidden className="absolute inset-0" />{b.asset_longname ?? b.asset}</Link>
                 <a href={`https://www.xcp.io/tx/${b.utxo.split(':')[0]}`} target="_blank" rel="noopener noreferrer" title={b.utxo} className="relative hidden text-sm text-zinc-500 underline-offset-4 hover:text-zinc-100 hover:underline sm:block">{b.utxo.slice(0, 8)}…</a>
                 <span className="text-right text-zinc-100 lg:w-40">{quantity(Number(b.quantity_normalized))}</span>
                 {mine && <Detach utxo={b.utxo} onDone={() => void mutate()} />}

@@ -13,7 +13,7 @@ export function forwardTrade(form: 'swap' | 'limit' | 'buy' | 'sell', segments: 
   const one = (name: string) => { const v = search[name]; return Array.isArray(v) ? v[0] : v }
   if (form === 'buy') return tradeHref(a ?? 'XCP', { side: 'buy', way: 'btc', seller: one('address') })
   if (form === 'sell') return tradeHref(a ?? 'XCP', { side: 'sell', way: 'btc' })
-  if (!a) return '/'
+  if (!a || (a === 'BTC' && !b)) return '/'
   if (form === 'limit') {
     const side = one('side') === 'sell' ? 'sell' : 'buy'
     if (a === 'XCP') return b && b !== 'BTC' && b !== 'XCP' ? tradeHref(b, { side: side === 'buy' ? 'sell' : 'buy', way: 'limit' }) : tradeHref('XCP', { side, way: 'btc' })

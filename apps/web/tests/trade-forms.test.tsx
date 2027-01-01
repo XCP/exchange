@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { type ComponentProps, type ReactNode } from 'react'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
@@ -9,7 +9,6 @@ import SettingsPage from '@/app/settings/page'
 import { LimitWidget } from '@/components/limit-widget'
 import { SwapWidget } from '@/components/swap-widget'
 import { PoolManagePanel } from '@/components/pool/pool-manage-panel'
-import { TradeForm } from '@/components/trade-form'
 import { DispenseWidget } from '@/components/dispense-widget'
 import { PortfolioAttached } from '@/components/portfolio/portfolio-attached'
 import type { Dispenser } from '@/types/trading'
@@ -25,7 +24,6 @@ vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: () => ({ address: 'wa
 vi.mock('@/lib/wallet/useConnectFlow', () => ({ useConnectFlow: () => ({ start: vi.fn(), connecting: false }) }))
 vi.mock('@/components/connect-cta', () => ({ ConnectCTA: (props: ComponentProps<'button'>) => <button {...props} /> }))
 vi.mock('@/components/asset-select', () => ({ AssetSelect: ({ open, source, onSelect }: { open: boolean; source?: string; onSelect: (asset: string, longname: null) => void }) => open && source === 'holdings' ? <button onClick={() => onSelect('ASSET', null)}>Pick ASSET</button> : null }))
-vi.mock('@/components/order-book-ladder', () => ({ OrderBookLadder: () => null }))
 vi.mock('@/lib/hooks/useAssetInfo', () => ({ useAssetInfo: (asset: string) => ({ info: asset ? { divisible: asset === 'XCP' ? true : mocks.divisible } : null }) }))
 vi.mock('@/lib/hooks/useBalance', () => ({ useBalance: () => ({ balance: Number(mocks.balance), balanceNormalized: mocks.balance }) }))
 vi.mock('@/lib/hooks/usePairStats', () => ({ usePairStats: () => ({}) }))
@@ -333,17 +331,6 @@ describe('production trading forms', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Use the most' }))
     expect(xcp.value).toBe('50')
     expect(token.value).toBe('16')
-  })
-  it('the legacy TradeForm submit path no longer round-trips through Number', async () => {
-    function Legacy() {
-      const [amount, setAmount] = useState('100000000.00000001')
-      const [price, setPrice] = useState('1')
-      return <TradeForm baseSymbol="ASSET" quoteSymbol="XCP" baseDivisible quoteDivisible tradeTab="sell" setTradeTab={vi.fn()} amountInput={amount} setAmountInput={setAmount} priceInput={price} setPriceInput={setPrice} />
-    }
-    mount(<Legacy />)
-    const submit = screen.getAllByRole('button', { name: /sell/i }).at(-1)!
-    await userEvent.click(submit)
-    expect(mocks.compose).toHaveBeenCalledWith(expect.objectContaining({ give_quantity: '10000000000000001', get_quantity: '10000000000000001' }))
   })
   it('withdraws exact LP raw units and maps each mixed-divisibility minimum by asset name', async () => {
     mocks.divisible = false
