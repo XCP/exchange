@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // Metadata must not become the slowest thing on the page, and each of these gives null rather than throwing.
   const info = await fetchAssetInfo(asset)
   const state = await fetchAssetState(info?.asset ?? asset)
-  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { ...state, supply: info?.supply_normalized, issued: info?.first_issuance_block_time })
+  return buildAssetMetadata(info?.asset_longname ?? info?.asset ?? decodeURIComponent(asset), { ...state, supply: state.supply ?? info?.supply_normalized, issued: info?.first_issuance_block_time })
 }
 
 export default async function Page({ params, searchParams }: Props) {

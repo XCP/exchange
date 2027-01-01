@@ -5,7 +5,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { PairStats } from '@/lib/hooks/usePairStats'
 import type { DispenserStats } from '@/lib/hooks/useDispenserStats'
 import { assetInfoUrl, holdersUrl } from '@/lib/api/counterparty'
-import { floorOf, latestSale, type Floor, type LastSale, type OpenMint } from '@/lib/metadata'
+import { floorOf, latestSale, type AssetState, type Traded } from '@/lib/metadata'
 import { discard } from '@/lib/net'
 import { poolOffers } from '@/lib/pool-offers'
 
@@ -209,7 +209,7 @@ async function fetchXcpPool(asset: string): Promise<{ asset_reserve: number; cou
   }
 }
 
-async function fetchOpenMint(asset: string): Promise<OpenMint | null> {
+async function fetchOpenMint(asset: string): Promise<AssetState['mint']> {
   try {
     const res = await fetch(`${COUNTERPARTY_API_BASE}/assets/${encodeURIComponent(asset)}/fairminters?status=open&limit=1&verbose=true`, { signal: AbortSignal.timeout(SSR_FETCH_TIMEOUT_MS), next: { revalidate: 3600 } })
     if (!res.ok) return discard(res).then(() => null)
@@ -222,8 +222,8 @@ async function fetchOpenMint(asset: string): Promise<OpenMint | null> {
   }
 }
 
-/** What one costs now, whether it can be minted, and what it last went for, for a title or a share. */
-export async function fetchAssetState(asset: string): Promise<{ floor: Floor | null; mint: OpenMint | null; last: LastSale | null }> {
+/** What the market has to say about an asset, for a title or a share. */
+export async function fetchAssetState(asset: string): Promise<AssetState> {
   // XCP in XCP is always one, so there only dispensers have anything to say.
   const market = asset !== 'XCP'
   const [pair, dispensers, prices, pool] = await Promise.all([market ? fetchPairStats(`${asset}_XCP`) : null, fetchDispenserStats(asset), fetchCoinPrices(), market ? fetchXcpPool(asset) : null])
@@ -232,8 +232,20 @@ export async function fetchAssetState(asset: string): Promise<{ floor: Floor | n
   const pooled = sells?.paid && sells.amount ? sells.paid.amount / sells.amount : null
   const ask = pooled && pair?.best_ask ? Math.min(pooled, pair.best_ask) : pooled ?? pair?.best_ask
   const floor = floorOf(ask, dispensers?.active_dispensers ? dispensers.cheapest_price : null, prices)
+  // Something traded mostly with itself has no volume or worth to speak of.
+  const honest = !pair?.hidden && !dispensers?.hidden
+  const volume: Traded[] = [
+    { amount: pair?.total_volume ?? 0, unit: 'XCP' as const, usd: (pair?.total_volume ?? 0) * (prices?.xcp ?? 0), sales: pair?.total_trade_count ?? 0 },
+    { amount: dispensers?.total_btc_spent ?? 0, unit: 'BTC' as const, usd: (dispensers?.total_btc_spent ?? 0) * (prices?.btc ?? 0), sales: dispensers?.total_dispense_count ?? 0 },
+  ].filter((t) => t.usd > 0).sort((a, b) => b.usd - a.usd)
+  // A pool deep enough to mean it, or a price several people have paid this month.
+  const going = pool && pool.counter_reserve >= 100 ? pool.counter_reserve / pool.asset_reserve : (pair?.trade_count_30d ?? 0) >= 3 ? pair?.last_price : null
   return {
     floor,
+    traded: honest ? volume[0] ?? null : null,
+    // The price page's own count, so that both come to the same.
+    supply: market || !prices?.supply ? undefined : String(prices.supply),
+    rate: !market ? floor?.usd : honest && going && prices?.xcp ? going * prices.xcp : null,
     mint: floor || !market ? null : await fetchOpenMint(asset),
     last: latestSale(
       pair?.last_price ? { amount: pair.last_price, unit: 'XCP', time: pair.last_trade_time } : null,

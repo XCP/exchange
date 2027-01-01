@@ -78,18 +78,59 @@ export function latestSale(...sales: (LastSale | null)[]): LastSale | null {
 /** A fairminter anyone can mint from now: XCP for one, and how far along it is. */
 export interface OpenMint { price: number; minted: number | null; cap: number | null }
 
-export interface AssetState { floor?: Floor | null; mint?: OpenMint | null; last?: LastSale | null; supply?: string | null; /** Seconds. */ issued?: number | null }
+/** Everything ever traded, on whichever side saw more of it. */
+export interface Traded { amount: number; unit: 'XCP' | 'BTC'; usd: number; sales: number }
+
+export interface AssetState {
+  floor?: Floor | null
+  mint?: OpenMint | null
+  last?: LastSale | null
+  traded?: Traded | null
+  /** Dollars for one, where enough of it trades for that to hold for all of it. */
+  rate?: number | null
+  supply?: string | null
+  /** Seconds. */
+  issued?: number | null
+}
 
 const count = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 })
 const month = (time: number) => new Date(time * 1000).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+/** A size as a message has room for it: 10.2M, not 10,239,070.0045. */
+const compact = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : formatPrice(n))
+const dollars = (usd: number) => `$${usd.toLocaleString('en-US', usd >= 1000 ? { maximumFractionDigits: 0 } : usd >= 0.01 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 2 })}`
+const tradedText = (t: Traded) => `${compact(Number(t.amount.toPrecision(3)))} ${t.unit}`
 
-/** The one fact a shared card leads with: what it costs, else what it went for, else how many there are. */
-export function headline({ floor, mint, last, supply, issued }: AssetState): { label: string; figure: string; note: string | null } | null {
-  if (floor) return { label: 'Floor price', figure: floorText(floor), note: floorUsd(floor) }
-  if (mint) return { label: 'Minting now', figure: mint.price > 0 ? `${formatPrice(mint.price)} XCP` : 'Free', note: mint.cap ? `${count(mint.minted ?? 0)} of ${count(mint.cap)} minted` : null }
-  if (last) return { label: 'Last sale', figure: `${formatPrice(last.amount)} ${last.unit}`, note: last.time ? month(last.time) : null }
-  if (supply && Number(supply) > 0) return { label: 'Supply', figure: count(Number(supply)), note: issued ? `Issued ${month(issued)}` : null }
-  return null
+/** What a market cap is for: many alike, not a few cards whose floor says nothing of the rest. */
+const COIN_SUPPLY = 100_000
+/** Smaller than these, in dollars, is nothing to lead with. */
+const WORTH_SAYING = { cap: 10_000, floor: 5, traded: 1_000 }
+
+interface Headline {
+  kind: 'price' | 'cap' | 'floor' | 'mint' | 'traded' | 'last' | 'supply'
+  label: string
+  figure: string
+  note: string | null
+  /** What goes after the name in a title. */
+  title: string | null
+}
+
+/** The one fact a shared card leads with: the strongest there is, and otherwise the plainest that is true. */
+export function headline(asset: string, { floor, mint, last, traded, rate, supply, issued }: AssetState): Headline | null {
+  const many = Number(supply) || 0
+  const cap = rate ? rate * many : 0
+  const capText = `$${compact(cap)} market cap`
+  // XCP is money: people know it by its price in dollars.
+  if (asset === 'XCP' && floor?.usd) return { kind: 'price', label: 'Price', figure: dollars(floor.usd), note: cap ? capText : floorText(floor), title: dollars(floor.usd) }
+  if (rate && many >= COIN_SUPPLY && cap >= WORTH_SAYING.cap) return { kind: 'cap', label: 'Market cap', figure: `$${compact(cap)}`, note: `${dollars(rate)} each`, title: capText }
+  const asked: Headline | null = floor ? { kind: 'floor', label: 'Floor price', figure: floorText(floor), note: floorUsd(floor), title: floorText(floor) } : null
+  if (asked && (floor?.usd == null || floor.usd >= WORTH_SAYING.floor)) return asked
+  if (mint && !floor) return { kind: 'mint', label: 'Minting now', figure: mint.price > 0 ? `${formatPrice(mint.price)} XCP` : 'Free', note: mint.cap ? `${count(mint.minted ?? 0)} of ${count(mint.cap)} minted` : null, title: 'Minting now' }
+  const sold: Headline | null = last ? { kind: 'last', label: 'Last sale', figure: `${formatPrice(last.amount)} ${last.unit}`, note: last.time ? month(last.time) : null, title: null } : null
+  // One sale can be most of what was ever traded, and then it says more.
+  if (traded && traded.usd >= WORTH_SAYING.traded && !(sold && !floor && last?.unit === traded.unit && last.amount * 3 >= traded.amount)) {
+    return { kind: 'traded', label: 'Traded', figure: tradedText(traded), note: `${count(traded.sales)} sale${traded.sales === 1 ? '' : 's'}`, title: `${tradedText(traded)} traded` }
+  }
+  return asked ?? sold ?? (many > 0 ? { kind: 'supply', label: 'Supply', figure: count(many), note: issued ? `Issued ${month(issued)}` : null, title: null } : null)
 }
 
 /** An amount of money as a card has room for it. */
@@ -98,7 +139,7 @@ export function floorText({ amount, unit }: Floor): string {
 }
 
 export function floorUsd({ usd }: Floor): string | null {
-  return usd == null ? null : `$${usd.toLocaleString('en-US', usd >= 1000 ? { maximumFractionDigits: 0 } : usd >= 0.01 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 2 })}`
+  return usd == null ? null : dollars(usd)
 }
 
 /**
@@ -118,24 +159,24 @@ export function buildAssetMetadata(
 ): Metadata {
   // The number belongs in the title: it is what a tab, a search result and a share all show first.
   const name = shortName(asset)
-  const { floor, supply } = state
-  const first = headline(state)
-  // XCP is money: people know it by its price in dollars. And a mint is news.
-  const coin = asset === 'XCP' && floor ? floorUsd(floor) : null
-  const minting = first?.label === 'Minting now'
-  const title = coin ? `${name} · ${coin}` : floor ? `${name} · ${floorText(floor)}` : minting ? `${name} · Minting now` : name
-  const said = first && [`${first.label} ${first.figure}`, first.note].filter(Boolean).join(first.label === 'Supply' ? ' · ' : ', ')
-  const facts = [
-    // What the title has said already is not said again.
-    coin && floor ? floorText(floor) : floor ? first?.note && `Floor price ${first.note}` : minting ? [first.figure, first.note].filter(Boolean).join(' · ') : said,
-    first?.label !== 'Supply' && !minting && supply && Number(supply) > 0 ? `Supply ${Number(supply).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : null,
-  ].filter(Boolean)
+  const { floor, traded, supply } = state
+  const first = headline(asset, state)
+  const title = first?.title ? `${name} · ${first.title}` : name
+  const many = Number(supply) > 0 && first?.kind !== 'supply' && first?.kind !== 'cap' ? `Supply ${count(Number(supply))}` : null
+  const volume = traded && traded.usd >= WORTH_SAYING.traded && first?.kind !== 'traded' ? `${tradedText(traded)} traded` : null
+  // What the title has said already is not said again.
+  const facts = (!first ? [] : {
+    price: [floor && floorText(floor), first.note !== (floor && floorText(floor)) ? first.note : null],
+    cap: [first.note, volume],
+    floor: [first.note && `Floor price ${first.note}`, volume, many],
+    mint: [first.figure, first.note],
+    traded: [first.note, floor && `Floor price ${floorText(floor)}`, many],
+    last: [[`${first.label} ${first.figure}`, first.note].filter(Boolean).join(', '), volume, many],
+    supply: [`Supply ${first.figure}`, first.note],
+  }[first.kind]).filter(Boolean)
   const desc = facts.length ? facts.join(' · ') : `Buy and sell ${name} on Bitcoin.`
   return { title, description: desc, ...ogFields(title, desc, `/${encodeURIComponent(asset)}`, true) }
 }
-
-/** A pool's size as a message has room for it: 10.2M, not 10,239,070.0045. */
-const compact = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : formatPrice(n))
 
 /**
  * A liquidity pool.

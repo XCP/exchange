@@ -1,5 +1,5 @@
 import { fetchAssetState, fetchAssetInfo, fetchCoinPrices, fetchPool } from '@/lib/api/server'
-import { floorText, floorUsd, headline } from '@/lib/metadata'
+import { headline } from '@/lib/metadata'
 import { shareImage } from '@/lib/share-image'
 
 export const revalidate = 3600
@@ -20,12 +20,12 @@ export default async function Image({ params }: { params: Promise<{ asset: strin
   }
   const info = await fetchAssetInfo(name)
   const state = await fetchAssetState(info?.asset ?? name)
+  const first = headline(info?.asset ?? name, { ...state, supply: state.supply ?? info?.supply_normalized, issued: info?.first_issuance_block_time })
   return shareImage({
     name: info?.asset_longname ?? name,
     assets: [info?.asset ?? name],
-    // XCP is money: its price in dollars, and then in bitcoin.
-    ...(name.toUpperCase() === 'XCP' && state.floor?.usd
-      ? { label: 'Price', figure: floorUsd(state.floor) ?? '', note: floorText(state.floor) }
-      : headline({ ...state, supply: info?.supply_normalized, issued: info?.first_issuance_block_time })),
+    label: first?.label,
+    figure: first?.figure,
+    note: first?.note,
   })
 }

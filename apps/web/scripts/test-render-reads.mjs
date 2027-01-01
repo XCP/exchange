@@ -38,6 +38,8 @@ await build({
       }))
       builder.onResolve({ filter: /^(server-only|@opennextjs\/cloudflare|next\/navigation)$/ }, ({ path: name }) => ({ path: name, namespace: 'fixture' }))
       builder.onResolve({ filter: /^(@\/components\/home\/asset-home|@\/components\/asset-facts|@\/components\/pool\/pool-detail)$/ }, ({ path: name }) => ({ path: name, namespace: 'fixture' }))
+      // Published as ES modules only, so it is bundled rather than required.
+      builder.onResolve({ filter: /^@xcp\/wallet-sdk/ }, ({ path: name }) => ({ path: fileURLToPath(import.meta.resolve(name)) }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: name }) => {
         if (name === 'server-only') return { contents: '', loader: 'js' }
         if (name === '@opennextjs/cloudflare') return { contents: 'export const getCloudflareContext = async () => globalThis.__renderReadFixture.context;', loader: 'js' }

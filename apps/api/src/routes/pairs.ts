@@ -17,7 +17,7 @@ export async function handlePair(
   const row = await db
     .prepare(
       `SELECT pair, base_asset, quote_asset, base_asset_longname, last_price, last_trade_time,
-              last_side, price_change_24h, price_change_30d, price_change_1y,
+              hidden, last_side, price_change_24h, price_change_30d, price_change_1y,
               volume_24h, volume_30d, volume_1y,
               high_24h, low_24h, high_30d, low_30d, high_1y, low_1y,
               trade_count_24h, trade_count_30d, trade_count_1y,
