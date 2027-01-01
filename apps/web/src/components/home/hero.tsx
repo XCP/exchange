@@ -27,13 +27,16 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
   const version = trade?.version ?? 0
   const acting = trade?.acting ?? false
   const pick = trade?.pick
+  // On a phone the form would push everything else a screen down, so beside an asset it waits for Buy or Sell.
+  const waiting = own ? version === 0 : trade?.viewed != null && !acting
   useViewerAddress(!own)
 
   useEffect(() => {
     if (!version) return
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     // To act on something, or where the picture has been seen, bring the form up, and only if it is out of sight.
-    const [target, block] = own || acting ? [form.current, 'nearest' as const] : [box.current, 'start' as const]
+    // On a phone it has only just appeared and is still growing, so it is placed by its top.
+    const [target, block] = own || acting ? [form.current, window.matchMedia('(min-width: 64rem)').matches ? 'nearest' as const : 'start' as const] : [box.current, 'start' as const]
     target?.scrollIntoView({ block, behavior: calm ? 'auto' : 'smooth' })
     // Stepping along the list keeps its place on the button.
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
@@ -47,7 +50,7 @@ export function Hero({ asset }: { asset?: { name: string; label: string } }) {
       className={`mb-4 mt-2 grid scroll-mt-28 grid-cols-1 overflow-hidden rounded-3xl bg-zinc-900/60 outline-none sm:scroll-mt-24 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem] ${own ? 'lg:min-h-[35rem]' : 'lg:min-h-[37.75rem]'}`}
     >
       {asset ? <Viewer page asset={asset.name} label={asset.label} pick={pick ?? null} /> : trade?.viewed ? <Viewer {...trade.viewed} pick={pick ?? null} /> : <Welcome />}
-      <div ref={form} className="scroll-mb-10 scroll-mt-28 self-start px-5 pb-5 sm:scroll-mt-24 sm:pt-5 lg:pl-0">
+      <div ref={form} className={`scroll-mb-10 scroll-mt-28 self-start px-5 pb-5 sm:scroll-mt-24 sm:pt-5 lg:pl-0 ${waiting ? 'max-lg:hidden' : ''}`}>
         <HomeTrade asset={asset} />
       </div>
     </section>
