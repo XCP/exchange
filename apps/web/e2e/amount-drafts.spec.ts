@@ -12,6 +12,9 @@ test('display settings persist independently while actual amount drafts stay can
   await page.getByLabel('Number format', { exact: true }).selectOption('fr-FR')
   await page.goto('/limit/ASSET?price=1&side=sell')
   const amount = page.getByRole('textbox', { name: 'You sell', exact: true })
+  // The link's own price arriving means the form is ready to be typed in.
+  await expect(page.getByRole('textbox', { name: 'Price each' })).toHaveValue('1')
+  await amount.fill('')
   await amount.pressSequentially('0,5')
   await expect(amount).toHaveValue('0,5')
   await expect(amount).toHaveAttribute('aria-invalid', 'true')
