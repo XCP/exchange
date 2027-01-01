@@ -64,7 +64,7 @@ import { syncPools } from "./indexer/pool-snapshot";
 import { withLease, WRITER_LOCK_KEY } from "./indexer/lock";
 import { clearUndoState, resetUndoBaselineFromCheckpoint } from "./indexer/reorg-undo";
 import { runCatchupAggregation, runCatchupStats, runCatchupDispenserStats, aggregateCandlesForPair } from "./indexer/aggregate";
-import { backfillTrades, backfillDispenses, backfillDispensers, backfillPoolTradesFromIndexedMatches, repairOrderTrades } from "./indexer/backfill";
+import { backfillTrades, backfillDispenses, backfillDispensers, backfillPoolTradesFromIndexedMatches, continueTradeRepair, repairOrderTrades } from "./indexer/backfill";
 import { ensureStartCheckpoint, syncOrders, syncDispensers, runSnapshotStep, reindexOrders } from "./indexer/snapshot";
 import { getMode, setMode, deleteState } from "./indexer/state";
 import { updatePairStats, refreshStalePairStats, refreshLongWindowPairStats, backfillMissingLongnames } from "./indexer/stats";
@@ -699,6 +699,10 @@ async function scheduled(env: Env): Promise<void> {
 
           await sweepGate("analytics_cache_pruned_at", 3600, () => pruneExpiredD1Cache(env.DB))
             .catch((error) => logError("ANALYTICS_CACHE_PRUNE_FAILED", { error }));
+
+          await continueTradeRepair(env.DB, env.CP_API_BASE)
+            .then((r) => { if (r) logInfo("CRON_TRADE_REPAIR", r); })
+            .catch((error) => logError("TRADE_REPAIR_FAILED", { error }));
 
           await syncNewAssets(env.DB, 2, env.CP_API_BASE)
             .catch((error) => logError("SYNC_NEW_ASSETS_FAILED", { error }));

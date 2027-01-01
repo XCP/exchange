@@ -13,6 +13,7 @@ import { deleteState, getState, setState } from "./state";
 const BATCH_SIZE = 200;
 const DEFAULT_MAX_PAGES = 20;
 const REPAIR_PAIRS_KEY = "trade_repair_pairs";
+const REPAIR_CURSOR_KEY = "trade_repair_cursor";
 
 interface BackfillResult {
   type: "trades" | "dispenses" | "dispensers" | "pool_trades";
@@ -107,6 +108,25 @@ export async function repairOrderTrades(
     inserted, corrected, pages, pairs: changedPairs.size,
     from_block: fromBlock, next_cursor: cursor, done: cursor === null,
   };
+}
+
+/**
+ * Advance the history repair somebody asked for, if there is one: its progress is
+ * the `trade_repair_cursor` state row, which begins as `start` (the newest match),
+ * ends as `pools` (fills from our own pool_matches), and goes when those are done.
+ */
+export async function continueTradeRepair(db: D1Database, apiBase: string, maxPages: number = DEFAULT_MAX_PAGES) {
+  const cursor = await getState(db, REPAIR_CURSOR_KEY);
+  if (cursor === null) return null;
+  if (cursor === "pools") {
+    const pools = await backfillPoolTradesFromIndexedMatches(db);
+    if (pools.affected_pairs.length > 0) await rebuildPairs(db, pools.affected_pairs);
+    if (pools.done) await deleteState(db, REPAIR_CURSOR_KEY);
+    return { pool_trades: pools.inserted, pairs: pools.affected_pairs.length, done: pools.done };
+  }
+  const result = await repairOrderTrades(db, apiBase, maxPages, cursor === "start" ? null : cursor);
+  await setState(db, REPAIR_CURSOR_KEY, result.next_cursor ?? "pools");
+  return result;
 }
 
 /** Rebuild the candles and stats of pairs whose trades changed out of order. */

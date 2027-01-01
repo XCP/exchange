@@ -313,6 +313,13 @@ curl -s -X POST "https://xcpdex-api.me-bbe.workers.dev/indexer/repair-trades?pag
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
+Without the token, leave it to the two-minute cron, which reads 20 pages a tick until the history is done:
+
+```bash
+npx wrangler d1 execute xcpdex --remote --command \
+  "INSERT OR REPLACE INTO indexer_state (key, value) VALUES ('trade_repair_cursor', 'start')"
+```
+
 Rows keep their id, and candles and stats of the pairs it changed are rebuilt in the same call. An
 interrupted call is finished by the next one. Runs in `FOLLOWING`; block sync waits for the lock.
 

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { aggregateCandlesForPair } from "../src/indexer/aggregate";
-import { backfillPoolTradesFromIndexedMatches, repairOrderTrades } from "../src/indexer/backfill";
+import { backfillPoolTradesFromIndexedMatches, continueTradeRepair, repairOrderTrades } from "../src/indexer/backfill";
 import { checkpointStatements } from "../src/indexer/block-checkpoint";
 import { normalizeOrderMatch, normalizePoolMatch } from "../src/indexer/normalize";
 import { resetUndoBaseline } from "../src/indexer/reorg-undo";
@@ -265,6 +265,22 @@ test("repairing trades adds missing ones, corrects rounded ones, keeps their ids
   assert.deepEqual(h.rows("SELECT close FROM candles WHERE pair = 'CHEAPCOIN_BTC' AND interval = '1d'"), [{ close: 0.000000004 }]);
   assert.equal(h.state("trade_repair_pairs"), undefined);
   assert.equal((await withNode(node, () => repairOrderTrades(h.db, API))).pairs, 0);
+  h.sqlite.close();
+});
+
+test("a repair runs only when asked for, and finishes on its own", async () => {
+  const h = fixture(); await following(h, 11);
+  const node = { tip: 11, matches: [paidMatch] };
+  const tick = () => withNode(node, () => continueTradeRepair(h.db, API));
+  assert.equal(await tick(), null);
+  assert.deepEqual(h.rows("SELECT id FROM trades"), []);
+  h.sqlite.exec("INSERT INTO indexer_state VALUES ('trade_repair_cursor', 'start')");
+  await tick();
+  assert.deepEqual(h.rows("SELECT match_id FROM trades"), [{ match_id: paidMatch.id }]);
+  assert.equal(h.state("trade_repair_cursor"), "pools");
+  assert.deepEqual(await tick(), { pool_trades: 0, pairs: 0, done: true });
+  assert.equal(h.state("trade_repair_cursor"), undefined);
+  assert.equal(await tick(), null);
   h.sqlite.close();
 });
 
