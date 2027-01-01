@@ -6,13 +6,6 @@ import { trackOnce, trackTx } from '@/lib/analytics'
 import type { Trade } from '@/lib/receipt'
 import { ShowReceipt } from '@/lib/wallet/show-receipt'
 
-const heard = new Set<(txid: string, type: string) => void>()
-/** Tells whoever asks of every transaction sent from here. Returns the way to stop. */
-export function onBroadcast(hear: (txid: string, type: string) => void) {
-  heard.add(hear)
-  return () => { heard.delete(hear) }
-}
-
 /** Saying no in the wallet: a choice, not a fault. */
 const DECLINED = 4001
 
@@ -25,7 +18,6 @@ export function useCompose() {
     // Every broadcast funnels through here, so no widget has to remember to report its conversion.
     onBroadcast: (txid, type) => {
       trackTx(txid, type)
-      heard.forEach((hear) => hear(txid, type))
       if (trade) show?.({ txid, trade, at: Math.floor(Date.now() / 1000) })
     },
   })

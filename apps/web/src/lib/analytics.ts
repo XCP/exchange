@@ -101,10 +101,9 @@ export function trackTx(
  *   trade declined   said no in the wallet
  *   trade failed     could not be made, signed or sent
  *   wallet install   followed a link to get a wallet
- *   pass offered     reached the end of the free history
  *   chat opened      opened the Trollbox
  */
-export function trackOnce(name: 'trade started' | 'trade declined' | 'trade failed' | 'wallet install' | 'pass offered' | 'chat opened'): void {
+export function trackOnce(name: 'trade started' | 'trade declined' | 'trade failed' | 'wallet install' | 'chat opened'): void {
   if (typeof window === 'undefined' || !remember(name)) return
   trackEvent(name)
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CardArt } from '@/components/home/card-art'
 import { Digits, LiveDot } from '@/components/home/live-table'
 import { age } from '@/lib/age'
@@ -9,9 +9,6 @@ import { useNow } from '@/lib/hooks/useNow'
 import { useReceipt } from '@/lib/hooks/useReceipt'
 import type { Outcome, Trade } from '@/lib/receipt'
 import { ShowReceipt, type Sent } from '@/lib/wallet/show-receipt'
-
-/** Where a sent trade leads, when it was made for something other than the next trade. */
-export const AfterTrade = createContext<{ label: string; onClick: () => void } | null>(null)
 
 /**
  * Puts the receipt over the form once a trade is sent. It is kept out here
@@ -52,7 +49,6 @@ function ending({ state, resting }: Outcome, trade: Trade): string {
 
 function Receipt({ sent: { txid, trade, at }, onDone }: { sent: Sent; onDone: () => void }) {
   const { quantity, price: readPrice } = useDisplayPreferences()
-  const next = useContext(AfterTrade)
   const now = useNow()
   const outcome = useReceipt(txid, trade)
   const { state, block } = outcome
@@ -82,7 +78,7 @@ function Receipt({ sent: { txid, trade, at }, onDone }: { sent: Sent; onDone: ()
       {/* Where the form's own button was. */}
       <div className="mt-3 flex gap-2">
         <a href={`https://www.xcp.io/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="flex h-14 flex-1 items-center justify-center rounded-2xl font-medium text-zinc-300 ring-1 ring-inset ring-zinc-700 transition-colors hover:bg-zinc-800 hover:text-zinc-50">View</a>
-        <button type="button" onClick={next ? next.onClick : onDone} className="h-14 flex-[2] rounded-2xl bg-zinc-100 text-[17px] font-semibold text-zinc-950 transition-colors hover:bg-white">{next ? next.label : pool ? 'Done' : 'New trade'}</button>
+        <button type="button" onClick={onDone} className="h-14 flex-[2] rounded-2xl bg-zinc-100 text-[17px] font-semibold text-zinc-950 transition-colors hover:bg-white">{pool ? 'Done' : 'New trade'}</button>
       </div>
     </section>
   )

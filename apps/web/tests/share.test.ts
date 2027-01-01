@@ -1,28 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { accessOf } from '@/lib/hooks/useFullHistory'
+import { describe, expect, it } from 'vitest'
 import { buildAssetMetadata, floorOf, headline, latestSale } from '@/lib/metadata'
-
-vi.mock('@/lib/wallet/wallet-context', () => ({ useWallet: vi.fn() }))
-
-const known = { supply: '1000', failed: false, address: 'bc1qme', holding: 0, holdingFailed: false, bought: null }
-
-describe('who gets the whole history', () => {
-  it('everyone, until there is a pass to have', () => {
-    expect(accessOf({ ...known, supply: '0' })).toBe('free')
-    expect(accessOf({ ...known, supply: null, failed: true })).toBe('free')
-  })
-  it('holders, and nobody by mistake', () => {
-    expect(accessOf({ ...known, holding: 1 })).toBe('holder')
-    expect(accessOf(known)).toBe('none')
-    expect(accessOf({ ...known, address: null, holding: null })).toBe('guest')
-    expect(accessOf({ ...known, holding: null })).toBe('checking')
-    expect(accessOf({ ...known, holding: null, holdingFailed: true })).toBe('unknown')
-  })
-  it('whoever just paid for one, with that wallet only', () => {
-    expect(accessOf({ ...known, bought: 'bc1qme' })).toBe('holder')
-    expect(accessOf({ ...known, bought: 'bc1qother' })).toBe('none')
-  })
-})
 
 describe('what a shared asset says', () => {
   const prices = { xcp: 2.7, btc: 49_000 }

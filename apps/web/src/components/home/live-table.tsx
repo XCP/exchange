@@ -4,7 +4,7 @@ import { createContext, useContext, useMemo, useRef, useState, useSyncExternalSt
 import BigNumber from 'bignumber.js'
 import Image from 'next/image'
 import Link from 'next/link'
-import { HistoryGate, Pager, PER_PAGE, type Place } from '@/components/home/history-pager'
+import { Pager, PER_PAGE, type Place } from '@/components/home/history-pager'
 import { PoolFacts, usePoolRows } from '@/components/home/pool-tab'
 import { plainClick, useHomeTrade } from '@/components/home/trade-state'
 import { Empty, ListFoot, MORE_BUTTON, ShowMore, Waiting } from '@/components/list-parts'
@@ -17,7 +17,6 @@ import { useAssetActivity } from '@/lib/hooks/useAssetActivity'
 import { useAssetInfo } from '@/lib/hooks/useAssetInfo'
 import type { AssetTrade } from '@/lib/hooks/useAssetTrades'
 import { useAssetSummary } from '@/lib/hooks/useAssetSummary'
-import { useFullHistory } from '@/lib/hooks/useFullHistory'
 import { useHistory } from '@/lib/hooks/useHistory'
 import { useRateThen, type RateThen } from '@/lib/hooks/useRateThen'
 import { useHistoryPage, useHistoryTotal } from '@/lib/hooks/useHistoryPage'
@@ -375,9 +374,6 @@ function PastSales({ asset }: { asset: string }) {
   )
 }
 
-/** How many times a list grows for everyone before the rest of it is for holders of the pass. */
-const FREE_CLICKS = 3
-
 interface PastProps<T> extends Omit<FeedProps, 'loading'> {
   /** What the list is called once it holds everything rather than the latest. */
   allTitle?: string
@@ -395,27 +391,17 @@ interface PastProps<T> extends Omit<FeedProps, 'loading'> {
   kind?: MempoolEntry['kind']
 }
 
-/** What is over. Everyone can look back a good way; holders of the pass can go to any page of it. */
+/** What is over: by the page where the list is the point of the page, and growing for as long as someone asks elsewhere. */
 function Past<T>({ allTitle, what, first, rows, past, path, field, total, toRows, kind, place, ...feed }: PastProps<T>) {
-  const { access, retry } = useFullHistory()
   const rateThen = useRateThen()
-  // Before there is a pass, whole lists are still paged for everyone, and the short ones just keep growing.
-  const paged = access === 'holder' || (access === 'free' && place != null)
-  if (paged && total != null && total > first) {
+  if (place && total != null && total > first) {
     return <Paged<T> {...feed} rateThen={rateThen} title={allTitle ?? feed.title} what={what} path={path} field={field} total={total} toRows={toRows} kind={kind} place={place} />
   }
-  return (
-    <Growing
-      {...feed} rateThen={rateThen} first={first} rows={rows} past={past}
-      most={access === 'holder' || access === 'free' ? undefined : first + FREE_CLICKS * MORE_ROWS}
-      beyond={<HistoryGate access={access} total={total} what={what} onRetry={retry} />}
-    />
-  )
+  return <Growing {...feed} rateThen={rateThen} first={first} rows={rows} past={past} />
 }
 
 /**
- * A whole list of offers, a numbered page at a time. Unlike the histories this
- * is open to everyone: it is what there is to trade.
+ * A whole list of offers, a numbered page at a time.
  */
 export function AllOffers<T>({ total, ...list }: Omit<Parameters<typeof Paged<T>>[0], 'total'> & { total: number | null }) {
   return <Whole value><Paged<T> {...list} total={total ?? 0} /></Whole>
@@ -437,7 +423,7 @@ export function OwnOffers({ kind, address }: { kind: 'order' | 'dispenser'; addr
   )
 }
 
-/** A whole history, for as long as someone keeps asking, and by the page for holders of the pass. */
+/** A whole history, for as long as someone keeps asking. */
 export function AllPast<T>({ path, field, toRows, ...list }: Omit<PastProps<T>, 'rows' | 'past' | 'total' | 'first'>) {
   const past = useHistory<T>(`${path}${path.includes('?') ? '&' : '?'}count=0`, field)
   const rows = useMemo(() => toRows(past.items), [toRows, past.items])
@@ -476,7 +462,7 @@ function Paged<T>({ what, path, field, total, toRows, kind, place, ...feed }: Pi
 }
 
 /** A list that starts short and goes on for as long as someone keeps asking, all the way back. */
-function Growing({ first, rows, past, most = Infinity, beyond, ...feed }: Omit<FeedProps, 'loading'> & { first: number; /** Where it stops growing, and what stands there. */ most?: number; beyond?: React.ReactNode; past?: { isLoading: boolean; older: boolean; fetching: boolean; load: () => void } }) {
+function Growing({ first, rows, past, ...feed }: Omit<FeedProps, 'loading'> & { first: number; past?: { isLoading: boolean; older: boolean; fetching: boolean; load: () => void } }) {
   const [count, setCount] = useState(first)
   // New arrivals push older rows onto the next page, where they would show up twice.
   const all = useMemo(() => [...new Map(rows.map((r) => [r.key, r])).values()], [rows])
@@ -484,7 +470,7 @@ function Growing({ first, rows, past, most = Infinity, beyond, ...feed }: Omit<F
   return (
     <div>
       <Feed {...feed} rows={all.slice(0, count)} loading={past?.isLoading ?? false} room={first} />
-      {more && count >= most ? beyond : more && (
+      {more && (
         <ListFoot>
           <ShowMore
             loading={past?.fetching}
