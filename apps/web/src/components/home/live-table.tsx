@@ -277,10 +277,10 @@ function Pool({ asset, venue }: { asset: string; venue: PoolVenue }) {
   )
 }
 
-/** Everything that has gone through one pool, for the page about it. */
+/** The trades through one pool, for the page about it. */
 export function PoolTape({ asset, lpAsset, against }: { asset: string; lpAsset: string; against: string }) {
   const { rows, isLoading } = usePoolRows(asset, { lp_asset: lpAsset, counter_asset: against })
-  return <Only value={asset}><Growing first={TAPE_ROWS} rows={rows} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No trades yet" /></Only>
+  return <Only value={asset}><Growing first={TAPE_ROWS} rows={rows.filter((r) => r.kind === 'match')} past={{ isLoading, older: false, fetching: false, load: () => {} }} empty="No matches" /></Only>
 }
 
 function useMatchRows() {

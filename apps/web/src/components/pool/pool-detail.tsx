@@ -12,18 +12,20 @@ import { PoolCharts } from '@/components/pool/pool-charts'
 import { PoolManagePanel } from '@/components/pool/pool-manage-panel'
 import { FormNotice } from '@/components/ui/form-notice'
 import { useDisplayPreferences } from '@/lib/display-preferences'
+import { age } from '@/lib/age'
+import { useNow } from '@/lib/hooks/useNow'
 import { useFormSettings } from '@/lib/hooks/useFormSettings'
-import { usePool, usePools, usePoolAddressPosition, type PoolAddressPosition, type PoolHolder, type PoolSummary } from '@/lib/hooks/usePools'
+import { usePool, usePools, usePoolAddressPosition, type PoolAddressPosition, type PoolDeposit, type PoolHolder, type PoolWithdrawal, type PoolSummary } from '@/lib/hooks/usePools'
 import { tradeHref } from '@/lib/trade-link'
 import { useWallet } from '@/lib/wallet/wallet-context'
 import { poolFeeBps, poolFeeLabel } from '@/utils/pool-fee'
 
-const TABS = [{ id: 'history', label: 'History' }, { id: 'owners', label: 'Owners' }]
+const TABS = [{ id: 'matches', label: 'Matches' }, { id: 'deposits', label: 'Deposits' }, { id: 'withdrawals', label: 'Withdrawals' }, { id: 'holders', label: 'Holders' }]
 
 /** One pool: its price and size over time, the form to join it, and what has happened in it. */
 export default function PoolDetailPage({ lpAsset: asked }: { lpAsset: string }) {
   const lpAsset = asked.toUpperCase()
-  const { pool, totalLpSupplyRaw, holders, isLoading, error } = usePool(lpAsset, 100)
+  const { pool, totalLpSupplyRaw, holders, deposits, withdrawals, isLoading, error } = usePool(lpAsset, 100)
   const { status: walletStatus, address } = useWallet()
   const { position } = usePoolAddressPosition(lpAsset, address)
   const { poolSlippage, setPoolSlippage } = useFormSettings()
@@ -31,7 +33,7 @@ export default function PoolDetailPage({ lpAsset: asked }: { lpAsset: string }) 
   // What has been traded is only worked out for the list of pools, not for one asked for alone.
   const { pools } = usePools(0, 100, 'volume_30d_value', 'desc', { status: 'active', timeframe: '30d' })
   const usdPer = useUsdPer()
-  const [tab, setTab] = useState('history')
+  const [tab, setTab] = useState('matches')
 
   if (!pool) {
     return (
@@ -72,7 +74,12 @@ export default function PoolDetailPage({ lpAsset: asked }: { lpAsset: string }) 
           <PoolCharts pairSlug={slug} lpAsset={lpAsset} baseAsset={base} quoteAsset={quote} reserveBase={reserveBase} reserveQuote={reserveQuote} feeBps={poolFeeBps(pool.asset_a, pool.asset_b)} />
           <section aria-label="Activity in this pool" className={PANEL}>
             <TabRow label="Pool" tabs={TABS} value={tab} onChange={setTab} />
-            <div className="mt-2">{tab === 'history' ? <PoolTape asset={base} lpAsset={lpAsset} against={quote} /> : <Owners holders={holders} pool={pool} supply={totalLpSupplyRaw} />}</div>
+            <div className="mt-2">
+              {tab === 'matches' && <PoolTape asset={base} lpAsset={lpAsset} against={quote} />}
+              {tab === 'deposits' && <Moves key={tab} moves={deposits} base={base} quote={quote} empty="No deposits" />}
+              {tab === 'withdrawals' && <Moves key={tab} moves={withdrawals} base={base} quote={quote} empty="No withdrawals" />}
+              {tab === 'holders' && <Holders holders={holders} pool={pool} supply={totalLpSupplyRaw} />}
+            </div>
           </section>
         </div>
         <aside className="order-first min-w-0 space-y-4 xl:order-none">
@@ -122,10 +129,35 @@ function Yours({ position: p, worth }: { position: PoolAddressPosition; worth: (
   )
 }
 
-function Owners({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSummary; supply: number }) {
+/** What people have put in, or taken out, newest first. */
+function Moves({ moves, base, quote, empty }: { moves: (PoolDeposit | PoolWithdrawal)[]; base: string; quote: string; empty: string }) {
+  const { quantity } = useDisplayPreferences()
+  const now = useNow()
+  const [shown, more] = useStretch(moves, 10)
+  if (!moves.length) return <Empty>{empty}</Empty>
+  return (
+    <>
+      <ul className="tabular-nums">
+        {shown.map((m) => {
+          const [a, b] = m.asset_a === base ? [m.quantity_a, m.quantity_b] : [m.quantity_b, m.quantity_a]
+          return (
+            <li key={m.event_index} className="flex h-12 items-center gap-4 rounded-xl px-2">
+              <AddressLink address={m.source} className="text-zinc-300 underline-offset-4 hover:underline max-sm:hidden" />
+              <span className="min-w-0 flex-1 truncate text-zinc-100 sm:text-right">{quantity(a)} {base} and {quantity(b)} {quote}</span>
+              <a href={`https://www.xcp.io/tx/${m.tx_hash}`} target="_blank" rel="noopener noreferrer" className="w-10 shrink-0 text-right text-zinc-400 underline-offset-4 hover:underline">{now ? age(m.block_time, now) : ''}</a>
+            </li>
+          )
+        })}
+      </ul>
+      {more}
+    </>
+  )
+}
+
+function Holders({ holders, pool, supply }: { holders: PoolHolder[]; pool: PoolSummary; supply: number }) {
   const { quantity } = useDisplayPreferences()
   const [shown, more] = useStretch(holders, 10)
-  if (!holders.length) return <Empty>No owners</Empty>
+  if (!holders.length) return <Empty>No holders</Empty>
   return (
     <>
       <ul className="tabular-nums">
