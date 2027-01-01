@@ -40,6 +40,9 @@ interface FeedRow {
   price: number;
   quote_asset: string;
   counterparty: string | null;
+  /** Assets bought by the same payment. Above one, `price` is this asset's share
+   *  of it rather than a price anyone paid, so charts should leave it out. */
+  payment_asset_count: number;
   /** Source-table rowid; unique WITHIN a kind, and the pagination tiebreak.
    *  (kind, id) is the stable per-row identity — tx_hash is not, since one
    *  transaction can carry several fills. */
@@ -80,7 +83,7 @@ export async function handleAssetTrades(
   if (wantTrades) {
     parts.push(
       `SELECT source_type AS kind, block_time, block_index, tx0_hash AS tx_hash,
-              side, amount, price, quote_asset, taker AS counterparty, id
+              side, amount, price, quote_asset, taker AS counterparty, 1 AS payment_asset_count, id
        FROM trades
        WHERE base_asset = ? ${newest}`,
       // `side` is stored relative to base_asset; flip it when the asset is the
@@ -88,7 +91,7 @@ export async function handleAssetTrades(
       `SELECT source_type AS kind, block_time, block_index, tx0_hash AS tx_hash,
               CASE side WHEN 'buy' THEN 'sell' ELSE 'buy' END AS side, volume AS amount,
               CASE WHEN price > 0 THEN 1.0 / price ELSE 0 END AS price,
-              base_asset AS quote_asset, taker AS counterparty, id
+              base_asset AS quote_asset, taker AS counterparty, 1 AS payment_asset_count, id
        FROM trades
        WHERE quote_asset = ? ${newest}`
     );
@@ -101,7 +104,8 @@ export async function handleAssetTrades(
       `SELECT 'dispense' AS kind, block_time, block_index, tx_hash,
               'buy' AS side, dispense_quantity AS amount,
               execution_price AS price,
-              'BTC' AS quote_asset, destination AS counterparty, id
+              'BTC' AS quote_asset, destination AS counterparty,
+              MAX(payment_asset_count, 1) AS payment_asset_count, id
        FROM dispenses
        WHERE asset = ? ${newest}`
     );

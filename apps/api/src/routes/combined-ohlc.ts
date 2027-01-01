@@ -2,7 +2,7 @@ import { calendarBucket, nextBucket } from "../lib/constants";
 import { cacheControl } from "../utils/cache";
 import { parseLimit } from "../utils/params";
 import { buildGrid, resolveWindow, VALID_INTERVALS, type Candle } from "./ohlc";
-import { rollUp, type DispenseRow } from "./dispense-ohlc";
+import { PRICED_DISPENSE, rollUp, type DispenseRow } from "./dispense-ohlc";
 
 const MAX_ROWS = 60_000;
 
@@ -51,6 +51,11 @@ export function mergeVenueCandles(book: Candle[], dispense: Candle[]): Candle[] 
       continue;
     }
     const w = b.v + d.v;
+    // Nothing but bundles: volume without a price of its own.
+    if (d.n === 0 || b.n === 0) {
+      merged.set(d.t, { ...(d.n === 0 ? b : d), v: w });
+      continue;
+    }
     // Equal weighting when neither venue reports volume: without weights there
     // is nothing to prefer, and dropping one end silently would be worse.
     const blend = (x: number, y: number) => (w > 0 ? (x * b.v + y * d.v) / w : (x + y) / 2);
@@ -104,7 +109,7 @@ export async function handleCombinedOhlc(
       .all<{ timestamp: number; open: number; high: number; low: number; close: number; volume: number; trades: number }>(),
     db
       .prepare(
-        `SELECT d.block_time, d.execution_price AS price, d.dispense_quantity
+        `SELECT d.block_time, d.execution_price AS price, d.dispense_quantity, d.payment_asset_count
          FROM dispenses d
          WHERE d.asset = ? AND d.execution_price > 0
            AND d.block_time >= ? AND d.block_time < ?
@@ -125,7 +130,7 @@ export async function handleCombinedOhlc(
       .prepare(
         `SELECT d.block_time, d.execution_price AS price
          FROM dispenses d
-         WHERE d.asset = ? AND d.execution_price > 0 AND d.block_time < ?
+         WHERE d.asset = ? AND ${PRICED_DISPENSE} AND d.block_time < ?
          ORDER BY d.block_time DESC, d.id DESC LIMIT 1`
       )
       .bind(base, windowStart)

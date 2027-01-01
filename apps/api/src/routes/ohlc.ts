@@ -98,7 +98,7 @@ export function buildGrid(
     ts = nextBucket(ts, interval), buckets++
   ) {
     const real = byTime.get(ts);
-    if (real) {
+    if (real && real.n > 0) {
       grid.push(real);
       lastClose = real.c;
     } else if (lastClose !== null) {
@@ -108,7 +108,8 @@ export function buildGrid(
         h: lastClose,
         l: lastClose,
         c: lastClose,
-        v: 0,
+        // Sales without a price of their own still count as volume.
+        v: real?.v ?? 0,
         n: 0,
       });
     }
