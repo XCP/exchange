@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useNow } from '@/lib/hooks/useNow'
+import { trend } from '@/lib/trend'
 
 /** Where the highest and lowest stand, in percent from the top. */
 const TOP = 5
@@ -16,9 +17,9 @@ export interface Dot { key: string; time: number; value: number }
 export const plotDate = (t: number, options: Intl.DateTimeFormatOptions = {}) => new Date(t * 1000).toLocaleDateString('en-US', { ...options, month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 /**
- * Things that happened now and then, up to today. Dots, not a line: most assets
- * go months between them and a line would invent the time between. The scale is
- * logarithmic, since values here span thousands. Nothing is drawn without dots.
+ * Things that happened now and then, up to today: a dot for each, and a line
+ * along the usual level where there are enough of them to have one. The scale is logarithmic,
+ * since values here span thousands. Nothing is drawn without dots.
  */
 export function DotPlot({ dots, low, high, label, format, read }: { dots: Dot[]; low: number; high: number; label: string; format: (value: number) => string; /** The line above, about the dot pointed at, or the last. */ read: (index: number) => ReactNode }) {
   const now = useNow()
@@ -31,6 +32,7 @@ export function DotPlot({ dots, low, high, label, format, read }: { dots: Dot[];
   const y = (v: number) => FLOOR - (high === low ? 0.5 : Math.log(inside(v) / low) / Math.log(high / low)) * (FLOOR - TOP)
   const at = Math.min(pointed ?? dots.length - 1, dots.length - 1)
   const middle = Math.sqrt(low * high)
+  const usual = useMemo(() => trend(dots), [dots])
 
   function point(e: React.PointerEvent<SVGSVGElement>) {
     const box = e.currentTarget.getBoundingClientRect()
@@ -47,7 +49,12 @@ export function DotPlot({ dots, low, high, label, format, read }: { dots: Dot[];
           onPointerMove={drawn ? point : undefined} onPointerDown={drawn ? point : undefined} onPointerLeave={() => setPointed(null)}
         >
           {[TOP, (TOP + FLOOR) / 2, FLOOR].map((h) => <line key={h} x1="0" x2="100%" y1={`${h}%`} y2={`${h}%`} className="stroke-zinc-800" />)}
-          {dots.map((d) => <circle key={d.key} cx={`${x(d.time)}%`} cy={`${y(d.value)}%`} r="3.5" fill="currentColor" fillOpacity={d.value === inside(d.value) ? 0.5 : 0.15} />)}
+          {dots.map((d) => <circle key={d.key} cx={`${x(d.time)}%`} cy={`${y(d.value)}%`} r="3.5" className={usual.length ? 'fill-zinc-400' : 'fill-current'} fillOpacity={(d.value === inside(d.value) ? 0.5 : 0.15) * (usual.length ? 0.7 : 1)} />)}
+          {usual.length > 0 && (
+            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" className="overflow-visible">
+              <polyline points={usual.map((p) => `${x(p.time)},${y(p.value)}`).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
           {drawn && <circle cx={`${x(dots[at].time)}%`} cy={`${y(dots[at].value)}%`} r="6" fill="currentColor" stroke="#18181b" strokeWidth="2" />}
         </svg>
         <div aria-hidden className="relative w-16 shrink-0 text-right text-sm text-zinc-500">
