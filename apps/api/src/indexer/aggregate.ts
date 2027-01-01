@@ -10,6 +10,9 @@ const CATCHUP_BATCH_SIZE = 400;
 /** Max pairs per SQL chunk - D1 allows 100 bound params per statement */
 const SQL_CHUNK = 100;
 
+/** Candles per bulk insert, so a busy pair's years of hours stay under D1's 2 MB value limit */
+const CANDLE_ROWS_PER_INSERT = 5000;
+
 export function bucketTimestamp(
   unixSeconds: number,
   interval: string
@@ -17,13 +20,31 @@ export function bucketTimestamp(
   return calendarBucket(unixSeconds, interval);
 }
 
+/**
+ * Remove every candle a trade at or after `sinceTime` could have been in. Each
+ * interval's bucket starts at a different moment, a day's well before an hour's,
+ * and the rebuild only writes buckets that still hold a trade.
+ */
+export function candleDeletesSince(
+  db: D1Database,
+  pair: string,
+  sinceTime: number
+): D1PreparedStatement[] {
+  return ALL_INTERVALS.map((interval) =>
+    db
+      .prepare(`DELETE FROM candles WHERE pair = ? AND interval = ? AND timestamp >= ?`)
+      .bind(pair, interval, bucketTimestamp(sinceTime, interval))
+  );
+}
+
 export async function aggregateCandlesForPair(
   db: D1Database,
   pair: string,
   sinceTime: number
 ): Promise<void> {
-  // Use the smallest bucket (1y) to fetch trades once for all intervals
-  const startBucket = bucketTimestamp(sinceTime, "1y");
+  // Fetch trades once for all intervals, from whichever bucket starts first.
+  // That is usually the year, but the week a year begins in starts before it.
+  const startBucket = Math.min(...ALL_INTERVALS.map((interval) => bucketTimestamp(sinceTime, interval)));
 
   const trades = await db
     .prepare(
@@ -103,10 +124,10 @@ export async function aggregateCandlesForPair(
             pair,
             interval,
             timestamp,
-            Math.round(data.open * 1e8) / 1e8,
-            Math.round(data.high * 1e8) / 1e8,
-            Math.round(data.low * 1e8) / 1e8,
-            Math.round(data.close * 1e8) / 1e8,
+            data.open,
+            data.high,
+            data.low,
+            data.close,
             data.volume,
             data.buyVolume,
             data.sellVolume,
@@ -128,7 +149,7 @@ export async function aggregateCandlesForPair(
  * D1 queries in 2 round trips. ~37x fewer queries than the old per-candle
  * INSERT approach.
  */
-async function bulkAggregateCandlesForPairs(
+export async function bulkAggregateCandlesForPairs(
   db: D1Database,
   pairs: string[]
 ): Promise<void> {
@@ -177,14 +198,11 @@ async function bulkAggregateCandlesForPairs(
 
       const rows = candles.map((c) => ({
         p: c.pair, t: c.bucket,
-        o: Math.round(c.open * 1e8) / 1e8,
-        h: Math.round(c.high * 1e8) / 1e8,
-        l: Math.round(c.low * 1e8) / 1e8,
-        c: Math.round(c.close * 1e8) / 1e8,
+        o: c.open, h: c.high, l: c.low, c: c.close,
         v: c.volume, bv: c.buy_volume, sv: c.sell_volume, n: c.trades,
       }));
 
-      insertStmts.push(
+      for (let r = 0; r < rows.length; r += CANDLE_ROWS_PER_INSERT) insertStmts.push(
         db
           .prepare(
             `INSERT OR REPLACE INTO candles (pair, interval, timestamp, open, high, low, close, volume, buy_volume, sell_volume, trades)
@@ -201,7 +219,7 @@ async function bulkAggregateCandlesForPairs(
                json_extract(j.value, '$.n')
              FROM json_each(?) AS j`
           )
-          .bind(ALL_INTERVALS[idx], JSON.stringify(rows))
+          .bind(ALL_INTERVALS[idx], JSON.stringify(rows.slice(r, r + CANDLE_ROWS_PER_INSERT)))
       );
     }
 

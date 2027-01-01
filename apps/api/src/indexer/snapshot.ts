@@ -7,7 +7,7 @@ import { normalizeOrder, NormalizedOrder, normalizeDispenser, NormalizedDispense
 import { resetUndoBaseline } from "./reorg-undo";
 import { updateOrderBookStats } from "./stats";
 import { upsertDispenserAggregates } from "./dispenser-stats";
-import { setState, deleteState } from "./state";
+import { getState, setState, deleteState } from "./state";
 import { discard } from "../lib/net";
 import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol-status";
 import { logError } from "../lib/log";
@@ -36,6 +36,40 @@ async function orderSnapshotAnchor(apiBase: string): Promise<OrderSnapshotAnchor
     throw new Error("Incomplete order snapshot anchor");
   }
   return result;
+}
+
+function anchorStatements(db: D1Database, anchor: OrderSnapshotAnchor): D1PreparedStatement[] {
+  return Number.isSafeInteger(anchor.block_time) &&
+    anchor.block_time > 0 &&
+    /^[a-f0-9]{64}$/i.test(anchor.block_hash)
+    ? checkpointStatements(db, anchor)
+    : [
+        db.prepare(
+          `INSERT INTO indexer_state (key, value) VALUES ('last_block_index', ?)
+           ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+        ).bind(String(anchor.block_index)),
+        db.prepare(
+          `INSERT INTO indexer_state (key, value) VALUES ('last_block_hash', ?)
+           ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+        ).bind(anchor.block_hash),
+      ];
+}
+
+/** The height block sync has applied through, or null before there is one. */
+async function appliedHeight(db: D1Database): Promise<number | null> {
+  const stored = await getState(db, "last_block_index");
+  const height = stored ? Number(stored) : Number.NaN;
+  return Number.isSafeInteger(height) && height >= 0 ? height : null;
+}
+
+/**
+ * Before a first backfill, note the tip it starts from. Blocks that arrive while
+ * the history is being imported are then replayed once sync takes over, rather
+ * than falling between the last page read and the snapshot.
+ */
+export async function ensureStartCheckpoint(db: D1Database, apiBase: string): Promise<void> {
+  if (await appliedHeight(db) !== null) return;
+  await db.batch(anchorStatements(db, await orderSnapshotAnchor(apiBase)));
 }
 
 async function syncOrdersWithAnchor(
@@ -184,35 +218,30 @@ export async function runSnapshotStep(
     .first<{ value: string }>())?.value ?? "orders";
 
   if (phase === "orders") {
-    // Use the exact verified anchor that fenced syncOrders so height, block_hash,
-    // block_time, protocol hashes, and reorg_undo floor all describe the same block.
     const { synced, closed, anchor } = await syncOrdersWithAnchor(db, apiBase);
 
-    const checkpointStmts =
-      Number.isSafeInteger(anchor.block_time) &&
-      anchor.block_time > 0 &&
-      /^[a-f0-9]{64}$/i.test(anchor.block_hash)
-        ? checkpointStatements(db, anchor)
-        : [
-            db.prepare(
-              `INSERT INTO indexer_state (key, value) VALUES ('last_block_index', ?)
-               ON CONFLICT (key) DO UPDATE SET value = excluded.value`
-            ).bind(String(anchor.block_index)),
-            db.prepare(
-              `INSERT INTO indexer_state (key, value) VALUES ('last_block_hash', ?)
-               ON CONFLICT (key) DO UPDATE SET value = excluded.value`
-            ).bind(anchor.block_hash),
-          ];
+    // The snapshot holds orders and dispensers only. Trades, pool events, sends
+    // and dispenses between the block already applied and this one reach us
+    // nowhere but in block replay, so an earlier checkpoint stands and replay
+    // catches up from it: history rows ignore duplicates, and order and dispenser
+    // events carry absolute amounts that end where the snapshot already is.
+    const applied = await appliedHeight(db);
+    const keep = applied !== null && applied <= anchor.block_index;
 
-    // Atomic: persist verified checkpoint + phase transition together
+    // Atomic: persist verified checkpoint + phase transition together. Moving it
+    // uses the exact anchor that fenced syncOrders, so height, block_hash,
+    // block_time, protocol hashes and the undo floor describe the same block.
     await db.batch([
-      ...checkpointStmts,
+      ...(keep ? [] : [
+        ...anchorStatements(db, anchor),
+        db.prepare(`DELETE FROM indexer_state WHERE key = 'pending_block'`),
+      ]),
       db.prepare(
         `INSERT INTO indexer_state (key, value) VALUES ('snapshot_phase', 'dispensers_0')
          ON CONFLICT (key) DO UPDATE SET value = excluded.value`
       ),
     ]);
-    await resetUndoBaseline(db, anchor.block_index);
+    await resetUndoBaseline(db, keep ? applied : anchor.block_index);
     return { step: "orders", synced, closed };
   }
 

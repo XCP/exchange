@@ -3,11 +3,11 @@ import { initializeUndo, pruneUndo, restoreUndo, writeWithUndo } from "./reorg-u
 import { acquireLease, WRITER_LOCK_KEY } from "./lock";
 import { accountDispensesInBlock } from "../lib/dispense-accounting";
 import { repairUnaccountedDispenses } from "./dispense-accounting-repair";
-import { OrderMatch, Order, CounterpartyDispenser, fetchOrderByHash } from "../lib/counterparty";
+import { OrderMatch, Order, CounterpartyDispenser, fetchCompletedOrderMatch, fetchOrderByHash } from "../lib/counterparty";
 import { API_TIMEOUT_MS, LOCK_TIMEOUT_SECONDS, MAX_PAGINATION_PAGES } from "../lib/constants";
 import { batchExec } from "../lib/batch";
 import { normalizeOrderMatch, normalizeOrder, normalizeDispenser, normalizeDispensePrice, normalizePoolMatch, buildOrderUpsertStmt, buildDispenserUpsertStmt } from "./normalize";
-import { aggregateCandlesForPair, bucketTimestamp } from "./aggregate";
+import { aggregateCandlesForPair, candleDeletesSince } from "./aggregate";
 import { updatePairStats, updateOrderBookStats } from "./stats";
 import { updateDispenserStats } from "./dispenser-stats";
 import { scoreNewOrders, scoreNewDispensers, pruneClosedDeals } from "./deal-scores";
@@ -42,6 +42,7 @@ import { observeProtocolHeaders, throwIfProtocolBlocking } from "../lib/protocol
 // Event types we care about for DEX indexing
 const DEX_EVENTS = [
   "ORDER_MATCH",
+  "ORDER_MATCH_UPDATE",
   "OPEN_ORDER",
   "ORDER_UPDATE",
   "ORDER_FILLED",
@@ -823,8 +824,18 @@ export async function syncBlocks(
         )
         .bind(rollbackTo)
         .all<{ pair: string; base_asset: string; quote_asset: string }>(),
+      // Sales, and dispensers that were opened, drained or closed: the journal
+      // names the older ones whose state is about to be put back.
       db
-        .prepare(`SELECT DISTINCT asset FROM dispenses WHERE block_index > ?`)
+        .prepare(
+          `SELECT asset FROM dispenses WHERE block_index > ?1
+           UNION
+           SELECT asset FROM dispensers WHERE block_index > ?1
+           UNION
+           SELECT asset FROM dispensers WHERE tx_hash IN (
+             SELECT json_extract(row_key, '$.tx_hash') FROM reorg_undo
+             WHERE block_index > ?1 AND table_name = 'dispensers')`
+        )
         .bind(rollbackTo)
         .all<{ asset: string }>(),
       db
@@ -876,9 +887,8 @@ export async function syncBlocks(
       await db.prepare(`INSERT INTO indexer_state(key, value) VALUES ('rollback_plan', ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(plan)).run();
     }
-    const candleDeletes = plan.earliestTime === null ? [] : plan.pairs.map(p =>
-      db.prepare(`DELETE FROM candles WHERE pair = ? AND timestamp >= ?`)
-        .bind(p.pair, bucketTimestamp(plan.earliestTime!, "1h")));
+    const candleDeletes = plan.earliestTime === null ? [] : plan.pairs.flatMap(p =>
+      candleDeletesSince(db, p.pair, plan.earliestTime!));
 
     // Restore exact quantities and statuses before removing orphan history.
     await restoreUndo(db, rollbackTo);
@@ -902,7 +912,7 @@ export async function syncBlocks(
         THEN json('Invalid LP rollback balance') ELSE 1 END`).bind(JSON.stringify(plan.pools)),
     ]);
 
-    // Candle deletes in separate batches (one per pair, could exceed D1's 100-stmt limit)
+    // Candle deletes in separate batches (one per pair and interval, could exceed D1's 100-stmt limit)
     await batchExec(db, candleDeletes);
 
     // Recalculate stats for affected pairs and assets
@@ -966,6 +976,19 @@ export async function syncBlocks(
     string,
     { base: string; quote: string; baseLongname: string | null; quoteLongname: string | null; earliestTime: number }
   >(previousPostprocess?.pairs);
+  const trackTrade = (trade: {
+    pair: string; base: string; quote: string;
+    baseLongname: string | null; quoteLongname: string | null; earliestTime: number;
+  }) => {
+    const existing = affectedPairs.get(trade.pair);
+    affectedPairs.set(trade.pair, {
+      base: trade.base,
+      quote: trade.quote,
+      baseLongname: existing?.baseLongname ?? trade.baseLongname,
+      quoteLongname: existing?.quoteLongname ?? trade.quoteLongname,
+      earliestTime: Math.min(existing?.earliestTime ?? trade.earliestTime, trade.earliestTime),
+    });
+  };
   const affectedDispenseAssets = new Map<string, string | null>(previousPostprocess?.assets);
   /** Pairs whose BOOK changed this run — a new listing to deal-score even
    *  when nothing traded in that pair (affectedPairs only sees fills). */
@@ -1058,24 +1081,30 @@ export async function syncBlocks(
             const trade = processOrderMatch(params, blockIndex, eventBlockTime);
             stmts.push(trade.stmt);
             result.trades_inserted++;
+            trackTrade(trade);
+            break;
+          }
 
-            const existing = affectedPairs.get(trade.pair);
-            if (!existing || eventBlockTime < existing.earliestTime) {
-              affectedPairs.set(trade.pair, {
-                base: trade.base,
-                quote: trade.quote,
-                baseLongname: trade.baseLongname ?? existing?.baseLongname ?? null,
-                quoteLongname: trade.quoteLongname ?? existing?.quoteLongname ?? null,
-                earliestTime: eventBlockTime,
-              });
-            } else {
-              if (trade.baseLongname && !existing.baseLongname) {
-                existing.baseLongname = trade.baseLongname;
-              }
-              if (trade.quoteLongname && !existing.quoteLongname) {
-                existing.quoteLongname = trade.quoteLongname;
-              }
+          case "ORDER_MATCH_UPDATE": {
+            // A match that involves BTC stays pending until its BTCPay confirms,
+            // and this event is what reports that it did. The trade belongs to
+            // THIS block: it is the one that settled it, it is where Core dates
+            // the completed match, and a reorg that drops it drops the trade.
+            if (params.status !== "completed") break;
+            const matchId = (params.id ?? params.order_match_id) as string | undefined;
+            if (!matchId) throw new Error("Completed order match has no id");
+            if (!eventBlockTime) throw new Error(`Completed order match has no time: ${matchId}`);
+            // The event names the match and nothing more. What was matched never
+            // changes, so the current record is safe to read for those fields.
+            const match = await fetchCompletedOrderMatch(apiBase, matchId);
+            if (!match || !(parseFloat(match.forward_quantity_normalized) > 0) ||
+                !(parseFloat(match.backward_quantity_normalized) > 0)) {
+              throw new Error(`Cannot verify completed order match: ${matchId}`);
             }
+            const trade = processOrderMatch(match as unknown as Record<string, unknown>, blockIndex, eventBlockTime);
+            stmts.push(trade.stmt);
+            result.trades_inserted++;
+            trackTrade(trade);
             break;
           }
 
@@ -1347,23 +1376,7 @@ export async function syncBlocks(
               if (trade) {
                 stmts.push(trade.stmt);
                 result.trades_inserted++;
-                const existing = affectedPairs.get(trade.pair);
-                if (!existing || eventBlockTime < existing.earliestTime) {
-                  affectedPairs.set(trade.pair, {
-                    base: trade.base,
-                    quote: trade.quote,
-                    baseLongname: trade.baseLongname ?? existing?.baseLongname ?? null,
-                    quoteLongname: trade.quoteLongname ?? existing?.quoteLongname ?? null,
-                    earliestTime: eventBlockTime,
-                  });
-                } else {
-                  if (trade.baseLongname && !existing.baseLongname) {
-                    existing.baseLongname = trade.baseLongname;
-                  }
-                  if (trade.quoteLongname && !existing.quoteLongname) {
-                    existing.quoteLongname = trade.quoteLongname;
-                  }
-                }
+                trackTrade(trade);
               }
               result.pool_fee_accruals_inserted += await allocatePoolFees(
                 db,

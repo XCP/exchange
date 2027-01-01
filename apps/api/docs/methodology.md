@@ -13,6 +13,7 @@ The feed reports **completed spot executions** from three protocol-native mechan
 1. **Order-book settlements** — Counterparty order matches that reached `completed` status.
    Order matches involving BTC remain `pending` until the required BTCPay confirms; pending
    matches are never counted, and a match that expires unpaid never enters the feed.
+   The trade is dated by the block that confirmed the BTCPay, not the block of the match.
 2. **AMM pool fills** — completed Counterparty pool matches.
 3. **Dispenser executions** — BTC-denominated purchases from Counterparty dispensers, on
    BTC-quoted pairs only. A dispenser is a protocol object escrowing an asset and dispensing it
@@ -90,7 +91,7 @@ when either pool leg is XCP and 100 bps otherwise.
   prices are real on this venue (1 satoshi for 1,000 units = `0.00000000001`), so prices are
   not truncated to eight decimals.
 - Asset **quantities and volumes** are fixed 8-decimal strings (Counterparty divisible-asset
-  precision).
+  precision). Order and pool volume is the quote quantity that changed hands, not price times amount.
 - **`last_price` always comes from a completed settlement.** An open bid or ask is never
   promoted into `last_price`. Where a market's last completed settlement is old, the price
   remains visible and is labeled: `is_stale` is true when no settlement occurred within the

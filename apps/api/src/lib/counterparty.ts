@@ -1,5 +1,5 @@
 import { freshCounterpartyUrl } from "./fresh-read";
-import { API_TIMEOUT_MS } from "./constants";
+import { API_TIMEOUT_MS, MAX_PAGINATION_PAGES } from "./constants";
 import {
   CounterpartyProtocolError,
   getUpstreamProtocolStatus,
@@ -166,6 +166,33 @@ export async function fetchOrderMatches(
     matches: data.result,
     nextCursor: data.next_cursor != null ? String(data.next_cursor) : null,
   };
+}
+
+/**
+ * One completed match, looked up through the later of its two orders. Null when
+ * the node does not report it as completed.
+ */
+export async function fetchCompletedOrderMatch(
+  apiBase: string,
+  matchId: string
+): Promise<OrderMatch | null> {
+  const orderHash = matchId.split("_")[1];
+  if (!orderHash) return null;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    const url = new URL(`${apiBase}/orders/${orderHash}/matches`);
+    url.searchParams.set("status", "completed");
+    url.searchParams.set("verbose", "true");
+    url.searchParams.set("limit", "200");
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const res = await fetchWithRetry(url.toString());
+    const data: CounterpartyApiResponse<OrderMatch> = await res.json();
+    const match = data.result.find((row) => row.id === matchId && row.status === "completed");
+    if (match) return match;
+    if (data.next_cursor == null || data.result.length === 0) return null;
+    cursor = String(data.next_cursor);
+  }
+  return null;
 }
 
 export async function fetchDispenses(

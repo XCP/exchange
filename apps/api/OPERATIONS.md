@@ -104,7 +104,7 @@ The snapshot runs in sub-steps: `orders` → `dispensers_0` → `dispensers_1` �
 {"type": "snapshot", "step": "finalize", "dispensers": 25895, "mode": "BUILD_AGGREGATES"}
 ```
 - This snapshots all open orders (~2.5K) and dispensers (~26K) from the live Counterparty API.
-- Records the current Bitcoin block height as our sync checkpoint.
+- Keeps the sync checkpoint noted at `/indexer/start` (or the one already applied), so blocks that arrived during the backfill are replayed in `FOLLOWING`.
 - When finalized, auto-transitions to `BUILD_AGGREGATES`.
 
 #### BUILD_AGGREGATES
@@ -265,6 +265,8 @@ Aggregator-facing base URL: **`https://api.xcpdex.com`** (custom domain on this 
 | `POST /indexer/backfill?pages=20` | Auto-detects phase, processes one batch |
 | `POST /indexer/sync?blocks=10` | Manual block sync (any mode) |
 | `POST /indexer/aggregate?offset=0&limit=100` | Manual aggregate for specific pair range |
+| `POST /indexer/repair-trades?pages=10&cursor=` | Add completed order matches missing from `trades` and correct rounded prices and volumes |
+| `POST /indexer/backfill-pool-trades?limit=500` | The same for pool fills, from our own `pool_matches` |
 | `POST /indexer/full-sync` | Re-snapshot orders + dispensers (recovery) |
 | `POST /indexer/reset` | Reset to `IDLE` (for full re-index) |
 | `POST /indexer/sync-low-quality` | Re-pull xcp.io's low-quality asset list and re-apply `hidden` |
@@ -301,6 +303,18 @@ for offset in $(seq 0 100 12000); do
   sleep 1
 done
 ```
+
+### Trades are missing or have a rounded volume
+
+```bash
+# Newest first; pass next_cursor back until done is true. The whole history is
+# about 1,000 pages of 200. Stop early once from_block is as old as you need.
+curl -s -X POST "https://xcpdex-api.me-bbe.workers.dev/indexer/repair-trades?pages=10&cursor=$CURSOR" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+Rows keep their id, and candles and stats of the pairs it changed are rebuilt in the same call. An
+interrupted call is finished by the next one. Runs in `FOLLOWING`; block sync waits for the lock.
 
 ### Full re-index from scratch
 

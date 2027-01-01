@@ -14,6 +14,7 @@ import { fixScientificNotationStream } from "./lib/json";
 import { logError, logInfo } from "./lib/log";
 import { CounterpartyProtocolError } from "./lib/protocol-status";
 import { canonicalEdgeCacheUrl, isCacheableControl } from "./utils/cache";
+import { parseLimit, parseOffset } from "./utils/params";
 import { handleOhlc } from "./routes/ohlc";
 import { handleDispenseOhlc } from "./routes/dispense-ohlc";
 import { handleCombinedOhlc } from "./routes/combined-ohlc";
@@ -63,8 +64,8 @@ import { syncPools } from "./indexer/pool-snapshot";
 import { withLease, WRITER_LOCK_KEY } from "./indexer/lock";
 import { clearUndoState, resetUndoBaselineFromCheckpoint } from "./indexer/reorg-undo";
 import { runCatchupAggregation, runCatchupStats, runCatchupDispenserStats, aggregateCandlesForPair } from "./indexer/aggregate";
-import { backfillTrades, backfillDispenses, backfillDispensers, backfillPoolTradesFromIndexedMatches } from "./indexer/backfill";
-import { syncOrders, syncDispensers, runSnapshotStep, reindexOrders } from "./indexer/snapshot";
+import { backfillTrades, backfillDispenses, backfillDispensers, backfillPoolTradesFromIndexedMatches, repairOrderTrades } from "./indexer/backfill";
+import { ensureStartCheckpoint, syncOrders, syncDispensers, runSnapshotStep, reindexOrders } from "./indexer/snapshot";
 import { getMode, setMode, deleteState } from "./indexer/state";
 import { updatePairStats, refreshStalePairStats, refreshLongWindowPairStats, backfillMissingLongnames } from "./indexer/stats";
 import { refreshStaleDispenserStats, refreshLongWindowDispenserStats } from "./indexer/dispenser-stats";
@@ -360,7 +361,7 @@ app.post('/indexer/sync-assets', (c) =>
   runWithWriterLock(c.env.DB, async () => {
     const url = new URL(c.req.url);
     const mode = url.searchParams.get("mode") ?? "incremental";
-    const maxPages = parseInt(url.searchParams.get("pages") ?? (mode === "full" ? "20" : "10"), 10);
+    const maxPages = parseLimit(url.searchParams.get("pages"), mode === "full" ? 20 : 10, 500);
     const reset = url.searchParams.get("reset") === "1";
     const result = mode === "full"
       ? await indexAllAssets(c.env.DB, maxPages, reset, c.env.CP_API_BASE)
@@ -375,6 +376,7 @@ app.post('/indexer/start', (c) =>
     if (mode !== "IDLE") {
       return Response.json({ error: `Cannot start: mode is ${mode}, expected IDLE` }, { status: 409 });
     }
+    await ensureStartCheckpoint(c.env.DB, c.env.CP_API_BASE);
     await Promise.all(TRANSIENT_INDEXER_STATE_KEYS.map((k) => deleteState(c.env.DB, k)));
     await clearUndoState(c.env.DB);
     await setMode(c.env.DB, "BACKFILL_TRADES");
@@ -385,7 +387,7 @@ app.post('/indexer/start', (c) =>
 app.post('/indexer/backfill', (c) =>
   runWithWriterLock(c.env.DB, async () => {
     const url = new URL(c.req.url);
-    const pages = Math.min(parseInt(url.searchParams.get("pages") ?? "20", 10), 50);
+    const pages = parseLimit(url.searchParams.get("pages"), 20, 50);
     const mode = await getMode(c.env.DB);
 
     switch (mode) {
@@ -417,8 +419,8 @@ app.post('/indexer/aggregate', (c) =>
       return Response.json(await runCatchupAggregation(c.env.DB));
     }
 
-    const offset = parseInt(url.searchParams.get("offset")!, 10);
-    const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "100", 10), 200);
+    const offset = parseOffset(url.searchParams.get("offset"));
+    const limit = parseLimit(url.searchParams.get("limit"), 100, 200);
     const pairs = await c.env.DB.prepare(
       `SELECT pair, base_asset, quote_asset, first_trade_time FROM pair_stats ORDER BY pair LIMIT ? OFFSET ?`
     ).bind(limit, offset).all<{ pair: string; base_asset: string; quote_asset: string; first_trade_time: number | null }>();
@@ -434,7 +436,7 @@ app.post('/indexer/aggregate', (c) =>
 
 app.post('/indexer/sync', (c) =>
   runWithWriterLock(c.env.DB, async () => {
-    const maxBlocks = Math.min(parseInt(new URL(c.req.url).searchParams.get("blocks") ?? "10", 10), 50);
+    const maxBlocks = parseLimit(new URL(c.req.url).searchParams.get("blocks"), 10, 50);
     return Response.json(await syncBlocks(c.env.DB, c.env.CP_API_BASE, maxBlocks, { lockHeld: true }));
   })
 );
@@ -442,7 +444,7 @@ app.post('/indexer/sync', (c) =>
 app.post('/indexer/sync-pools', (c) =>
   runWithWriterLock(c.env.DB, async () => {
     const url = new URL(c.req.url);
-    const maxPages = Math.min(parseInt(url.searchParams.get("pages") ?? "10", 10), 50);
+    const maxPages = parseLimit(url.searchParams.get("pages"), 10, 50);
     const cursor = url.searchParams.get("cursor");
     const result = await syncPools(c.env.DB, c.env.CP_API_BASE, maxPages, cursor);
     await resetUndoBaselineFromCheckpoint(c.env.DB);
@@ -452,7 +454,7 @@ app.post('/indexer/sync-pools', (c) =>
 
 app.post('/indexer/backfill-pool-trades', (c) =>
   runWithWriterLock(c.env.DB, async () => {
-    const limit = Math.min(parseInt(new URL(c.req.url).searchParams.get("limit") ?? "500", 10), 2000);
+    const limit = parseLimit(new URL(c.req.url).searchParams.get("limit"), 500, 2000);
     const result = await backfillPoolTradesFromIndexedMatches(c.env.DB, limit);
 
     if (result.affected_pairs.length > 0) {
@@ -473,6 +475,18 @@ app.post('/indexer/backfill-pool-trades', (c) =>
     }
 
     return Response.json(result);
+  })
+);
+
+// Add completed order matches that were never recorded and correct prices and
+// volumes stored from rounded values, newest first; see repairOrderTrades.
+app.post('/indexer/repair-trades', (c) =>
+  runWithWriterLock(c.env.DB, async () => {
+    const url = new URL(c.req.url);
+    const pages = parseLimit(url.searchParams.get("pages"), 10, 50);
+    return Response.json(
+      await repairOrderTrades(c.env.DB, c.env.CP_API_BASE, pages, url.searchParams.get("cursor") || null)
+    );
   })
 );
 
@@ -497,7 +511,7 @@ app.post('/indexer/reindex-orders', (c) =>
     const url = new URL(c.req.url);
     const status = url.searchParams.get("status") ?? "open";
     const cursor = url.searchParams.get("cursor") || null;
-    const batch = Math.min(parseInt(url.searchParams.get("batch") ?? "200", 10), 1000);
+    const batch = parseLimit(url.searchParams.get("batch"), 200, 1000);
     const result = await reindexOrders(c.env.DB, c.env.CP_API_BASE, status, cursor, batch);
     await resetUndoBaselineFromCheckpoint(c.env.DB);
     return Response.json(result);

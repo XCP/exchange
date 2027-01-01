@@ -6,10 +6,13 @@ import { fetchOrderMatches, fetchDispenses, fetchDispensers } from "../lib/count
 import { API_TIMEOUT_MS } from "../lib/constants";
 import { batchExec } from "../lib/batch";
 import { logError } from "../lib/log";
-import { getState, setState } from "./state";
+import { bulkAggregateCandlesForPairs } from "./aggregate";
+import { bulkUpdatePairStats } from "./stats";
+import { deleteState, getState, setState } from "./state";
 
 const BATCH_SIZE = 200;
 const DEFAULT_MAX_PAGES = 20;
+const REPAIR_PAIRS_KEY = "trade_repair_pairs";
 
 interface BackfillResult {
   type: "trades" | "dispenses" | "dispensers" | "pool_trades";
@@ -20,6 +23,120 @@ interface BackfillResult {
   progress: string;
 }
 
+/**
+ * Bring `trades` in line with the completed matches Counterparty holds, newest
+ * first: adds any that were never recorded and corrects the price and volume of
+ * those stored from a rounded price. Rows keep their id. Walk it with the cursor
+ * it returns; `from_block` of the last page says how far back a call reached.
+ *
+ * Candles and stats of the pairs it changed are rebuilt before it returns. The
+ * pairs are noted before their trades are written, so an interrupted call is
+ * finished by the next one whichever page that one reads.
+ */
+export async function repairOrderTrades(
+  db: D1Database,
+  apiBase: string,
+  maxPages: number = DEFAULT_MAX_PAGES,
+  startCursor: string | null = null
+): Promise<{
+  inserted: number; corrected: number; pages: number; pairs: number;
+  from_block: number | null; next_cursor: string | null; done: boolean;
+}> {
+  // Blocks past the checkpoint are block sync's to record. Taken from here, a
+  // trade could outlive a reorg that nothing in this database would notice.
+  const checkpoint = Number(await getState(db, "last_block_index") ?? Number.NaN);
+  if (!Number.isSafeInteger(checkpoint)) throw new Error("No block checkpoint to repair up to");
+
+  const pending = await getState(db, REPAIR_PAIRS_KEY);
+  const changedPairs = new Set<string>(pending ? JSON.parse(pending) as string[] : []);
+  let cursor = startCursor;
+  let inserted = 0;
+  let corrected = 0;
+  let pages = 0;
+  let fromBlock: number | null = null;
+
+  while (pages < maxPages) {
+    const { matches, nextCursor } = await fetchOrderMatches(apiBase, cursor, BATCH_SIZE);
+    pages++;
+    const trades = matches.filter((m) => m.block_index <= checkpoint).map(normalizeOrderMatch);
+    if (matches.length > 0) fromBlock = matches[matches.length - 1].block_index;
+
+    const stored = await db
+      .prepare(`SELECT match_id, price, amount, volume FROM trades WHERE match_id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(trades.map((t) => t.match_id)))
+      .all<{ match_id: string; price: number; amount: number; volume: number }>();
+    const byId = new Map(stored.results.map((row) => [row.match_id, row]));
+    const changes = trades.filter((t) => {
+      const row = byId.get(t.match_id);
+      return !row || row.price !== t.price || row.amount !== t.amount || row.volume !== t.volume;
+    });
+
+    if (changes.length > 0) {
+      for (const t of changes) {
+        changedPairs.add(t.pair);
+        if (byId.has(t.match_id)) corrected++;
+        else inserted++;
+      }
+      await setState(db, REPAIR_PAIRS_KEY, JSON.stringify([...changedPairs]));
+      await batchExec(db, changes.map((t) =>
+        db
+          .prepare(
+            `INSERT INTO trades
+             (match_id, pair, base_asset, quote_asset, block_index, block_time,
+              price, amount, volume, side, maker, taker, tx0_hash, tx1_hash)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (match_id) DO UPDATE SET
+               price = excluded.price, amount = excluded.amount, volume = excluded.volume`
+          )
+          .bind(
+            t.match_id, t.pair, t.base_asset, t.quote_asset,
+            t.block_index, t.block_time, t.price, t.amount, t.volume,
+            t.side, t.maker, t.taker, t.tx0_hash, t.tx1_hash
+          )
+      ));
+    }
+
+    cursor = nextCursor;
+    if (!cursor || matches.length === 0) { cursor = null; break; }
+  }
+
+  if (changedPairs.size > 0) await rebuildPairs(db, [...changedPairs]);
+  await deleteState(db, REPAIR_PAIRS_KEY);
+
+  return {
+    inserted, corrected, pages, pairs: changedPairs.size,
+    from_block: fromBlock, next_cursor: cursor, done: cursor === null,
+  };
+}
+
+/** Rebuild the candles and stats of pairs whose trades changed out of order. */
+async function rebuildPairs(db: D1Database, pairs: string[]): Promise<void> {
+  const rows = await db
+    .prepare(
+      `SELECT DISTINCT pair, base_asset, quote_asset FROM trades
+       WHERE pair IN (SELECT value FROM json_each(?))`
+    )
+    .bind(JSON.stringify(pairs))
+    .all<{ pair: string; base_asset: string; quote_asset: string }>();
+  await batchExec(db, rows.results.map((row) =>
+    db
+      .prepare(`INSERT OR IGNORE INTO pair_stats (pair, base_asset, quote_asset) VALUES (?, ?, ?)`)
+      .bind(row.pair, row.base_asset, row.quote_asset)
+  ));
+  await bulkAggregateCandlesForPairs(db, rows.results.map((row) => row.pair));
+  await bulkUpdatePairStats(db, rows.results);
+}
+
+/** Pool fills that have no trade, or one that does not say what the fill did. */
+const POOL_TRADES_TO_WRITE = `
+       FROM pool_matches pm
+       LEFT JOIN trades t ON t.match_id = 'pool:' || pm.event_index
+       WHERE pm.status IN ('valid', 'completed')
+         AND pm.forward_quantity > 0 AND pm.backward_quantity > 0 AND (
+         t.match_id IS NULL
+         OR ABS(t.volume - CASE WHEN t.quote_asset = pm.forward_asset THEN pm.forward_quantity ELSE pm.backward_quantity END) > 5e-9
+         OR ABS(t.price * t.amount - t.volume) > 1e-9 * t.volume)`;
+
 export async function backfillPoolTradesFromIndexedMatches(
   db: D1Database,
   limit: number = 500
@@ -29,9 +146,7 @@ export async function backfillPoolTradesFromIndexedMatches(
       `SELECT pm.event_index, pm.tx_hash, pm.order_tx_hash, pm.source, pm.lp_asset,
               pm.forward_asset, pm.backward_asset, pm.forward_quantity, pm.backward_quantity,
               pm.block_index, pm.block_time
-       FROM pool_matches pm
-       LEFT JOIN trades t ON t.match_id = 'pool:' || pm.event_index
-       WHERE t.match_id IS NULL AND pm.status IN ('valid', 'completed')
+       ${POOL_TRADES_TO_WRITE}
        ORDER BY pm.event_index ASC
        LIMIT ?`
     )
@@ -71,11 +186,13 @@ export async function backfillPoolTradesFromIndexedMatches(
     const results = await batchExec(db, trades.map((t) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO trades
+          `INSERT INTO trades
            (match_id, pair, base_asset, quote_asset, block_index, block_time,
             price, amount, volume, side, maker, taker, tx0_hash, tx1_hash,
             source_type, lp_asset, order_tx_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (match_id) DO UPDATE SET
+             price = excluded.price, amount = excluded.amount, volume = excluded.volume`
         )
         .bind(
           t.match_id, t.pair, t.base_asset, t.quote_asset,
@@ -91,10 +208,7 @@ export async function backfillPoolTradesFromIndexedMatches(
 
   const remaining = await db
     .prepare(
-      `SELECT COUNT(*) AS cnt
-       FROM pool_matches pm
-       LEFT JOIN trades t ON t.match_id = 'pool:' || pm.event_index
-       WHERE t.match_id IS NULL AND pm.status IN ('valid', 'completed')`
+      `SELECT COUNT(*) AS cnt ${POOL_TRADES_TO_WRITE}`
     )
     .first<{ cnt: number }>();
 
