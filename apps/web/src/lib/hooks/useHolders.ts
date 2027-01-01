@@ -3,7 +3,7 @@ import { factsFetcher } from '@/lib/api/asset-facts'
 import { holdersUrl } from '@/lib/api/counterparty'
 import { formatAddress } from '@/utils/format-address'
 import { formatCommas } from '@/utils/format-commas'
-import { BURN_ADDRESSES, EXCHANGE_ADDRESSES } from '@/utils/constants'
+import { knownAddress, type KnownAddress } from '@/utils/known-addresses'
 import type { CounterpartyResponse } from '@/types/api'
 import { big } from '@/utils/numeric'
 
@@ -24,7 +24,7 @@ export interface ProcessedHolder {
   balance: string
   balanceRaw: number
   percentage: number
-  tag: string
+  known: KnownAddress | null
 }
 
 function processHolders(
@@ -37,8 +37,6 @@ function processHolders(
   const supply = big(totalSupply)
   const hasSupply = supply.isFinite() && supply.isGreaterThan(0)
   return balances.map(b => {
-    const isBurn = BURN_ADDRESSES.includes(b.address)
-    const exchangeName = EXCHANGE_ADDRESSES[b.address]
     const quantity = big(b.quantity)
     const pct = hasSupply ? quantity.dividedBy(supply).times(100).toNumber() : 0
     return {
@@ -47,7 +45,7 @@ function processHolders(
       balance: formatCommas(b.quantity_normalized),
       balanceRaw: quantity.toNumber(),
       percentage: Number.isFinite(pct) ? pct : 0,
-      tag: isBurn ? 'Burn' : exchangeName ?? '',
+      known: knownAddress(b.address),
     }
   })
 }
