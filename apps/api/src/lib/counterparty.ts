@@ -22,6 +22,18 @@ export {
 /** The longest we will wait on a node that asked us to come back later. */
 const MAX_RETRY_DELAY_MS = 10_000;
 
+/** The same page with half the rows, when the node says it was too large to send; null when that is not why. */
+async function smallerPage(url: string, response: Response): Promise<string | null> {
+  if (response.status !== 422) return null;
+  const page = new URL(url);
+  const limit = Number(page.searchParams.get("limit"));
+  if (!Number.isSafeInteger(limit) || limit <= 1) return null;
+  const problem = await response.json<{ error?: string }>().catch(() => null);
+  if (problem?.error !== "response_too_large") return null;
+  page.searchParams.set("limit", String(Math.floor(limit / 2)));
+  return page.toString();
+}
+
 async function fetchWithRetry(
   url: string,
   retries: number = 2,
@@ -36,6 +48,15 @@ async function fetchWithRetry(
     // immediate retry; cancel the body and fail fast so we do not burn slots.
     await throwIfProtocolBlocking(res);
 
+    // Asset descriptions can carry a whole picture, so a full page of rows can
+    // pass the node's size limit. Fewer rows from the same cursor fit.
+    const smaller = await smallerPage(url, res);
+    if (smaller) {
+      url = smaller;
+      attempt = -1;
+      continue;
+    }
+
     // 429 is the one status this loop used to treat as fatal, which is exactly
     // backwards: it is the node asking to be retried, and it is what a public
     // Counterparty node returns under load. Everything below 500 that is not a
@@ -46,7 +67,7 @@ async function fetchWithRetry(
     // The body is dead weight from here on, and a Worker holds only six
     // outbound connections. Leaking one per attempt meant a flapping node cost
     // three slots per call and held them across both sleeps below.
-    await res.body?.cancel().catch(() => undefined);
+    if (!res.bodyUsed) await res.body?.cancel().catch(() => undefined);
 
     if (!retryable || attempt === retries) {
       throw new Error(`Counterparty API error: ${res.status} ${res.statusText}`);
