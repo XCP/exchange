@@ -51,19 +51,21 @@ export function Stats() {
     <PageShell
       title="Stats"
       lead="What has traded on Counterparty since 2014."
+      action={
+        <button type="button" role="switch" aria-checked={!everything} onClick={() => set({ all: everything ? null : '1' })} className="flex h-11 items-center gap-3 rounded-full text-zinc-400 transition-colors hover:text-zinc-100">
+          Hide low quality
+          <span aria-hidden className={`flex h-6 w-10 rounded-full p-0.5 transition-colors ${everything ? 'bg-zinc-700' : 'bg-green-500'}`}><span className={`size-5 rounded-full bg-white transition-transform ${everything ? '' : 'translate-x-4'}`} /></span>
+        </button>
+      }
       aside={<People place={place} span={span} everything={everything} unit={unit} over={over} />}
     >
       <section aria-label="Volume" className={PANEL}>
-        <TabRow label="Where" tabs={PLACES} value={place} onChange={(id) => set({ place: id === 'dex' ? null : id })} />
+        <div className="flex items-center justify-between gap-2">
+          <TabRow label="Where" tabs={PLACES} value={place} onChange={(id) => set({ place: id === 'dex' ? null : id })} />
+          <Choices label="Period" options={SPANS} value={span} onChange={(v) => set({ span: v === '1y' ? null : v })} />
+        </div>
         <div className="mt-3">
           {charts.error && !days.length ? <Empty>Could not load volume</Empty> : <VolumeChart key={place} days={days} span={span} unit={unit} noun={dex ? 'trades' : 'sales'} total={(dex ? t?.tf_volume : d?.tf_volume) ?? null} about={about} loading={charts.isLoading} />}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <button type="button" role="switch" aria-checked={!everything} onClick={() => set({ all: everything ? null : '1' })} className="flex h-11 items-center gap-2 whitespace-nowrap rounded-full text-zinc-400 sm:gap-3 sm:px-2 transition-colors hover:text-zinc-100">
-            <span aria-hidden className={`flex h-6 w-10 rounded-full p-0.5 transition-colors ${everything ? 'bg-zinc-700' : 'bg-green-500'}`}><span className={`size-5 rounded-full bg-white transition-transform ${everything ? '' : 'translate-x-4'}`} /></span>
-            Hide low quality
-          </button>
-          <Choices label="Period" options={SPANS} value={span} onChange={(v) => set({ span: v === '1y' ? null : v })} />
         </div>
       </section>
       <section aria-label="Top lists" className={PANEL}>

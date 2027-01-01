@@ -1,5 +1,6 @@
 'use client'
 
+import { Choices } from '@/components/browse/page-shell'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   createChart,
@@ -234,7 +235,8 @@ export function PoolCharts({
 
   return (
     <section className="rounded-3xl bg-zinc-900/60 p-3 sm:p-5">
-      <div className="flex items-center gap-6 px-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-6">
+        <div className="flex items-center gap-4 px-2 sm:gap-6">
         {TABS.map((t) => (
           <button
             key={t}
@@ -253,6 +255,11 @@ export function PoolCharts({
             {t}
           </button>
         ))}
+        </div>
+        {/* Out of sight on Depth, which has no time to choose, but keeping its room. */}
+        <div className={isDepth ? 'invisible' : ''}>
+          <Choices label="Period" options={CHART_TIMEFRAMES.map((t) => [t, t] as const)} value={timeframe} onChange={(t) => { setTimeframe(t); setHover(null) }} />
+        </div>
       </div>
 
       <div className="px-2 pt-2">{headline()}</div>
@@ -264,27 +271,6 @@ export function PoolCharts({
           <div ref={containerRef} />
         )}
       </div>
-
-      {/* Hidden on Depth: it has no time axis for them to act on. */}
-      {!isDepth && (
-        <div className="flex justify-end gap-1 px-2 pt-2">
-          {CHART_TIMEFRAMES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setTimeframe(t)
-                setHover(null)
-              }}
-              className={`h-9 rounded-full px-3.5 font-medium transition-colors ${
-                t === timeframe ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
     </section>
   )
 }
