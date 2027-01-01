@@ -207,3 +207,16 @@ test('Taproot connects and restores through the same wallet button', async ({ pa
   await expect(accountButton(page, 2)).toBeVisible()
   expect(await page.evaluate(() => (window as TestWindow).casaTest.requests)).toBe(0)
 })
+
+test.describe('on a phone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 844 } })
+
+  test('the wallet that works there comes first and opens this page in its app', async ({ page }) => {
+    await page.goto('/settings')
+    await connect(page).click()
+    await expect(page.getByRole('heading', { name: 'Get a wallet' })).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ has: page.getByText('Desktop only') })).toHaveCount(2)
+    const open = page.getByRole('listitem').first().getByRole('link', { name: 'Open app' })
+    await expect(open).toHaveAttribute('href', `https://casatookan.com/open?url=${encodeURIComponent(page.url())}`)
+  })
+})

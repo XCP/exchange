@@ -7,11 +7,21 @@ import type { WalletChooserState } from '@xcp/wallet-sdk/react'
 
 const ACTION = 'flex h-10 shrink-0 items-center rounded-full px-4 text-[15px] font-semibold transition-colors'
 
+/** Extensions cannot be added to a phone's browser; an iPad calls itself a Mac. */
+const onPhone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+/** Opens this page inside the app, or offers the app where it is not installed. */
+const openInCasa = () => `https://casatookan.com/open?url=${encodeURIComponent(window.location.href)}`
+
 /**
  * Store links when no wallet is installed, a choice when more than one is.
- * Every supported wallet is listed either way, recommended first.
+ * Every supported wallet is listed either way, recommended first; on a phone
+ * that is the one that works there.
  */
 export function WalletModal({ chooser }: { chooser: WalletChooserState }) {
+  const phone = onPhone()
+  const usable = (w: WalletChooserState['candidates'][number]) => w.installed || w.id === 'casatookan'
+  const wallets = phone ? [...chooser.candidates].sort((a, b) => Number(usable(b)) - Number(usable(a))) : chooser.candidates
   return (
     <D.Root open onOpenChange={(open) => { if (!open) chooser.close() }}>
       <D.Portal>
@@ -24,17 +34,18 @@ export function WalletModal({ chooser }: { chooser: WalletChooserState }) {
             </D.Close>
           </div>
           <ul className="space-y-1.5">
-            {chooser.candidates.map((wallet, i) => {
+            {wallets.map((wallet, i) => {
               const tone = i === 0 ? 'bg-zinc-100 text-zinc-950 hover:bg-white' : 'bg-zinc-700/70 text-zinc-100 hover:bg-zinc-600'
               return (
                 <li key={wallet.id} className="flex h-16 items-center gap-3 rounded-2xl bg-zinc-800/60 pl-4 pr-3">
                   {wallet.icon
                     ? <Image src={wallet.icon} alt="" width={36} height={36} className="size-9 rounded-xl" unoptimized />
                     : <span aria-hidden className="flex size-9 items-center justify-center rounded-xl bg-zinc-700 font-semibold text-zinc-300">{wallet.name.charAt(0)}</span>}
-                  <span className="min-w-0 flex-1 truncate font-medium text-zinc-100">{wallet.name}</span>
+                  <span className={`min-w-0 flex-1 truncate font-medium ${phone && !usable(wallet) ? 'text-zinc-400' : 'text-zinc-100'}`}>{wallet.name}</span>
                   {wallet.installed
                     ? <button type="button" onClick={() => void chooser.choose(wallet.id)} className={`${ACTION} ${tone}`}>Connect</button>
-                    : <a href={wallet.installUrl} onClick={() => trackOnce('wallet install')} target="_blank" rel="noopener noreferrer" className={`${ACTION} ${tone}`}>Install</a>}
+                    : phone && !usable(wallet) ? <span className="shrink-0 pr-2 text-sm text-zinc-400">Desktop only</span>
+                    : <a href={phone ? openInCasa() : wallet.installUrl} onClick={() => trackOnce('wallet install')} target="_blank" rel="noopener noreferrer" className={`${ACTION} ${tone}`}>{phone ? 'Open app' : wallet.id === 'casatookan' ? 'Phone app' : 'Install'}</a>}
                 </li>
               )
             })}
