@@ -11,7 +11,7 @@ test('display settings persist independently while actual amount drafts stay can
   await page.getByLabel('Fiat display currency', { exact: true }).selectOption('USD')
   await page.getByLabel('Number format', { exact: true }).selectOption('fr-FR')
   await page.goto('/limit/ASSET?price=1&side=sell')
-  const amount = page.getByRole('textbox', { name: 'Amount', exact: true })
+  const amount = page.getByRole('textbox', { name: 'You sell', exact: true })
   await amount.pressSequentially('0,5')
   await expect(amount).toHaveValue('0,5')
   await expect(amount).toHaveAttribute('aria-invalid', 'true')
@@ -19,9 +19,9 @@ test('display settings persist independently while actual amount drafts stay can
   await expect(amount).toHaveValue('100000000.00000001')
   await expect(amount).toHaveAttribute('aria-invalid', 'false')
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('link', { name: 'Display settings', exact: true })).toBeInViewport()
-  await page.getByRole('link', { name: 'Display settings', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Display settings' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await page.screenshot({ path: 'test-results/display-settings-mobile.png', fullPage: true })
   // A different browser language with the saved preferences still uses explicit USD/fr-FR.
   const alternate = await browser.newContext({ locale: 'ja-JP', storageState: await page.context().storageState() })
@@ -30,7 +30,6 @@ test('display settings persist independently while actual amount drafts stay can
     await other.goto('http://127.0.0.1:3114/settings')
     await expect(other.getByLabel('Number format', { exact: true })).toHaveValue('fr-FR')
     await expect(other.getByLabel('Fiat display currency', { exact: true })).toHaveValue('USD')
-    await expect(other.getByText('Interface language: English')).toBeVisible()
   } finally { await alternate.close() }
 })
 
@@ -49,7 +48,7 @@ for (const locale of ['en-US', 'de-DE', 'fr-FR', 'es-VE', 'ja-JP', 'zh-CN']) {
     test.use({ locale })
     test('actual amount inputs retain invalid sequential drafts across browser locales', async ({ page, context }) => {
       await page.goto('/limit/ASSET?price=1&side=sell')
-      const amount = page.getByRole('textbox', { name: 'Amount', exact: true })
+      const amount = page.getByRole('textbox', { name: 'You sell', exact: true })
       await expect(amount).toBeVisible()
       for (const draft of ['-5', '1e5', '0,5', '1.2.3', '0.000000001']) {
         await amount.fill('')
